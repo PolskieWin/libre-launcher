@@ -99,10 +99,42 @@ Architecture and feature roadmap for Libre Launcher.
 - **Dynamic CPU Core Affinity & Freetype Soname Normalization**: Fully implemented dynamic big-core affinity scheduling and all-core restoration in `MojoExec.setUseBigCoreAffinity` (`sched_setaffinity`), exported `Java_*` JNI bindings across native libraries, and eliminated static build directory paths from `libmojort.so` DT_NEEDED headers by restoring unversioned soname targets.
 - **F-Droid Build Compliance**: Ensured 100% source-built NDK pipeline compliance with zero precompiled binary blobs.
 
+### v2.90 — Real `libshaderc` SPIR-V Reflection & Minecraft 26.3 Fixes
+- **Source-Compiled `libshaderc` SPIR-V Reflection**: Replaced broken shader reflection stubs with real `libshaderc` compiled from NDK source, resolving Minecraft 26.3 shader reflection crashes.
+- **JNI & Build Hardening**: Hardened LWJGL symbol resolution hooks and aligned release packaging across `full`, `noruntime`, and `stripped` variants.
+
+### v3.00 — Minecraft 26.4 Snapshot Parity & Expanded Snapdragon Turnip Support
+- **Minecraft 26.4 Snapshot Support**: Full LWJGL 3.4.3 / Shaderc full-symbol export and Java 25 FFM (`setutxent`/`getutxent`/`endutxent`) compatibility with hardened active linker namespace `dlsym` resolution.
+- **Expanded Snapdragon Turnip Profiles**: Added mid-range Snapdragon 6 Gen 1/3/4, 6s Gen 4, and 7-series SoCs alongside flagship Adreno 7xx/8xx profiles.
+
+### v3.50 — 26.3 Modloader Parity & Native `.librepack` Archiving
+- **Full 26.3 Modloader Parity**: Unified Fabric, Quilt (SemVer fix), Forge, and NeoForge launch and version resolution support.
+- **Native `.librepack` Instance Archiving**: Introduced one-tap instance backup export and restore via `.librepack` archives.
+
+### v3.60 — Official Website Integration & Concurrency Hardening
+- **About & Website Integration**: Added official website (`https://polskiewin.github.io`) and build info screens in About preferences.
+- **JNI & LibreMobile Hardening**: Hardened JNI telemetry, AFK pacing, and touch-control concurrency/bounds; improved LibreMobile Turnip auto-selection and streamlined `.librepack` archive layout.
+
+### v3.70 — JSON Pre-Boot Mod Compatibility Scanner
+- **Proper JSON Manifest Parsing**: Upgraded pre-launch mod compatibility scanner to `org.json.JSONObject`, fixing dependency key extraction and version-range separation.
+- **Nested JAR Scanning (`META-INF/jars/`)**: Automatically detects bundled Fabric API submodules and excludes built-in runtime dependencies (`fabricloader`, `minecraft`, `java`, `fabric-api-base`, `modmenu`).
+
+### v3.80 — LibreMobile Compatibility Layers, Amethyst Theme & Stability Release
+- **LibreMobile Layers of Compatibility**:
+  - **Layer 1 (Pure C++ Capability Bitmask)**: Added `libremobile_caps.h` atomic `uint64_t` capability flags with zero mod-specific coupling in C++ (`CAP_EXT_COMPUTE_EMULATION` TBDR memory barriers, `CAP_FBO_BLIT_MULTISAMPLE_FALLBACK` split/nearest resolves, `CAP_IMMEDIATE_MODE_LINE_SMOOTH` range-clamped line widths, `CAP_POLYGON_OFFSET_FIX` mobile depth-bias guard, `CAP_FORCE_CORE_PROFILE_330`, `CAP_IGNORE_UNSUPPORTED_DSA`).
+  - **Layer 2 (Declarative `list.txt` Mod Profile Engine)**: Added bundled `compat/list.txt` + `LibreMobileCompatibilityManager.kt` (`MOD_ID`, `FILENAME`, `SYS_PROP` matching across Fabric, Quilt, Forge, and NeoForge) with strict graphics env-key allowlist and optional privacy-safe OTA sync from `https://polskiewin.github.io/compat/list.txt`.
+  - **Layer 3 (Non-Graphics Shims)**: Added W^X-safe native library / FFmpeg plugin `PATH` redirection for recording mods and desktop AWT stub flagging.
+  - **Dual OpenGL & Native Vulkan F3 Branding**: Thread-safe `LibreMobile-3.80 (<backend>)` OpenGL `glGetString` branding and `vkGetPhysicalDeviceProperties`/`2` Vulkan `LibreMobile-3.80 | <device>` branding.
+- **Sodium 0.6.x–0.9.x Promoted to Beta**: Promoted Sodium 0.6.x–0.9.x (Minecraft 1.21.x & 26.2–26.4+) from Experimental to **Beta** on Adreno / Snapdragon Turnip (Iris shaderpacks remain Experimental).
+- **Amethyst Material 3 Theme & MobileGlues v2.0.1**: Added new Material 3 Amethyst theme overlay alongside Copper, upgraded bundled MobileGlues to v2.0.1, refreshed renderer state after compat switches, and restricted stripped modern fallbacks.
+- **Security, Bug & Telemetry Fixes**: Hardened `.librepack` export/import (atomic writes, symlink cycle/escape protection, canonical Zip-Slip guards, failed-import rollback, zip-bomb size caps), respected optional/incompatible Forge/NeoForge TOML deps, fixed Quilt version parsing, eliminated 10s `AThermalManager`/`dlopen` leaks, switched Rust RSS math to live `getpagesize()` for Android 15+ 16 KB pages, fixed Android 6–12 mic permission check, fixed `noruntime` Caciocavallo wiping, and fixed CI Rust/APK packaging.
+- **F-Droid Alignment**: Synced static `v3.80` (`versionCode 380`), `arm64-v8a` `noruntime` ABI filter, NDK API 23 Rust target, `LGPL-3.0-only` SPDX metadata, and automated `bump.sh` sync.
+
 ---
 
 ## Upcoming Milestones
 
-### v2.90 — Adaptive Vulkan Pipeline & Official Repository Inclusion
-- **F-Droid Official Repository Inclusion**: Completion and merge of official F-Droid Merge Request `!58168`.
-- **Adaptive Vulkan Extension Optimizer**: Dynamic detection of Turnip driver extensions with real-time pipeline optimizations.
+### v3.90 — F-Droid Official Inclusion & Source-Built Renderer Parity
+- **F-Droid Official Repository Inclusion**: Sync `metadata/org.libre.launcher.yml` to `fdroid/fdroiddata!58168` and integrate source-built OpenGL renderer submodule(s) + `alsoft` source build so `noruntime` ships self-contained out of the box on F-Droid.
+- **Iris Shaderpacks & Compute Sync**: Mature compute dispatch and shadow pass synchronization for full Iris shaderpack stability across Adreno Turnip and Mali GPUs.
+- **Layer 3 Desktop Bridge Expansion**: Companion Mixin/IPC bridge for Android Storage Access Framework (`ACTION_OPEN_DOCUMENT` / `ACTION_OPEN_DOCUMENT_TREE`) file pickers.

@@ -43,7 +43,7 @@ Libre Launcher (Android) is a lightweight, open-source Minecraft: Java Edition l
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for full version milestones and development plans through v2.40.
+See [ROADMAP.md](ROADMAP.md) for full version milestones and development plans through v3.80 and beyond.
 
 ## Key Improvements in Libre Launcher
 

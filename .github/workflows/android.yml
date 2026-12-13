@@ -34,13 +34,49 @@ jobs:
           name: output-aar
           path: app_libre/libs
 
-      - name: Get Mesa
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Get Mesa (with LibreMobile / Turnip / GL4ES libs)
         run: |
+          set -euo pipefail
           mkdir -p app_libre/libs
           if [ ! -f app_libre/libs/mesa.aar ]; then
-            gh run download --repo CopperLauncher/Mesa-AAR-Builder --name mesa.aar --dir app_libre/libs || true
+            APK_URL="https://github.com/MojoLauncher/MojoLauncher/releases/download/nightly/MojoLauncher-release.apk"
+            WORKDIR="${RUNNER_TEMP:-/tmp}/mesa_aar_build"
+            rm -rf "$WORKDIR"
+            mkdir -p "$WORKDIR/apk" "$WORKDIR/emptyjar"
+            curl -fsSL -o "$WORKDIR/mojo.apk" "$APK_URL"
+            unzip -q "$WORKDIR/mojo.apk" -d "$WORKDIR/apk"
+            for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+              src="$WORKDIR/apk/lib/$abi"
+              [ -d "$src" ] || continue
+              dst="$WORKDIR/jni/$abi"
+              mkdir -p "$dst"
+              for lib in libEGL_mesa.so libgallium_dri.so libdrm.so libgl4es_114.so libspirv-cross-c-shared.so; do
+                if [ -f "$src/$lib" ]; then
+                  cp "$src/$lib" "$dst/"
+                fi
+              done
+              if [ "$abi" = "arm64-v8a" ] && [ -f "$src/libvulkan_freedreno.so" ]; then
+                cp "$src/libvulkan_freedreno.so" "$dst/"
+              fi
+              if [ -z "$(ls -A "$dst" 2>/dev/null)" ]; then
+                rmdir "$dst"
+              fi
+            done
+            if [ ! -f "$WORKDIR/jni/arm64-v8a/libEGL_mesa.so" ]; then
+              echo "Missing libEGL_mesa.so for arm64-v8a; LibreMobile requires Mesa!" >&2
+              exit 1
+            fi
+            cat > "$WORKDIR/AndroidManifest.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="org.libre.launcher.mesa.libs">
+          </manifest>
+          EOF
+            mkdir -p "$WORKDIR/emptyjar/META-INF"
+            printf 'Manifest-Version: 1.0\n' > "$WORKDIR/emptyjar/META-INF/MANIFEST.MF"
+            ( cd "$WORKDIR/emptyjar" && zip -q -X ../classes.jar META-INF/MANIFEST.MF )
+            ( cd "$WORKDIR" && zip -qr -X "$GITHUB_WORKSPACE/app_libre/libs/mesa.aar" AndroidManifest.xml classes.jar jni )
+            rm -rf "$WORKDIR"
           fi
 
       - name: Get MobileGlues v2.0.1
@@ -249,8 +285,16 @@ jobs:
           prerelease: false
           tag_name: ${{ github.ref_name }}
           body: |
-            Libre Launcher ${{ github.ref_name }} release.
-            Commit hash: ${{ github.sha }}
+            ## Libre Launcher ${{ github.ref_name }}
+
+            - **LibreMobile Layers of Compatibility**: Decoupled Layer 1 C++ atomic capability bitmask (`libremobile_caps.h`), Layer 2 declarative `compat/list.txt` mod profile engine (Fabric, Quilt, Forge, NeoForge) with privacy-safe OTA sync, Layer 3 native `PATH` shims, and dual OpenGL/Vulkan F3 branding (`LibreMobile-3.80`).
+            - **Sodium 0.6.x–0.9.x Promoted to Beta**: Tested on Adreno / Snapdragon Turnip (Iris shaderpacks remain Experimental).
+            - **Material 3 Amethyst Theme & MobileGlues v2.0.1**: New Amethyst palette overlay alongside Copper, bundled MobileGlues v2.0.1, refreshed renderer state after compat switches, and tightened stripped-mode fallback.
+            - **Security & Stability Fixes**: Hardened `.librepack` export/import (atomic writes, symlink/Zip-Slip/zip-bomb guards, rollback), optional Forge/NeoForge TOML dependency handling, Quilt version parsing, JNI/Rust thermal & 16 KB page RAM fixes, Android 6–12 mic permission fix, and `noruntime` asset protection.
+            - **F-Droid Alignment**: Synced `v3.80` (`versionCode 380`), `arm64-v8a` `noruntime`, NDK API 23 Rust linking, and `LGPL-3.0-only` metadata.
+
+            Full changelog: https://polskiewin.github.io/libre-launcher-v3-80/
+            Commit: ${{ github.sha }}
           files: |
             out-tagged/LibreLauncher-*-full-release.apk
             out-tagged/LibreLauncher-*-noruntime-release.apk
