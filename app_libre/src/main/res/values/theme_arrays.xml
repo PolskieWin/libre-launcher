@@ -13,11 +13,13 @@
     <string-array name="color_source_names">
         <item>Wallpaper colors (Android 12+)</item>
         <item>Libre</item>
+        <item>Amethyst</item>
         <item>Custom color</item>
     </string-array>
     <string-array name="color_source_values">
         <item>dynamic</item>
         <item>default</item>
+        <item>amethyst</item>
         <item>custom</item>
     </string-array>
     <string-array name="animation_type_names">

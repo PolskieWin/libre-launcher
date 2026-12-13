@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream;
 /**
  * Packs an instance directory into a .librepack archive (a plain ZIP).
  * Layout inside the archive:
- *   instance.json          — instance metadata (copied verbatim)
+ *   instance.json          — instance metadata (copied from mojo_instance.json)
  *   icon.webp              — custom icon, if present
  *   data/                  — recursive copy of the instance game directory (excluding saves/, logs/, crash-reports/)
  *
@@ -42,27 +42,35 @@ public final class LibrePackExporter {
                 : null;
         File gameDir = instance.getGameDirectory();
 
-        File tmpOut = new File(outputFile.getParentFile(), outputFile.getName() + ".tmp");
+        File parentDir = outputFile.getParentFile();
+        if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
+            throw new IOException("Could not create export directory: " + parentDir);
+        }
+        File tmpOut = new File(parentDir, outputFile.getName() + ".tmp");
+        String tmpOutCanonical = tmpOut.getCanonicalPath();
+        String outputCanonical = outputFile.getCanonicalPath();
         try (FileOutputStream fos = new FileOutputStream(tmpOut);
              ZipOutputStream zos = new ZipOutputStream(fos)) {
 
-            // 1. instance.json
-            File metadata = new File(instanceRoot, "instance.json");
-            if (metadata.exists()) {
-                if (listener != null) listener.onProgress("instance.json");
-                ZipUtils.putFile(zos, "instance.json", metadata);
-            }
+            if (instanceRoot != null) {
+                // 1. mojo_instance.json (stored in the archive as instance.json)
+                File metadata = new File(instanceRoot, "mojo_instance.json");
+                if (metadata.exists()) {
+                    if (listener != null) listener.onProgress("instance.json");
+                    ZipUtils.putFile(zos, "instance.json", metadata);
+                }
 
-            // 2. custom icon
-            File icon = new File(instanceRoot, "icon.webp");
-            if (icon.exists()) {
-                if (listener != null) listener.onProgress("icon.webp");
-                ZipUtils.putFile(zos, "icon.webp", icon);
+                // 2. custom icon
+                File icon = new File(instanceRoot, "icon.webp");
+                if (icon.exists()) {
+                    if (listener != null) listener.onProgress("icon.webp");
+                    ZipUtils.putFile(zos, "icon.webp", icon);
+                }
             }
 
             // 3. game directory contents under data/
             if (gameDir != null && gameDir.isDirectory()) {
-                packDirectory(zos, gameDir, "data/", listener);
+                packDirectory(zos, gameDir, "data/", tmpOutCanonical, outputCanonical, listener);
             }
 
             zos.finish();
@@ -83,19 +91,26 @@ public final class LibrePackExporter {
 
     private static void packDirectory(ZipOutputStream zos, File dir,
                                       String prefix,
+                                      String skipTmpCanonical,
+                                      String skipOutCanonical,
                                       @Nullable ProgressListener listener) throws IOException {
         File[] entries = dir.listFiles();
         if (entries == null) return;
         for (File entry : entries) {
             if ("data/".equals(prefix)) {
                 String name = entry.getName();
-                if ("saves".equals(name) || "logs".equals(name) || "crash-reports".equals(name)) {
+                if ("saves".equals(name) || "logs".equals(name) || "crash-reports".equals(name)
+                        || "mojo_instance.json".equals(name) || "icon.webp".equals(name)) {
                     continue;
                 }
             }
+            String entryCanonical = entry.getCanonicalPath();
+            if (entryCanonical.equals(skipTmpCanonical) || entryCanonical.equals(skipOutCanonical)) {
+                continue;
+            }
             String entryPath = prefix + entry.getName();
             if (entry.isDirectory()) {
-                packDirectory(zos, entry, entryPath + "/", listener);
+                packDirectory(zos, entry, entryPath + "/", skipTmpCanonical, skipOutCanonical, listener);
             } else {
                 if (listener != null) listener.onProgress(entry.getName());
                 ZipUtils.putFile(zos, entryPath, entry);

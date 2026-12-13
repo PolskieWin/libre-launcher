@@ -92,7 +92,7 @@ public abstract class GLESRenderSpec implements RenderSpec {
          return JREUtils.getDetectedVersion() >= 3 && new File(Tools.NATIVE_LIB_DIR, this.library()).exists(); 
       }
        public String name() {
-         return "MG-ES";
+         return "MobileGlues";
        }
 
        public int displayName() {
@@ -133,8 +133,8 @@ public abstract class GLESRenderSpec implements RenderSpec {
        public void setupEnvironment(Context context, Map<String, String> envMap) {
          // Check if Angelica mod is present
          Instance instance = Instances.loadSelectedInstance();
-         File gamedir = instance.getGameDirectory();
-         boolean hasAngelica = GameRunner.hasAngelica(gamedir);
+         File gamedir = instance != null ? instance.getGameDirectory() : null;
+         boolean hasAngelica = gamedir != null && GameRunner.hasAngelica(gamedir);
 
          if (!hasAngelica) {
            // SFPEW wraps MobileGlues for better stability but why not LTW? Idk

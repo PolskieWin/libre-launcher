@@ -19,8 +19,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Libre Mobile - High-Performance Universal Mobile GPU Renderer
- * Engineered for Snapdragon (Adreno), MediaTek/Tensor (Mali/Immortalis), and Exynos (Xclipse).
+ * LibreMobile - High-Performance Adreno / Snapdragon (Turnip / Vulkan) Mobile GPU Renderer
+ * Optimized for Qualcomm Snapdragon (Adreno) Turnip/Vulkan acceleration, with Mali/Immortalis and Xclipse fallbacks.
  */
 public class LibreMobileRenderSpec extends MesaRenderSpec {
 
@@ -38,7 +38,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
 
     @Override
     public String name() {
-        return "Libre Mobile";
+        return "LibreMobile";
     }
 
     @Override

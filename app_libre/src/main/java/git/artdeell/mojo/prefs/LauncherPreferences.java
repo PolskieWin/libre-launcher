@@ -110,6 +110,7 @@ public class LauncherPreferences {
         PREF_RENDERER = DEFAULT_PREF.getString("renderer", isStrippedMode() ? git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER : "opengles2");
         if (isStrippedMode()) {
             if (!git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER.equals(PREF_RENDERER)
+                    && !git.artdeell.mojo.game.renderer.def.Renderers.GL4ES_RENDERER.equals(PREF_RENDERER)
                     && !git.artdeell.mojo.game.renderer.def.Renderers.MOBILEGLUES_RENDERER.equals(PREF_RENDERER)) {
                 PREF_RENDERER = git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER;
                 DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();

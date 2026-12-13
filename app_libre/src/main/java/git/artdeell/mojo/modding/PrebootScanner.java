@@ -263,7 +263,7 @@ public final class PrebootScanner {
             issue.type = "INCOMPATIBLE_RENDERER";
             issue.modId = "sodium";
             issue.title = "Sodium / Iris Incompatible with GL4ES";
-            issue.message = "Sodium requires modern Core OpenGL and cannot run with GL4ES. Switch to Libre Mobile or LTW to prevent crashes.";
+            issue.message = "Sodium requires modern Core OpenGL and cannot run with GL4ES. Switch to LibreMobile or MobileGlues to prevent crashes.";
             issue.affectedFile = sodiumFile;
             issue.fixAction = "SWITCH_RENDERER";
             issue.fixTarget = "libre_mobile";
@@ -290,7 +290,7 @@ public final class PrebootScanner {
             issue.message = "Canvas Renderer requires desktop OpenGL (Zink) and crashes under GL4ES or LTW.";
             issue.affectedFile = canvasFile;
             issue.fixAction = "SWITCH_RENDERER";
-            issue.fixTarget = "vulkan_zink";
+            issue.fixTarget = git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode() ? "libre_mobile" : "vulkan_zink";
             report.issues.add(issue);
         }
 
@@ -621,11 +621,12 @@ public final class PrebootScanner {
 
     public static boolean applyFixes(@NonNull Context context, @NonNull Instance instance, @NonNull ScanReport report) {
         boolean modified = false;
-        File modsDir = new File(instance.getGameDirectory(), "mods");
+        File gameDir = instance.getGameDirectory();
+        File modsDir = gameDir != null ? new File(gameDir, "mods") : null;
 
         for (ScanIssue issue : report.issues) {
             if ("DISABLE_FILE".equalsIgnoreCase(issue.fixAction)) {
-                if (issue.fixTarget != null && !issue.fixTarget.isEmpty()) {
+                if (modsDir != null && issue.fixTarget != null && !issue.fixTarget.isEmpty()) {
                     File targetFile = new File(modsDir, issue.fixTarget);
                     if (targetFile.exists() && targetFile.isFile()) {
                         File disabledFile = new File(modsDir, issue.fixTarget + ".disabled");

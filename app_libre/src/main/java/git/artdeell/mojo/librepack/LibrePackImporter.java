@@ -51,19 +51,23 @@ public final class LibrePackImporter {
         Context appContext = context.getApplicationContext();
         ContentResolver cr = appContext.getContentResolver();
 
-        String fileName = Tools.getFileName(appContext, uri);
-        if (fileName == null) fileName = "import.librepack";
-        File tmpFile = new File(Tools.DIR_CACHE, fileName + ".lp.tmp");
-        try (InputStream in = cr.openInputStream(uri);
-             OutputStream out = new FileOutputStream(tmpFile)) {
-            if (in == null) {
-                listener.onError(appContext.getString(R.string.librepack_import_error_read));
-                return;
+        File tmpFile = null;
+        try {
+            FileUtils.ensureDirectory(Tools.DIR_CACHE);
+            tmpFile = File.createTempFile("librepack_", ".lp.tmp", Tools.DIR_CACHE);
+            try (InputStream in = cr.openInputStream(uri)) {
+                if (in == null) {
+                    tmpFile.delete();
+                    listener.onError(appContext.getString(R.string.librepack_import_error_read));
+                    return;
+                }
+                try (OutputStream out = new FileOutputStream(tmpFile)) {
+                    IOUtils.copy(in, out);
+                }
             }
-            IOUtils.copy(in, out);
         } catch (IOException e) {
             Log.e(TAG, "Copy to cache failed", e);
-            tmpFile.delete();
+            if (tmpFile != null) tmpFile.delete();
             listener.onError(appContext.getString(R.string.librepack_import_error_read));
             return;
         }
@@ -81,8 +85,11 @@ public final class LibrePackImporter {
 
     private static String extractPack(File zipFile) throws IOException {
         try (ZipFile zip = new ZipFile(zipFile)) {
-            // Read instance.json to find or build the instance name
+            // Read instance.json (or legacy mojo_instance.json) to find or build the instance name
             ZipEntry metaEntry = zip.getEntry("instance.json");
+            if (metaEntry == null) {
+                metaEntry = zip.getEntry("mojo_instance.json");
+            }
             if (metaEntry == null) {
                 throw new IOException("Not a valid .librepack — missing instance.json");
             }
@@ -94,11 +101,14 @@ public final class LibrePackImporter {
             }
             if (stub == null) throw new IOException("Could not parse instance.json");
 
-            String nameHint = (stub.name != null && !stub.name.trim().isEmpty())
+            String rawName = (stub.name != null && !stub.name.trim().isEmpty())
                     ? stub.name.trim() : "librepack_import";
+            String nameHint = rawName.replaceAll("[^a-zA-Z0-9._\\- ]", "_").trim();
+            if (nameHint.isEmpty() || ".".equals(nameHint) || "..".equals(nameHint) || nameHint.contains("..")) {
+                nameHint = "librepack_import";
+            }
 
             // Create a fresh instance shell
-            final String[] createdName = {null};
             Instance newInstance = Instances.createInstance(inst -> {
                 inst.name        = stub.name;
                 inst.versionId   = stub.versionId;
@@ -111,7 +121,6 @@ public final class LibrePackImporter {
                 inst.selectedRuntime = stub.selectedRuntime;
                 inst.controlLayout   = stub.controlLayout;
                 inst.sharedData  = false;
-                createdName[0] = inst.name;
             }, nameHint);
 
             String instanceKey = newInstance.getKey();
@@ -129,15 +138,25 @@ public final class LibrePackImporter {
                 }
             }
 
-            // Extract data/ into the game directory
+            // Extract data/ into the game directory (guard against Zip Slip path traversal)
             FileUtils.ensureDirectory(gameDir);
+            String canonicalGameDir = gameDir.getCanonicalPath();
+            String canonicalPrefix = canonicalGameDir.endsWith(File.separator)
+                    ? canonicalGameDir : canonicalGameDir + File.separator;
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
                 if (!name.startsWith("data/") || entry.isDirectory()) continue;
                 String relative = name.substring("data/".length());
+                if (relative.isEmpty() || "mojo_instance.json".equals(relative) || "icon.webp".equals(relative)) {
+                    continue;
+                }
                 File dest = new File(gameDir, relative);
+                String canonicalDest = dest.getCanonicalPath();
+                if (!canonicalDest.startsWith(canonicalPrefix)) {
+                    throw new IOException("Blocked unsafe archive entry path: " + name);
+                }
                 FileUtils.ensureParentDirectory(dest);
                 try (InputStream is = zip.getInputStream(entry);
                      OutputStream os = new FileOutputStream(dest)) {

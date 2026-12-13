@@ -301,7 +301,7 @@
     <string name="notif_download_finished_desc">여기를 클릭하여 시작하세요!</string>
     <string name="preference_category_gestures">제스쳐</string>
     <string name="preference_category_buttons">버튼</string>
-    <string name="preference_category_experimental_settings">실험적인 쓰레기</string>
+    <string name="preference_category_experimental_settings">실험적 기능</string>
     <string name="preference_category_java_tweaks">Java 기능</string>
     <string name="preference_category_main_categories">카테고리</string>
     <string name="preference_category_miscellaneous">기타 설정</string>

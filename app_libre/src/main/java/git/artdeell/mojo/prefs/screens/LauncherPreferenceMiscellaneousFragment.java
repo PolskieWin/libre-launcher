@@ -3,6 +3,7 @@ package git.artdeell.mojo.prefs.screens;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Toast;
@@ -31,10 +32,12 @@ public class LauncherPreferenceMiscellaneousFragment extends LauncherPreferenceF
     private final ActivityResultLauncher<Uri> mMigrateLauncher = registerForActivityResult(
             new ActivityResultContracts.OpenDocumentTree(), (uri) -> {
                 if(uri != null) {
-                    new MaterialAlertDialogBuilder(getLauncherActivity())
+                    LauncherActivity activity = getLauncherActivity();
+                    if (activity == null) return;
+                    new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.migration_progress_warning_title)
                             .setMessage(R.string.migration_progress_warning_summary)
-                            .setPositiveButton(android.R.string.ok, (d, w) -> new DataMigrator(getLauncherActivity(), uri).migrateData())
+                            .setPositiveButton(android.R.string.ok, (d, w) -> new DataMigrator(activity, uri).migrateData())
                             .setNegativeButton(android.R.string.cancel, null)
                             .show();
                 }
@@ -58,8 +61,11 @@ public class LauncherPreferenceMiscellaneousFragment extends LauncherPreferenceF
     }
 
     private void updateVisibility(){
-        requirePreference("microphoneAccessRequest").setVisible(!getLauncherActivity().checkForPermissionRationale(33, Manifest.permission.RECORD_AUDIO));
-        requirePreference("clearMetadataCache").setVisible(new File(Tools.DIR_CACHE, "string_cache").exists());
+        LauncherActivity activity = getLauncherActivity();
+        if (activity != null) {
+            requirePreference("microphoneAccessRequest").setVisible(!activity.checkForPermissionRationale(33, Manifest.permission.RECORD_AUDIO));
+        }
+        requirePreference("clearMetadataCache").setVisible(Tools.DIR_CACHE != null && new File(Tools.DIR_CACHE, "string_cache").exists());
     }
 
     @Override
@@ -83,16 +89,17 @@ public class LauncherPreferenceMiscellaneousFragment extends LauncherPreferenceF
         Preference clearPreference = requirePreference("clearMetadataCache");
         clearPreference.setOnPreferenceClickListener(preference -> {
             if(!ProgressLayout.ensureNoOngoingTasks(getContext())) return true;
+            final Context appContext = requireContext().getApplicationContext();
             MojoApplication.sExecutorService.submit(() -> {
                 try {
                     FileUtils.deleteDirectory(new File(Tools.DIR_CACHE, "string_cache"));
                 } catch (IOException e) {
-                    Tools.showErrorRemote(getLauncherActivity(), R.string.preference_metadata_clear_fail, e);
+                    Tools.showErrorRemote(appContext, R.string.preference_metadata_clear_fail, e);
                     return;
                 }
                 Tools.runOnUiThread(() -> {
-                    Toast.makeText(getLauncherActivity(), R.string.preference_metadata_clear_complete, Toast.LENGTH_LONG).show();
-                    updateVisibility();
+                    Toast.makeText(appContext, R.string.preference_metadata_clear_complete, Toast.LENGTH_LONG).show();
+                    if (isAdded()) updateVisibility();
                 });
             });
             return true;

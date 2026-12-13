@@ -1,5 +1,6 @@
 package git.artdeell.mojo.prefs.screens;
 
+import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Toast;
@@ -15,7 +16,8 @@ import git.artdeell.mojo.R;
 import git.artdeell.mojo.Tools;
 import git.artdeell.mojo.contracts.OpenDocumentWithExtension;
 import git.artdeell.mojo.instances.Instance;
-import git.artdeell.mojo.instances.Instances;import git.artdeell.mojo.librepack.LibrePackExporter;
+import git.artdeell.mojo.instances.Instances;
+import git.artdeell.mojo.librepack.LibrePackExporter;
 import git.artdeell.mojo.librepack.LibrePackImporter;
 
 import java.io.File;
@@ -69,10 +71,22 @@ public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragm
             values[i]  = inst.getKey();
         }
 
+        instancePref.setEnabled(true);
         instancePref.setEntries(entries);
         instancePref.setEntryValues(values);
+        instancePref.setOnPreferenceChangeListener((pref, newValue) -> {
+            String key = newValue instanceof String ? (String) newValue : null;
+            int idx = key != null ? instancePref.findIndexOfValue(key) : -1;
+            instancePref.setSummary(idx >= 0 ? entries[idx] : getString(R.string.librepack_instance_selector_summary));
+            return true;
+        });
         if (instances.size() == 1) {
             instancePref.setValue(values[0]);
+            instancePref.setSummary(entries[0]);
+        } else {
+            String currentVal = instancePref.getValue();
+            int currentIdx = currentVal != null ? instancePref.findIndexOfValue(currentVal) : -1;
+            instancePref.setSummary(currentIdx >= 0 ? entries[currentIdx] : getString(R.string.librepack_instance_selector_summary));
         }
     }
 
@@ -105,7 +119,12 @@ public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragm
 
             String safeName = (Tools.isValidString(instance.name)
                     ? instance.name.trim() : selectedKey)
-                    .replaceAll("[^a-zA-Z0-9._\\- ]", "_");
+                    .replaceAll("[^a-zA-Z0-9._\\- ]", "_")
+                    .trim();
+            if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
+                safeName = selectedKey.replaceAll("[^a-zA-Z0-9._\\-]", "_");
+            }
+            if (safeName.isEmpty()) safeName = "instance";
             File outputFile = new File(Tools.DIR_GAME_HOME, safeName + ".librepack");
 
             new MaterialAlertDialogBuilder(requireContext())
@@ -120,36 +139,40 @@ public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragm
     }
 
     private void startExport(Instance instance, File outputFile) {
+        final Context appContext = requireContext().getApplicationContext();
         MojoApplication.sExecutorService.execute(() -> {
             try {
                 LibrePackExporter.export(instance, outputFile, msg ->
                         Tools.runOnUiThread(() -> { /* progress messages are fast, skip UI updates */ }));
                 Tools.runOnUiThread(() ->
-                        Toast.makeText(requireContext(),
-                                getString(R.string.librepack_export_success, outputFile.getName()),
+                        Toast.makeText(appContext,
+                                appContext.getString(R.string.librepack_export_success, outputFile.getName()),
                                 Toast.LENGTH_LONG).show());
             } catch (IOException e) {
-                Tools.showErrorRemote(requireContext(),
+                Tools.showErrorRemote(appContext,
                         R.string.librepack_export_error, e);
             }
         });
     }
 
     private void runImport(Uri uri) {
+        final Context appContext = requireContext().getApplicationContext();
         MojoApplication.sExecutorService.execute(() ->
-                LibrePackImporter.importAsync(requireContext(), uri, new LibrePackImporter.ResultListener() {
+                LibrePackImporter.importAsync(appContext, uri, new LibrePackImporter.ResultListener() {
                     @Override
                     public void onSuccess(String instanceName) {
-                        Tools.runOnUiThread(() ->
-                                Toast.makeText(requireContext(),
-                                        getString(R.string.librepack_import_success, instanceName),
-                                        Toast.LENGTH_LONG).show());
+                        Tools.runOnUiThread(() -> {
+                            Toast.makeText(appContext,
+                                    appContext.getString(R.string.librepack_import_success, instanceName),
+                                    Toast.LENGTH_LONG).show();
+                            if (isAdded()) populateInstanceList();
+                        });
                     }
 
                     @Override
                     public void onError(String message) {
                         Tools.runOnUiThread(() ->
-                                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show());
+                                Toast.makeText(appContext, message, Toast.LENGTH_LONG).show());
                     }
                 }));
     }

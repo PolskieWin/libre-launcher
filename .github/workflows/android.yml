@@ -43,6 +43,42 @@ jobs:
             gh run download --repo CopperLauncher/Mesa-AAR-Builder --name mesa.aar --dir app_libre/libs || true
           fi
 
+      - name: Get MobileGlues v2.0.1
+        run: |
+          set -euo pipefail
+          mkdir -p app_libre/libs
+          if [ ! -f app_libre/libs/MobileGlues-release.aar ]; then
+            MG_URL="https://github.com/MobileGL-Dev/MobileGlues-release/releases/download/V2.0.1/MobileGlues_2.0.1.apk"
+            MG_SHA256="4a4604fec71b0d00443f1d31b846c8d94a6ba732c62e72f543485f01daf4590b"
+            WORKDIR="${RUNNER_TEMP:-/tmp}/mg_aar_build"
+            rm -rf "$WORKDIR"
+            mkdir -p "$WORKDIR/apk" "$WORKDIR/emptyjar"
+            curl -fsSL -o "$WORKDIR/MobileGlues_2.0.1.apk" "$MG_URL"
+            echo "$MG_SHA256  $WORKDIR/MobileGlues_2.0.1.apk" | sha256sum -c -
+            unzip -q "$WORKDIR/MobileGlues_2.0.1.apk" -d "$WORKDIR/apk"
+            for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+              if [ -f "$WORKDIR/apk/lib/$abi/libmobileglues.so" ]; then
+                mkdir -p "$WORKDIR/jni/$abi"
+                cp "$WORKDIR/apk/lib/$abi/libmobileglues.so" "$WORKDIR/jni/$abi/"
+              fi
+            done
+            if [ ! -d "$WORKDIR/jni" ]; then
+              echo "No libmobileglues.so libraries found in MobileGlues_2.0.1.apk" >&2
+              exit 1
+            fi
+            cat > "$WORKDIR/AndroidManifest.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.fcl.plugin.mobileglues.libs">
+          </manifest>
+          EOF
+            mkdir -p "$WORKDIR/emptyjar/META-INF"
+            printf 'Manifest-Version: 1.0\n' > "$WORKDIR/emptyjar/META-INF/MANIFEST.MF"
+            ( cd "$WORKDIR/emptyjar" && zip -q -X ../classes.jar META-INF/MANIFEST.MF )
+            ( cd "$WORKDIR" && zip -qr -X "$GITHUB_WORKSPACE/app_libre/libs/MobileGlues-release.aar" AndroidManifest.xml classes.jar jni )
+            rm -rf "$WORKDIR"
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -51,7 +87,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.14.5"
+          gradle-version: "8.14.3"
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Cache Shaderc Static Libraries
@@ -118,7 +154,7 @@ jobs:
             fi
           fi
 
-          ./gradlew $TASKS --parallel --build-cache --configuration-cache
+          ./gradlew $TASKS --parallel --build-cache
 
       - name: Collect outputs
         run: |

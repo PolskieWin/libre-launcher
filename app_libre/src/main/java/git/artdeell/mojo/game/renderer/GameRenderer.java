@@ -73,6 +73,7 @@ public class GameRenderer {
      * @return RenderSpec instance if found, null otherwise
      */
     public static RenderSpec getKnownRenderer(String renderer) {
+        if (renderer == null) return null;
         switch (renderer) {
             case LIBRE_MOBILE_RENDERER: return new git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec();
             // For compatibility

@@ -985,7 +985,7 @@ impl PrebootScanner {
                 issue_type: IssueType::IncompatibleRenderer,
                 mod_id: "sodium".into(),
                 title: "Sodium / Iris Incompatible with GL4ES".into(),
-                message: "Sodium and Iris require modern Core OpenGL and cannot run with GL4ES. Switch to Libre Mobile or LTW to prevent crashes.".into(),
+                message: "Sodium and Iris require modern Core OpenGL and cannot run with GL4ES. Switch to LibreMobile or MobileGlues to prevent crashes.".into(),
                 affected_file: sodium_file,
                 fix_action: "SWITCH_RENDERER".into(),
                 fix_target: "libre_mobile".into(),

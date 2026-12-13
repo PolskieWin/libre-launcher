@@ -18,6 +18,7 @@ import git.artdeell.mojo.utils.plugins.PluginManager;
 import git.artdeell.mojo.utils.plugins.RendererPlugin;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -73,14 +74,13 @@ public class RendererCache {
         }
         rendererIds.trimToSize();
         rendererNames.trimToSize();
-        return (sCompatibleRenderers = new RendererCache(rendererIds, rendererNames.toArray(new String[0])));
+        return (sCompatibleRenderers = new RendererCache(Collections.unmodifiableList(rendererIds), rendererNames.toArray(new String[0])));
     }
 
     /**
      * Destroy compatible renderers cache
      */
     public static void releaseRendererCache() {
-        sCompatibleRenderers.rendererIds.clear();
         sCompatibleRenderers = null;
     }
 }

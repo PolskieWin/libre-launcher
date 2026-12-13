@@ -1297,4 +1297,40 @@
         <item name="colorSurfaceContainerHigh">#F6E4E9</item>
         <item name="colorSurfaceContainerHighest">#F1DDE4</item>
     </style>
+    <style name="ThemeOverlay.Libre.Amethyst" parent="">
+        <item name="colorPrimary">#6F42A8</item>
+        <item name="colorOnPrimary">#FDF7FF</item>
+        <item name="colorPrimaryContainer">#E8D5FF</item>
+        <item name="colorOnPrimaryContainer">#3D1B6E</item>
+        <item name="colorSecondary">#67577A</item>
+        <item name="colorOnSecondary">#FDF7FF</item>
+        <item name="colorSecondaryContainer">#EEDDFD</item>
+        <item name="colorOnSecondaryContainer">#4C3E5D</item>
+        <item name="colorTertiary">#854B6E</item>
+        <item name="colorOnTertiary">#FFF7FA</item>
+        <item name="colorTertiaryContainer">#FFD6EC</item>
+        <item name="colorOnTertiaryContainer">#5E2B4B</item>
+        <item name="colorError">#A8364B</item>
+        <item name="colorOnError">#FFF7F7</item>
+        <item name="colorErrorContainer">#FFDAD9</item>
+        <item name="colorOnErrorContainer">#6E0523</item>
+        <item name="android:colorBackground">#FDF7FF</item>
+        <item name="colorOnBackground">#332D3B</item>
+        <item name="colorSurface">#FDF7FF</item>
+        <item name="colorOnSurface">#332D3B</item>
+        <item name="colorSurfaceVariant">#E9DFEF</item>
+        <item name="colorOnSurfaceVariant">#60576B</item>
+        <item name="colorOutline">#7C7287</item>
+        <item name="colorOutlineVariant">#B9AEC4</item>
+        <item name="colorSurfaceInverse">#140F1A</item>
+        <item name="colorOnSurfaceInverse">#EAE0F2</item>
+        <item name="colorPrimaryInverse">#D7B8FF</item>
+        <item name="colorSurfaceDim">#DFD6E8</item>
+        <item name="colorSurfaceBright">#FDF7FF</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#F8F0FC</item>
+        <item name="colorSurfaceContainer">#F2E9F8</item>
+        <item name="colorSurfaceContainerHigh">#EDE3F4</item>
+        <item name="colorSurfaceContainerHighest">#E7DCF0</item>
+    </style>
 </resources>

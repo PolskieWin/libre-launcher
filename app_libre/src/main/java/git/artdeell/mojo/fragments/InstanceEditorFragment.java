@@ -98,6 +98,7 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
 
         // Set up behaviors
         mSaveButton.setOnClickListener(v -> {
+            if (mInstance == null) return;
             InstanceIconProvider.dropIcon(mInstance);
             save();
             Tools.backToMainMenu(requireActivity());
@@ -107,7 +108,9 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
             if(mInstance != null) ExportMrpackDialog.show(requireActivity(), mInstance);
         });
 
-        mShortcutButton.setOnClickListener(v -> InstanceShortcut.create(requireContext(), mInstance));
+        mShortcutButton.setOnClickListener(v -> {
+            if (mInstance != null) InstanceShortcut.create(requireContext(), mInstance);
+        });
 
         mDeleteButton.setOnClickListener(v -> {
             DeleteConfirmDialogFragment dialogFragment = new DeleteConfirmDialogFragment();
@@ -131,7 +134,7 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         });
 
         mSharedDataCheckbox.setOnCheckedChangeListener((v,checked) ->{
-            mInstance.sharedData = checked;
+            if (mInstance != null) mInstance.sharedData = checked;
             int text = R.string.instance_shared_data_off;
             if(checked) text = R.string.instance_shared_data_on;
             mSharedDataCheckbox.setText(text);
@@ -238,7 +241,7 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         mDefaultRuntime.setSelection(jvmIndex);
 
         // Renderer spinner
-        int rendererIndex = mRenderNames.indexOf(instance.getLaunchRenderer());
+        int rendererIndex = instance.renderer != null ? mRenderNames.indexOf(instance.renderer) : -1;
         if(rendererIndex == -1) {
             rendererIndex = mDefaultRenderer.getAdapter().getCount() - 1;
         }
@@ -311,8 +314,9 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         mInstance.selectedRuntime = (selectedRuntime.name.equals("<Default>") || selectedRuntime.versionString == null)
                 ? null : selectedRuntime.name;
 
-        if(mDefaultRenderer.getSelectedItemPosition() == mRenderNames.size()) mInstance.renderer = null;
-        else mInstance.renderer = mRenderNames.get(mDefaultRenderer.getSelectedItemPosition());
+        int rendererPos = mDefaultRenderer.getSelectedItemPosition();
+        if(rendererPos < 0 || rendererPos >= mRenderNames.size()) mInstance.renderer = null;
+        else mInstance.renderer = mRenderNames.get(rendererPos);
 
         if(mDefaultDriver != null) {
             int pos = mDefaultDriver.getSelectedItemPosition();

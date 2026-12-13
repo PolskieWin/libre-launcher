@@ -63,7 +63,7 @@
     <string name="mcl_setting_title_javaargs">JVM Launch arguments</string>
     <string name="mcl_setting_subtitle_javaargs">Be careful, this may make game crash if modified without knowledge.</string>
     <string name="mcl_setting_category_renderer">Renderer</string>
-    <string name="mcl_setting_renderer_libre_mobile">Libre Mobile (Universal Ultra-Perf) - all GPUs &amp; versions</string>
+    <string name="mcl_setting_renderer_libre_mobile">LibreMobile (Adreno / Snapdragon - Turnip / Vulkan)</string>
     <string name="mcl_setting_renderer_gles2_4">GL4ES (OpenGL ES 2) - 1.21.4 and lower</string>
     <string name="mcl_setting_renderer_ltw">LTW (OpenGL ES 3) - 1.17+ only</string>
     <string name="mcl_setting_renderer_vulkan_zink">Zink (Vulkan) - all versions</string>
@@ -418,7 +418,7 @@
     <string name="notif_download_finished_desc">Click here to start it!</string>
     <string name="preference_category_gestures">Gestures</string>
     <string name="preference_category_buttons">Buttons</string>
-    <string name="preference_category_experimental_settings">Experimental fuckury</string>
+    <string name="preference_category_experimental_settings">Experimental Stuff</string>
     <string name="preference_category_java_tweaks">Java Tweaks</string>
     <string name="preference_category_main_categories">Categories</string>
     <string name="preference_category_miscellaneous">Miscellaneous settings</string>
@@ -594,7 +594,7 @@
     <string name="preference_theme_color_hex">Hex color</string>
     <string name="preference_theme_color_reset">Reset</string>
 
-    <!-- MG-ES (MobileGlues) renderer settings -->
+    <!-- MobileGlues renderer settings -->
     <string name="preference_renderer_mobileglues_settings">MobileGlues Renderer Settings</string>
     <string name="mg_renderer_glsl_cache">Max GLSL cache size</string>
     <string name="mg_renderer_angle">Use ANGLE as driver</string>
@@ -977,7 +977,7 @@
 
     <!-- Wiki and fork history -->
     <string name="wiki_dialog_title">Libre Launcher Wiki &amp; History</string>
-    <string name="wiki_dialog_content">Libre Launcher is an open-source, community-driven launcher for Minecraft: Java Edition on Android.\n\n• Lineage &amp; Fork History:\nLibre Launcher originated as an independent fork of Copper Launcher (carrying forward the lineage of MojoLauncher and PojavLauncher). It was built to provide a modern, completely libre, and tracker-free launcher tailored for mobile devices.\n\n• Built for Performance:\n- Native Rust controls engine (libre_controls) for zero-latency touch and gamepads.\n- Universal Mobile GPU Renderer specifications dynamically optimized for Qualcomm Adreno, ARM Mali/Immortalis, and Samsung Xclipse / AMD RDNA.\n- Clean Material 3 copper theme with round cards.\n\n• Open Source Freedom:\nLicensed under the GNU Lesser General Public License (LGPL v3.0). Free forever, without telemetry or donation promotions.\n\n• Legal Notices:\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang AB.</string>
+    <string name="wiki_dialog_content">Libre Launcher is an open-source, community-driven launcher for Minecraft: Java Edition on Android.\n\n• Lineage &amp; Fork History:\nLibre Launcher originated as an independent fork of Copper Launcher (carrying forward the lineage of MojoLauncher and PojavLauncher). It was built to provide a modern, completely libre, and tracker-free launcher tailored for mobile devices.\n\n• Built for Performance:\n- Native Rust controls engine (libre_controls) for zero-latency touch and gamepads.\n- LibreMobile Vulkan/Turnip renderer optimized for Qualcomm Adreno / Snapdragon GPUs (with Mali and Xclipse compatibility).\n- Clean Material 3 Copper and Amethyst themes with round cards.\n\n• Open Source Freedom:\nLicensed under the GNU Lesser General Public License (LGPL v3.0). Free forever, without telemetry or donation promotions.\n\n• Legal Notices:\nNOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang AB.</string>
     <string name="wiki_dialog_repo">GitHub Repo</string>
     <string name="minecraft_trademark_disclaimer">NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang AB.</string>
 

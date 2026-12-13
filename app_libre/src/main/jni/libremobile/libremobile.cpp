@@ -365,9 +365,10 @@ void libre_adpf_report_swap() {
             s_pfn_reportActualWorkDuration(s_adpf_session, dur);
         }
     }
+    if (tid == s_adpf_session_tid) {
+        s_last_swap_time = now;
+    }
     pthread_mutex_unlock(&s_adpf_mutex);
-
-    s_last_swap_time = now;
 }
 
 extern "C" __attribute__((visibility("default")))
@@ -459,7 +460,7 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
         jboolean isAdreno,
         jboolean isMali,
         jboolean isXclipse) {
-    LOGI("Activating Libre Mobile Universal Engine (Adreno=%d, Mali=%d, Xclipse=%d)",
+    LOGI("Activating LibreMobile Engine (Adreno=%d, Mali=%d, Xclipse=%d)",
          isAdreno, isMali, isXclipse);
 
     apply_common_mobile_optimizations();

@@ -188,12 +188,15 @@ if(NOT DEFINED ANDROID_NDK)
 endif()
 
 set(SHADERC_SRC_DIR "${ANDROID_NDK}/sources/third_party/shaderc")
+set(SHADERC_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaderc_build")
 if(EXISTS "${SHADERC_SRC_DIR}/libs/c++_static/${ANDROID_ABI}/libshaderc.a")
     set(SHADERC_STATIC_LIB "${SHADERC_SRC_DIR}/libs/c++_static/${ANDROID_ABI}/libshaderc.a")
 elseif(EXISTS "${SHADERC_SRC_DIR}/obj/local/${ANDROID_ABI}/libshaderc_combined.a")
     set(SHADERC_STATIC_LIB "${SHADERC_SRC_DIR}/obj/local/${ANDROID_ABI}/libshaderc_combined.a")
+elseif(EXISTS "${SHADERC_BUILD_DIR}/libs/c++_static/${ANDROID_ABI}/libshaderc.a")
+    set(SHADERC_STATIC_LIB "${SHADERC_BUILD_DIR}/libs/c++_static/${ANDROID_ABI}/libshaderc.a")
 else()
-    set(SHADERC_STATIC_LIB "${SHADERC_SRC_DIR}/libs/c++_static/${ANDROID_ABI}/libshaderc.a")
+    set(SHADERC_STATIC_LIB "${SHADERC_BUILD_DIR}/libs/c++_static/${ANDROID_ABI}/libshaderc.a")
 endif()
 
 if(NOT EXISTS "${SHADERC_STATIC_LIB}")
@@ -202,12 +205,15 @@ if(NOT EXISTS "${SHADERC_STATIC_LIB}")
     if(NCORES EQUAL 0)
         set(NCORES 2)
     endif()
-    message(STATUS "Building shaderc static library for ${ANDROID_ABI} from ${SHADERC_SRC_DIR} with ${NCORES} threads...")
+    file(MAKE_DIRECTORY "${SHADERC_BUILD_DIR}")
+    message(STATUS "Building shaderc static library for ${ANDROID_ABI} from ${SHADERC_SRC_DIR} into ${SHADERC_BUILD_DIR} with ${NCORES} threads...")
     execute_process(
         COMMAND "${ANDROID_NDK}/ndk-build"
             -C "${SHADERC_SRC_DIR}"
-            NDK_PROJECT_PATH=.
-            APP_BUILD_SCRIPT=Android.mk
+            NDK_PROJECT_PATH=${SHADERC_BUILD_DIR}
+            NDK_OUT=${SHADERC_BUILD_DIR}/obj
+            NDK_LIBS_OUT=${SHADERC_BUILD_DIR}/libs
+            APP_BUILD_SCRIPT=${SHADERC_SRC_DIR}/Android.mk
             APP_STL=c++_static
             APP_ABI=${ANDROID_ABI}
             APP_PLATFORM=android-23

@@ -464,6 +464,9 @@ impl TelemetryEngine {
     }
 
     pub fn record_frame(&mut self, delta_ms: f32) {
+        if !delta_ms.is_finite() {
+            return;
+        }
         let clean_delta = if delta_ms <= 0.001 {
             0.001
         } else if delta_ms > 1000.0 {
@@ -622,8 +625,8 @@ pub fn read_proc_memory() -> (u32, u32) {
     if let Ok(content) = std::fs::read_to_string("/proc/self/statm") {
         let parts: Vec<&str> = content.split_whitespace().collect();
         if parts.len() >= 2 {
-            if let Ok(pages) = parts[1].parse::<u32>() {
-                let resident_mb = (pages * 4) / 1024;
+            if let Ok(pages) = parts[1].parse::<u64>() {
+                let resident_mb = ((pages.saturating_mul(4)) / 1024).min(u32::MAX as u64) as u32;
                 return (resident_mb, read_total_memory_mb());
             }
         }

@@ -634,7 +634,7 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
         strncpy(issue->mod_id, "sodium", sizeof(issue->mod_id) - 1);
         strncpy(issue->title, "Sodium / Iris Incompatible with GL4ES", sizeof(issue->title) - 1);
         strncpy(issue->message,
-                "Sodium requires modern Core OpenGL and cannot run with GL4ES. Switch to Libre Mobile or LTW to prevent crashes.",
+                "Sodium requires modern Core OpenGL and cannot run with GL4ES. Switch to LibreMobile or MobileGlues to prevent crashes.",
                 sizeof(issue->message) - 1);
         strncpy(issue->affected_file, sodium_file, sizeof(issue->affected_file) - 1);
         strncpy(issue->fix_action, "SWITCH_RENDERER", sizeof(issue->fix_action) - 1);

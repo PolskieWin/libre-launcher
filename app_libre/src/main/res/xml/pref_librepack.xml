@@ -10,7 +10,7 @@
             android:key="librepack_instance_selector"
             android:title="@string/librepack_instance_selector_title"
             android:summary="@string/librepack_instance_selector_summary"
-            android:icon="@drawable/ic_px_folder"
+            android:icon="@drawable/ic_px_librepack_instance"
             android:persistent="false"
             app:useSimpleSummaryProvider="false" />
 

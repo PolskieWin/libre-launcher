@@ -78,7 +78,9 @@ public class LauncherPreferenceFragment extends PreferenceFragmentCompat impleme
     }
 
     private void updateVisibility(){
-        requirePreference("notification_permission_request").setVisible(!getLauncherActivity().checkForPermission(33, Manifest.permission.POST_NOTIFICATIONS));
+        LauncherActivity activity = getLauncherActivity();
+        if (activity == null) return;
+        requirePreference("notification_permission_request").setVisible(!activity.checkForPermission(33, Manifest.permission.POST_NOTIFICATIONS));
     }
 
     private void setupNotificationRequestPreference() {

@@ -10,6 +10,25 @@ static void* try_load_symbol(void* handle, const char* name) {
     return s;
 }
 
+static void unload_mobile_symbols() {
+    if (mg_handle) {
+        dlclose(mg_handle);
+        mg_handle = nullptr;
+    }
+    p_eglGetDisplay = nullptr;
+    p_eglInitialize = nullptr;
+    p_eglChooseConfig = nullptr;
+    p_eglCreatePbufferSurface = nullptr;
+    p_eglCreateContext = nullptr;
+    p_eglMakeCurrent = nullptr;
+    p_eglDestroySurface = nullptr;
+    p_eglDestroyContext = nullptr;
+    p_eglTerminate = nullptr;
+    p_glGetIntegerv = nullptr;
+    p_glGetString = nullptr;
+    p_glGetStringi = nullptr;
+}
+
 static bool load_mobile_symbols() {
     if (mg_handle) return true;
     mg_handle = dlopen("libmobileglues.so", RTLD_NOW | RTLD_LOCAL);
@@ -40,8 +59,9 @@ static bool load_mobile_symbols() {
         }
     }
 
-    if (!p_eglGetDisplay || !p_eglInitialize || !p_eglChooseConfig || !p_eglCreatePbufferSurface || !p_eglCreateContext || !p_eglMakeCurrent || !p_glGetString || !p_glGetIntegerv) {
+    if (!p_eglGetDisplay || !p_eglInitialize || !p_eglChooseConfig || !p_eglCreatePbufferSurface || !p_eglCreateContext || !p_eglMakeCurrent || !p_eglDestroySurface || !p_eglDestroyContext || !p_eglTerminate || !p_glGetString || !p_glGetIntegerv) {
         fprintf(stderr, "Error: some required symbols are missing");
+        unload_mobile_symbols();
         return false;
     }
 
@@ -49,13 +69,18 @@ static bool load_mobile_symbols() {
 }
 
 static std::string create_context_and_query() {
+    g_MGQueryCapability = {};
     if (!load_mobile_symbols()) return "Error: failed to load libmobileglues symbols";
 
     EGLDisplay display = p_eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display == EGL_NO_DISPLAY) return "Error: eglGetDisplay returned EGL_NO_DISPLAY";
+    if (display == EGL_NO_DISPLAY) {
+        unload_mobile_symbols();
+        return "Error: eglGetDisplay returned EGL_NO_DISPLAY";
+    }
 
     EGLint major = 0, minor = 0;
     if (!p_eglInitialize(display, &major, &minor)) {
+        unload_mobile_symbols();
         return "Error: eglInitialize failed";
     }
 
@@ -72,6 +97,7 @@ static std::string create_context_and_query() {
     EGLint numConfigs = 0;
     if (!p_eglChooseConfig(display, configAttribs, &config, 1, &numConfigs) || numConfigs <= 0) {
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return "Error: eglChooseConfig failed";
     }
 
@@ -79,6 +105,7 @@ static std::string create_context_and_query() {
     EGLSurface surface = p_eglCreatePbufferSurface(display, config, pbufAttribs);
     if (surface == EGL_NO_SURFACE) {
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return "Error: eglCreatePbufferSurface failed";
     }
 
@@ -95,6 +122,7 @@ static std::string create_context_and_query() {
     if (context == EGL_NO_CONTEXT) {
         p_eglDestroySurface(display, surface);
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return "Error: eglCreateContext failed";
     }
 
@@ -102,6 +130,7 @@ static std::string create_context_and_query() {
         p_eglDestroyContext(display, context);
         p_eglDestroySurface(display, surface);
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return "Error: eglMakeCurrent failed";
     }
 
@@ -176,7 +205,9 @@ static std::string create_context_and_query() {
             out << "Extensions (" << backendNumExt << "):\n";
             for (GLint i = 0; i < backendNumExt; ++i) {
                 const GLubyte* ext = p_glGetStringi(GL_EXTENSIONS + GL_BACKEND_GETTER_MG, (GLuint)i);
-                out << "  " << reinterpret_cast<const char*>(ext) << "\n";
+                if (ext) {
+                    out << "  " << reinterpret_cast<const char*>(ext) << "\n";
+                }
             }
         } else {
             const GLubyte* exts = p_glGetString(GL_EXTENSIONS + GL_BACKEND_GETTER_MG);
@@ -189,7 +220,7 @@ static std::string create_context_and_query() {
     out << "\nSettings\n====\n";
     if (g_MGQueryCapability.SettingsStringDump) {
         const GLubyte* settingsStr = p_glGetString(GL_SETTINGS_MG);
-        out << reinterpret_cast<const char*>(settingsStr) << "\n";
+        out << (settingsStr ? reinterpret_cast<const char*>(settingsStr) : "NULL") << "\n";
     } else {
         out << "Not Compatible. GL_MG_settings_string_dump is not supported in current context.\n";
     }
@@ -199,8 +230,7 @@ static std::string create_context_and_query() {
     p_eglDestroyContext(display, context);
     p_eglTerminate(display);
 
-    dlclose(mg_handle);
-    mg_handle = nullptr;
+    unload_mobile_symbols();
 
     return out.str();
 }
@@ -236,6 +266,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
     typedef const char* (*PFN_mg_multidraw_bench_run)(int, int);
     auto p_bench = (PFN_mg_multidraw_bench_run) dlsym(mg_handle, "mg_multidraw_bench_run");
     if (!p_bench) {
+        unload_mobile_symbols();
         return R"({"error":"mg_multidraw_bench_run is missing; the renderer is too old"})";
     }
     // Optional: an older renderer has the benchmark but not the progress
@@ -243,10 +274,14 @@ static std::string create_context_and_bench(int start_sections, int max_sections
     auto p_progress = (PFN_mg_multidraw_bench_progress) dlsym(mg_handle, "mg_multidraw_bench_progress");
 
     EGLDisplay display = p_eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display == EGL_NO_DISPLAY) return R"({"error":"eglGetDisplay returned EGL_NO_DISPLAY"})";
+    if (display == EGL_NO_DISPLAY) {
+        unload_mobile_symbols();
+        return R"({"error":"eglGetDisplay returned EGL_NO_DISPLAY"})";
+    }
 
     EGLint major = 0, minor = 0;
     if (!p_eglInitialize(display, &major, &minor)) {
+        unload_mobile_symbols();
         return R"({"error":"eglInitialize failed"})";
     }
 
@@ -263,6 +298,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
     EGLint numConfigs = 0;
     if (!p_eglChooseConfig(display, configAttribs, &config, 1, &numConfigs) || numConfigs <= 0) {
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return R"({"error":"eglChooseConfig failed"})";
     }
 
@@ -270,6 +306,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
     EGLSurface surface = p_eglCreatePbufferSurface(display, config, pbufAttribs);
     if (surface == EGL_NO_SURFACE) {
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return R"({"error":"eglCreatePbufferSurface failed"})";
     }
 
@@ -278,6 +315,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
     if (context == EGL_NO_CONTEXT) {
         p_eglDestroySurface(display, surface);
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return R"({"error":"eglCreateContext failed"})";
     }
 
@@ -285,6 +323,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
         p_eglDestroyContext(display, context);
         p_eglDestroySurface(display, surface);
         p_eglTerminate(display);
+        unload_mobile_symbols();
         return R"({"error":"eglMakeCurrent failed"})";
     }
 
@@ -299,8 +338,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
     p_eglDestroyContext(display, context);
     p_eglTerminate(display);
 
-    dlclose(mg_handle);
-    mg_handle = nullptr;
+    unload_mobile_symbols();
 
     return res;
 }
@@ -337,10 +375,15 @@ extern "C"
 JNIEXPORT jint JNICALL
 Java_git_artdeell_mojo_mobileglues_MGInfoGetter_setenv(JNIEnv *env, jobject thiz, jstring key,
                                                              jstring value, jint overwrite) {
+    (void)thiz;
+    if (!key || !value) return -1;
     const char* k = env->GetStringUTFChars(key, nullptr);
     const char* v = env->GetStringUTFChars(value, nullptr);
-    int ret = setenv(k, v, overwrite);
-    env->ReleaseStringUTFChars(key, k);
-    env->ReleaseStringUTFChars(value, v);
+    int ret = -1;
+    if (k && v) {
+        ret = setenv(k, v, overwrite);
+    }
+    if (k) env->ReleaseStringUTFChars(key, k);
+    if (v) env->ReleaseStringUTFChars(value, v);
     return ret;
 }

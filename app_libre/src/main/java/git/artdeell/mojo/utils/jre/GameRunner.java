@@ -271,7 +271,9 @@ public class GameRunner {
 
         if (git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode()) {
             String currentId = renderer != null ? renderer.tag() : null;
-            if (!Renderers.LIBRE_MOBILE_RENDERER.equals(currentId) && !Renderers.MOBILEGLUES_RENDERER.equals(currentId)) {
+            if (!Renderers.LIBRE_MOBILE_RENDERER.equals(currentId)
+                    && !Renderers.GL4ES_RENDERER.equals(currentId)
+                    && !Renderers.MOBILEGLUES_RENDERER.equals(currentId)) {
                 RenderSpec target = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                 if (target == null || !target.compatibleDevice(activity)) {
                     target = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
@@ -295,7 +297,17 @@ public class GameRunner {
             boolean ltwSupported = ltw != null && ltw.compatibleDevice(activity);
             // Block Sodium from running with GL4ES on 1.17+
             if(!hasVm && !isCompatContext(versionInfo) && isGl4es && hasSodium(gamedir)) {
-                if (ltwSupported) {
+                if (git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode()) {
+                    RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
+                    RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
+                    if (lm != null && lm.compatibleDevice(activity)) {
+                        switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
+                    } else if (mg != null && mg.compatibleDevice(activity)) {
+                        switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
+                    } else {
+                        switchRendererIfSupported(false, lm != null ? lm : mg, gameRenderer, instance, activity, R.string.compat_sodium_not_supported);
+                    }
+                } else if (ltwSupported) {
                     switchRendererIfSupported(true, ltw, gameRenderer, instance, activity, 0);
                 } else {
                     RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
