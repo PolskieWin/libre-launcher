@@ -56,14 +56,13 @@ public class LauncherPreferenceMiscellaneousFragment extends LauncherPreferenceF
         });
         setupCacheClearPreference();
         setupMicrophoneRequestPreference();
-        setupVersionSection("pref_misc_launcher_version", "pref_misc_launcher_variant", "pref_misc_launcher_build_type");
         updateVisibility();
     }
 
     private void updateVisibility(){
         LauncherActivity activity = getLauncherActivity();
         if (activity != null) {
-            requirePreference("microphoneAccessRequest").setVisible(!activity.checkForPermissionRationale(33, Manifest.permission.RECORD_AUDIO));
+            requirePreference("microphoneAccessRequest").setVisible(!activity.checkForPermission(23, Manifest.permission.RECORD_AUDIO));
         }
         requirePreference("clearMetadataCache").setVisible(Tools.DIR_CACHE != null && new File(Tools.DIR_CACHE, "string_cache").exists());
     }

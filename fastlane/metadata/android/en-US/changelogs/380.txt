@@ -1,0 +1,5 @@
+Release v3.80:
+- Added LibreMobile Layers of Compatibility (Layer 1 C++ capability bitmask, Layer 2 list.txt mod manifest, Layer 3 PATH shims, dual GL/Vulkan F3 branding)
+- Promoted Sodium 0.6.x-0.9.x to Beta on Adreno/Snapdragon Turnip
+- Added Material 3 Amethyst theme and MobileGlues v2.0.1 renderer upgrade
+- Hardened LibrePack export/import, optional Forge/NeoForge scanner deps, JNI/Rust thermal/16KB RAM fixes, and F-Droid build alignment

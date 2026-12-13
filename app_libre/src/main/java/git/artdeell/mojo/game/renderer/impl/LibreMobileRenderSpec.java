@@ -35,6 +35,16 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
     public static native boolean nativeIsFlagshipAdreno();
     public static native boolean nativeSetupSnapdragon();
     public static native boolean nativeSetupMobile(boolean isAdreno, boolean isMali, boolean isXclipse);
+    public static native void nativeSetCapabilityMask(long mask);
+    public static native long nativeGetActiveCapabilities();
+
+    private long mCapabilityMask = 0L;
+    private Map<String, String> mCompatEnvVars = null;
+
+    public void setCompatibilityContext(long capabilityMask, Map<String, String> extraEnvVars) {
+        this.mCapabilityMask = capabilityMask;
+        this.mCompatEnvVars = extraEnvVars;
+    }
 
     @Override
     public String name() {
@@ -62,6 +72,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
 
         // Universal Core 4.6 profile over Zink with 26.4 snapshots support
         envMap.put("LIBRE_MOBILE_ACTIVE", "1");
+        envMap.put("LIBREMOBILE_CAP_MASK", "0x" + Long.toHexString(mCapabilityMask));
         envMap.put("MESA_LOADER_DRIVER_OVERRIDE", "zink");
         envMap.put("MESA_GLSL_VERSION_OVERRIDE", "460");
         envMap.put("MESA_GL_VERSION_OVERRIDE", "4.6");
@@ -69,8 +80,13 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         // Universal Mobile Enhancements
         envMap.put("mesa_glthread", "false");
         envMap.put("vblank_mode", "0");
-        envMap.put("MESA_NO_ERROR", "1");
-        envMap.put("LIBGL_NOERROR", "1");
+        if ((mCapabilityMask & git.artdeell.mojo.compat.LibreMobileCompatibilityManager.MASK_FBO_BLIT_FALLBACK) == 0L) {
+            envMap.put("MESA_NO_ERROR", "1");
+            envMap.put("LIBGL_NOERROR", "1");
+        } else {
+            envMap.remove("MESA_NO_ERROR");
+            envMap.remove("LIBGL_NOERROR");
+        }
         envMap.put("ZINK_DESCRIPTORS", "auto");
         envMap.put("allow_higher_compat_version", "true");
         envMap.put("allow_glsl_extension_directive_midshader", "true");
@@ -129,6 +145,11 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             envMap.put("MESA_SHADER_CACHE_MAX_SIZE", "2048M");
             envMap.put("MESA_GLSL_CACHE_MAX_SIZE", "2048M");
         }
+
+        // Apply Layer 2 compat manifest env overrides last so they are not clobbered by defaults
+        if (mCompatEnvVars != null && !mCompatEnvVars.isEmpty()) {
+            envMap.putAll(mCompatEnvVars);
+        }
     }
 
     @Override
@@ -179,6 +200,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         }
 
         try {
+            nativeSetCapabilityMask(mCapabilityMask);
             nativeSetupMobile(isAdreno, isMali, isXclipse);
         } catch (Throwable t) {
             Log.w("LibreMobile", "Could not apply native mobile tweaks", t);

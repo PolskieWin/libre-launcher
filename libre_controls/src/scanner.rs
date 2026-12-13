@@ -149,7 +149,9 @@ impl HuffmanTree {
         if self.max_bits == 0 {
             return None;
         }
-        if !reader.ensure_bits(self.max_bits) {
+        // Pull as many bytes as available; EOF may still hold a valid short code
+        let _ = reader.ensure_bits(self.max_bits);
+        if reader.bits_in_buf == 0 {
             return None;
         }
         let mask = (1u32 << self.max_bits) - 1;
@@ -159,6 +161,9 @@ impl HuffmanTree {
             return None;
         }
         let len = (entry >> 16) as u8;
+        if len == 0 || len > reader.bits_in_buf {
+            return None;
+        }
         let sym = entry & 0xFFFF;
         reader.bit_buf >>= len;
         reader.bits_in_buf -= len;
@@ -246,18 +251,27 @@ pub fn inflate(compressed: &[u8], max_output_size: usize) -> Result<Vec<u8>, Str
                         16 => {
                             let last = *all_lens.last().ok_or("Repeat code 16 with no preceding code")?;
                             let repeat = (reader.read_bits(2).ok_or("EOF repeat 16")? + 3) as usize;
+                            if all_lens.len() + repeat > total_codes {
+                                return Err("Dynamic Huffman repeat 16 overflow".into());
+                            }
                             for _ in 0..repeat {
                                 all_lens.push(last);
                             }
                         }
                         17 => {
                             let repeat = (reader.read_bits(3).ok_or("EOF repeat 17")? + 3) as usize;
+                            if all_lens.len() + repeat > total_codes {
+                                return Err("Dynamic Huffman repeat 17 overflow".into());
+                            }
                             for _ in 0..repeat {
                                 all_lens.push(0);
                             }
                         }
                         18 => {
                             let repeat = (reader.read_bits(7).ok_or("EOF repeat 18")? + 11) as usize;
+                            if all_lens.len() + repeat > total_codes {
+                                return Err("Dynamic Huffman repeat 18 overflow".into());
+                            }
                             for _ in 0..repeat {
                                 all_lens.push(0);
                             }
@@ -433,12 +447,17 @@ impl JarInspector {
         let extra_len = u16::from_le_bytes([local_head[28], local_head[29]]) as i64;
         file.seek(SeekFrom::Current(fname_len + extra_len)).map_err(|e| e.to_string())?;
 
+        const MAX_ENTRY_BYTES: u32 = 4 * 1024 * 1024;
+        if entry.compressed_size > MAX_ENTRY_BYTES || entry.uncompressed_size > MAX_ENTRY_BYTES {
+            return Err("ZIP entry exceeds maximum manifest size limit".into());
+        }
+
         let mut comp_data = vec![0u8; entry.compressed_size as usize];
         file.read_exact(&mut comp_data).map_err(|e| e.to_string())?;
 
         match entry.compression_method {
             0 => Ok(comp_data),
-            8 => inflate(&comp_data, (entry.uncompressed_size as usize).max(65536)),
+            8 => inflate(&comp_data, (entry.uncompressed_size as usize).max(65536).min(MAX_ENTRY_BYTES as usize)),
             m => Err(format!("Unsupported compression method {}", m)),
         }
     }
@@ -656,30 +675,50 @@ impl ManifestParser {
         let mut in_mods = false;
         let mut in_deps = false;
         let mut found_id = false;
+        let mut dep_mod_id: Option<String> = None;
+        let mut dep_mandatory = true;
 
         for line in toml_str.lines() {
             let trimmed = line.trim();
             if trimmed.starts_with('#') {
                 continue;
             }
-            if trimmed.starts_with("[[mods]]") || trimmed.starts_with("[mods]") {
-                in_mods = true;
-                in_deps = false;
-                continue;
-            } else if trimmed.starts_with("[[dependencies") || trimmed.starts_with("[dependencies") {
-                in_deps = true;
-                in_mods = false;
-                continue;
-            } else if trimmed.starts_with('[') {
-                in_mods = false;
-                in_deps = false;
+            if trimmed.starts_with('[') {
+                if in_deps && dep_mandatory {
+                    if let Some(id) = dep_mod_id.take() {
+                        if !id.is_empty() {
+                            manifest.depends.push((id, String::new()));
+                        }
+                    }
+                } else {
+                    dep_mod_id = None;
+                }
+                dep_mandatory = true;
+                if trimmed.starts_with("[[mods]]") || trimmed.starts_with("[mods]") {
+                    in_mods = true;
+                    in_deps = false;
+                } else if trimmed.starts_with("[[dependencies") || trimmed.starts_with("[dependencies") {
+                    in_deps = true;
+                    in_mods = false;
+                } else {
+                    in_mods = false;
+                    in_deps = false;
+                }
                 continue;
             }
 
             if let Some((k, v)) = Self::parse_toml_key_val(trimmed) {
                 if in_deps {
                     if k.eq_ignore_ascii_case("modId") {
-                        manifest.depends.push((v, String::new()));
+                        dep_mod_id = Some(v);
+                    } else if k.eq_ignore_ascii_case("mandatory") && v.eq_ignore_ascii_case("false") {
+                        dep_mandatory = false;
+                    } else if k.eq_ignore_ascii_case("type")
+                        && (v.eq_ignore_ascii_case("optional")
+                            || v.eq_ignore_ascii_case("incompatible")
+                            || v.eq_ignore_ascii_case("discouraged"))
+                    {
+                        dep_mandatory = false;
                     }
                 } else if !found_id || in_mods {
                     if k.eq_ignore_ascii_case("modId") {
@@ -690,6 +729,13 @@ impl ManifestParser {
                     } else if k.eq_ignore_ascii_case("version") {
                         manifest.version = v;
                     }
+                }
+            }
+        }
+        if in_deps && dep_mandatory {
+            if let Some(id) = dep_mod_id {
+                if !id.is_empty() {
+                    manifest.depends.push((id, String::new()));
                 }
             }
         }

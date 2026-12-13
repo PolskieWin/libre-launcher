@@ -9,6 +9,8 @@ import git.artdeell.mojo.utils.ZipUtils;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.zip.ZipOutputStream;
 /**
  * Packs an instance directory into a .librepack archive (a plain ZIP).
@@ -70,27 +72,40 @@ public final class LibrePackExporter {
 
             // 3. game directory contents under data/
             if (gameDir != null && gameDir.isDirectory()) {
-                packDirectory(zos, gameDir, "data/", tmpOutCanonical, outputCanonical, listener);
+                String canonicalGameDir = gameDir.getCanonicalPath();
+                String canonicalRootPrefix = canonicalGameDir.endsWith(File.separator)
+                        ? canonicalGameDir : canonicalGameDir + File.separator;
+                Set<String> visitedDirs = new HashSet<>();
+                visitedDirs.add(canonicalGameDir);
+                packDirectory(zos, gameDir, "data/", canonicalRootPrefix, visitedDirs,
+                        tmpOutCanonical, outputCanonical, listener);
             }
 
             zos.finish();
-        } catch (IOException e) {
+        } catch (Throwable t) {
             tmpOut.delete();
-            throw e;
+            if (t instanceof IOException) throw (IOException) t;
+            if (t instanceof RuntimeException) throw (RuntimeException) t;
+            if (t instanceof Error) throw (Error) t;
+            throw new IOException(t);
         }
 
-        if (outputFile.exists() && !outputFile.delete()) {
-            tmpOut.delete();
-            throw new IOException("Could not replace existing file: " + outputFile);
-        }
         if (!tmpOut.renameTo(outputFile)) {
-            tmpOut.delete();
-            throw new IOException("Could not finalize export file: " + outputFile);
+            if (outputFile.exists() && !outputFile.delete()) {
+                tmpOut.delete();
+                throw new IOException("Could not replace existing file: " + outputFile);
+            }
+            if (!tmpOut.renameTo(outputFile)) {
+                tmpOut.delete();
+                throw new IOException("Could not finalize export file: " + outputFile);
+            }
         }
     }
 
     private static void packDirectory(ZipOutputStream zos, File dir,
                                       String prefix,
+                                      String canonicalRootPrefix,
+                                      Set<String> visitedDirs,
                                       String skipTmpCanonical,
                                       String skipOutCanonical,
                                       @Nullable ProgressListener listener) throws IOException {
@@ -108,9 +123,15 @@ public final class LibrePackExporter {
             if (entryCanonical.equals(skipTmpCanonical) || entryCanonical.equals(skipOutCanonical)) {
                 continue;
             }
+            // Skip symlinks pointing outside gameDir or forming cycles
+            if (!entryCanonical.startsWith(canonicalRootPrefix)) {
+                continue;
+            }
             String entryPath = prefix + entry.getName();
             if (entry.isDirectory()) {
-                packDirectory(zos, entry, entryPath + "/", skipTmpCanonical, skipOutCanonical, listener);
+                if (!visitedDirs.add(entryCanonical)) continue;
+                packDirectory(zos, entry, entryPath + "/", canonicalRootPrefix, visitedDirs,
+                        skipTmpCanonical, skipOutCanonical, listener);
             } else {
                 if (listener != null) listener.onProgress(entry.getName());
                 ZipUtils.putFile(zos, entryPath, entry);

@@ -1,6 +1,23 @@
 #include "mobileglues_info_getter.h"
+#include <cstring>
 
 static void* mg_handle = nullptr;
+static std::mutex g_mg_mutex;
+
+static bool has_gl_extension(const char* extStr, const char* target) {
+    if (!extStr || !target) return false;
+    size_t targetLen = strlen(target);
+    const char* p = extStr;
+    while (*p) {
+        while (*p == ' ') ++p;
+        const char* start = p;
+        while (*p && *p != ' ') ++p;
+        if ((size_t)(p - start) == targetLen && memcmp(start, target, targetLen) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static void* try_load_symbol(void* handle, const char* name) {
     void* s = dlsym(handle, name);
@@ -69,6 +86,7 @@ static bool load_mobile_symbols() {
 }
 
 static std::string create_context_and_query() {
+    std::lock_guard<std::mutex> mg_lock(g_mg_mutex);
     g_MGQueryCapability = {};
     if (!load_mobile_symbols()) return "Error: failed to load libmobileglues symbols";
 
@@ -157,9 +175,9 @@ static std::string create_context_and_query() {
         out_exts << "Extensions: " << (exts ? reinterpret_cast<const char*>(exts) : "NULL") << "\n";
         if (exts) {
             const char* extStr = reinterpret_cast<const char*>(exts);
-            if (strstr(extStr, " GL_MG_mobileglues ")) g_MGQueryCapability.HasMobileGluesExt = true;
-            if (strstr(extStr, " GL_MG_backend_string_getter_access ")) g_MGQueryCapability.BackendStringGetterAccess = true;
-            if (strstr(extStr, " GL_MG_settings_string_dump ")) g_MGQueryCapability.SettingsStringDump = true;
+            if (has_gl_extension(extStr, "GL_MG_mobileglues")) g_MGQueryCapability.HasMobileGluesExt = true;
+            if (has_gl_extension(extStr, "GL_MG_backend_string_getter_access")) g_MGQueryCapability.BackendStringGetterAccess = true;
+            if (has_gl_extension(extStr, "GL_MG_settings_string_dump")) g_MGQueryCapability.SettingsStringDump = true;
         }
     }
 
@@ -261,6 +279,7 @@ static void set_bench_progress_fn(PFN_mg_multidraw_bench_progress fn) {
 }
 
 static std::string create_context_and_bench(int start_sections, int max_sections) {
+    std::lock_guard<std::mutex> mg_lock(g_mg_mutex);
     if (!load_mobile_symbols()) return R"({"error":"failed to load libmobileglues symbols"})";
 
     typedef const char* (*PFN_mg_multidraw_bench_run)(int, int);
@@ -364,6 +383,7 @@ Java_git_artdeell_mojo_mobileglues_MGBench_benchProgress(JNIEnv *env, jobject th
     return p_bench_progress ? p_bench_progress() : -1;
 }
 
+extern "C"
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     (void)vm;
     (void)reserved;

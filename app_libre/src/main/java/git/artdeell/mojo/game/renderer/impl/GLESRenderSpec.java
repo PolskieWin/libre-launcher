@@ -68,7 +68,7 @@ public abstract class GLESRenderSpec implements RenderSpec {
 
     public static class GL4ESRenderSpec extends GLESRenderSpec {
         public boolean compatibleDevice(Context context) {
-            return true;
+            return Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
         }
         public String name() {
             return "GL4ES";

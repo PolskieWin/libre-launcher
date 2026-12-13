@@ -113,6 +113,7 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         });
 
         mDeleteButton.setOnClickListener(v -> {
+            if (mInstance == null) return;
             DeleteConfirmDialogFragment dialogFragment = new DeleteConfirmDialogFragment();
             dialogFragment.show(getChildFragmentManager(), "delete_dialog_confirm");
         });
@@ -257,16 +258,13 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
             mDefaultDriver.setAdapter(new ArrayAdapter<>(context, R.layout.item_simple_list_1, driverNames));
 
             int driverIndex = 0;
-            if (instance.driver != null) {
-                if ("builtin".equals(instance.driver)) {
-                    driverIndex = 1;
-                } else {
-                    for (int i = 0; i < mDriversList.size(); i++) {
-                        Driver d = mDriversList.get(i);
-                        if (instance.driver.equals(d.getHash())) {
-                            driverIndex = i + 1;
-                            break;
-                        }
+            if (instance.driver != null && mDriversList != null) {
+                for (int i = 0; i < mDriversList.size(); i++) {
+                    Driver d = mDriversList.get(i);
+                    if (("builtin".equals(instance.driver) && d instanceof BuiltinDriver)
+                            || instance.driver.equals(d.getHash())) {
+                        driverIndex = i + 1;
+                        break;
                     }
                 }
             }
@@ -311,7 +309,8 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         if(mInstance.jvmArgs.isEmpty()) mInstance.jvmArgs = null;
 
         Runtime selectedRuntime = (Runtime) mDefaultRuntime.getSelectedItem();
-        mInstance.selectedRuntime = (selectedRuntime.name.equals("<Default>") || selectedRuntime.versionString == null)
+        mInstance.selectedRuntime = (selectedRuntime == null || selectedRuntime.name == null
+                || selectedRuntime.name.equals("<Default>") || selectedRuntime.versionString == null)
                 ? null : selectedRuntime.name;
 
         int rendererPos = mDefaultRenderer.getSelectedItemPosition();
@@ -351,6 +350,7 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
 
     @Override
     public void onCropped(Bitmap contentBitmap) {
+        if (mInstance == null) return;
         // The new file icon wins over any static icon picked before
         mPendingStaticIcon = null;
         mInstanceIcon.setImageDrawable(new RoundedIconDrawable(new BitmapDrawable(getResources(), contentBitmap)));

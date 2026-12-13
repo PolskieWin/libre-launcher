@@ -87,33 +87,58 @@ void libre_on_present_swap(void) {
 extern void* mojoexec_acq_egl_handle();
 extern void libre_adpf_report_swap();
 
-static pthread_once_t s_egl_swap_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t s_egl_resolve_mutex = PTHREAD_MUTEX_INITIALIZER;
+static void* s_cached_egl_handle = NULL;
 
-static void init_real_egl_swap() {
+static void refresh_real_egl_hooks(void) {
     void* egl_handle = mojoexec_acq_egl_handle();
     if (!egl_handle) {
         egl_handle = dlopen("libEGL_mesa.so", RTLD_NOLOAD);
     }
-    if (egl_handle) {
-        s_real_eglSwapBuffers = (eglSwapBuffers_t)dlsym(egl_handle, "eglSwapBuffers");
+    if (egl_handle == s_cached_egl_handle && s_real_eglSwapBuffers && s_real_eglSwapInterval) {
+        return;
     }
-    if (!s_real_eglSwapBuffers) {
-        void* libegl = dlopen("libEGL.so", RTLD_GLOBAL | RTLD_LAZY);
-        if (libegl) {
-            s_real_eglSwapBuffers = (eglSwapBuffers_t)dlsym(libegl, "eglSwapBuffers");
+    pthread_mutex_lock(&s_egl_resolve_mutex);
+    if (egl_handle != s_cached_egl_handle || !s_real_eglSwapBuffers || !s_real_eglSwapInterval) {
+        eglSwapBuffers_t swap_fn = NULL;
+        eglSwapInterval_t interval_fn = NULL;
+        if (egl_handle) {
+            swap_fn = (eglSwapBuffers_t)dlsym(egl_handle, "eglSwapBuffers");
+            if (swap_fn == (eglSwapBuffers_t)&eglSwapBuffers) swap_fn = NULL;
+            interval_fn = (eglSwapInterval_t)dlsym(egl_handle, "eglSwapInterval");
+            if (interval_fn == (eglSwapInterval_t)&eglSwapInterval) interval_fn = NULL;
         }
+        if (!swap_fn || !interval_fn) {
+            void* libegl = dlopen("libEGL.so", RTLD_GLOBAL | RTLD_LAZY);
+            if (libegl) {
+                if (!swap_fn) {
+                    swap_fn = (eglSwapBuffers_t)dlsym(libegl, "eglSwapBuffers");
+                    if (swap_fn == (eglSwapBuffers_t)&eglSwapBuffers) swap_fn = NULL;
+                }
+                if (!interval_fn) {
+                    interval_fn = (eglSwapInterval_t)dlsym(libegl, "eglSwapInterval");
+                    if (interval_fn == (eglSwapInterval_t)&eglSwapInterval) interval_fn = NULL;
+                }
+            }
+        }
+        if (!swap_fn) {
+            swap_fn = (eglSwapBuffers_t)dlsym(RTLD_NEXT, "eglSwapBuffers");
+            if (swap_fn == (eglSwapBuffers_t)&eglSwapBuffers) swap_fn = NULL;
+        }
+        if (!interval_fn) {
+            interval_fn = (eglSwapInterval_t)dlsym(RTLD_NEXT, "eglSwapInterval");
+            if (interval_fn == (eglSwapInterval_t)&eglSwapInterval) interval_fn = NULL;
+        }
+        s_real_eglSwapBuffers = swap_fn;
+        s_real_eglSwapInterval = interval_fn;
+        s_cached_egl_handle = egl_handle;
     }
-    if (!s_real_eglSwapBuffers) {
-        s_real_eglSwapBuffers = (eglSwapBuffers_t)dlsym(RTLD_NEXT, "eglSwapBuffers");
-    }
-    if (s_real_eglSwapBuffers == (eglSwapBuffers_t)&eglSwapBuffers) {
-        s_real_eglSwapBuffers = NULL;
-    }
+    pthread_mutex_unlock(&s_egl_resolve_mutex);
 }
 
 __attribute__((visibility("default")))
 EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surf) {
-    pthread_once(&s_egl_swap_once, init_real_egl_swap);
+    refresh_real_egl_hooks();
 
     libre_on_present_swap();
     libre_adpf_report_swap();
@@ -126,15 +151,7 @@ EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surf) {
 
 __attribute__((visibility("default")))
 EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval) {
-    if (__builtin_expect(!s_real_eglSwapInterval, 0)) {
-        void* libegl = dlopen("libEGL.so", RTLD_GLOBAL | RTLD_LAZY);
-        if (libegl) {
-            s_real_eglSwapInterval = (eglSwapInterval_t)dlsym(libegl, "eglSwapInterval");
-        }
-        if (!s_real_eglSwapInterval) {
-            s_real_eglSwapInterval = (eglSwapInterval_t)dlsym(RTLD_NEXT, "eglSwapInterval");
-        }
-    }
+    refresh_real_egl_hooks();
 
     if (s_real_eglSwapInterval) {
         return s_real_eglSwapInterval(dpy, interval);
@@ -143,10 +160,12 @@ EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval) {
 }
 
 typedef void* (*AThermal_acquireManager_fn)(void);
+typedef void (*AThermal_releaseManager_fn)(void*);
 typedef float (*AThermal_getThermalHeadroom_fn)(void*, int);
 
 static void* s_thermal_libandroid = NULL;
 static AThermal_acquireManager_fn s_thermal_acquire_fn = NULL;
+static AThermal_releaseManager_fn s_thermal_release_fn = NULL;
 static AThermal_getThermalHeadroom_fn s_thermal_headroom_fn = NULL;
 static pthread_once_t s_thermal_once = PTHREAD_ONCE_INIT;
 
@@ -154,11 +173,13 @@ static void init_thermal_pointers(void) {
     s_thermal_libandroid = dlopen("libandroid.so", RTLD_NOW);
     if (s_thermal_libandroid) {
         s_thermal_acquire_fn = (AThermal_acquireManager_fn)dlsym(s_thermal_libandroid, "AThermal_acquireManager");
+        s_thermal_release_fn = (AThermal_releaseManager_fn)dlsym(s_thermal_libandroid, "AThermal_releaseManager");
         s_thermal_headroom_fn = (AThermal_getThermalHeadroom_fn)dlsym(s_thermal_libandroid, "AThermal_getThermalHeadroom");
         if (!s_thermal_acquire_fn || !s_thermal_headroom_fn) {
             dlclose(s_thermal_libandroid);
             s_thermal_libandroid = NULL;
             s_thermal_acquire_fn = NULL;
+            s_thermal_release_fn = NULL;
             s_thermal_headroom_fn = NULL;
         }
     }
@@ -179,6 +200,9 @@ static float read_ndk_thermal_headroom() {
             float hr = s_thermal_headroom_fn(manager, 10);
             if (!isnan(hr) && hr >= 0.0f) {
                 s_cached_thermal_headroom = hr;
+            }
+            if (s_thermal_release_fn) {
+                s_thermal_release_fn(manager);
             }
         }
     }

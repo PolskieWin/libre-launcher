@@ -8,49 +8,6 @@ import de.undercouch.gradle.tasks.download.Download
 
 static def getDate() { return new Date().format('yyyyMMdd') }
 
-def getAppVersionCode = {
-    if (project.hasProperty('versionCode')) {
-        return project.property('versionCode').toInteger()
-    }
-    if (System.getenv("VERSION_CODE") != null && !System.getenv("VERSION_CODE").isEmpty()) {
-        return Integer.parseInt(System.getenv("VERSION_CODE"))
-    }
-    if (System.getenv("GITHUB_RUN_NUMBER") != null && !System.getenv("GITHUB_RUN_NUMBER").isEmpty()) {
-        return Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER"))
-    }
-    try {
-        def stdout = new ByteArrayOutputStream()
-        exec {
-            commandLine 'git', 'rev-list', '--count', 'HEAD'
-            standardOutput = stdout
-        }
-        return Integer.parseInt(stdout.toString().trim())
-    } catch (Exception ignored) {
-        return 300
-    }
-}
-
-def getAppVersionName = {
-    if (project.hasProperty('versionName')) {
-        return project.property('versionName')
-    }
-    if (System.getenv("VERSION_NAME") != null && !System.getenv("VERSION_NAME").isEmpty()) {
-        return System.getenv("VERSION_NAME")
-    }
-    try {
-        def stdout = new ByteArrayOutputStream()
-        exec {
-            commandLine 'git', 'describe', '--tags', '--always'
-            standardOutput = stdout
-        }
-        def tag = stdout.toString().trim()
-        if (tag.startsWith("v")) tag = tag.substring(1)
-        if (!tag.isEmpty()) return tag
-    } catch (Exception ignored) {
-    }
-    return "3.00"
-}
-
 def getCFApiKey = {
     String key = System.getenv("CURSEFORGE_API_KEY")
     if(key != null) return key
@@ -117,8 +74,8 @@ android {
         applicationId "org.libre.launcher"
         minSdkVersion 23
         targetSdkVersion 36
-        versionCode 370
-        versionName "3.70"
+        versionCode 380
+        versionName "3.80"
         archivesBaseName = "LibreLauncher"
         multiDexEnabled false //important
         resValue 'string', 'curseforge_api_key', getCFApiKey()
@@ -136,6 +93,9 @@ android {
         noruntime {
             dimension "runtime"
             buildConfigField "boolean", "STRIPPED_MODE", "false"
+            ndk {
+                abiFilters "arm64-v8a"
+            }
         }
 
         stripped {

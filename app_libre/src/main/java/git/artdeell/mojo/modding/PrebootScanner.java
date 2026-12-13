@@ -427,11 +427,15 @@ public final class PrebootScanner {
             JSONObject quiltLoader = obj.optJSONObject("quilt_loader");
             if (quiltLoader != null) {
                 mod.modId = quiltLoader.optString("id", "").trim();
+                mod.version = quiltLoader.optString("version", "").trim();
                 JSONObject metadata = quiltLoader.optJSONObject("metadata");
                 if (metadata != null) {
                     mod.name = metadata.optString("name", mod.modId).trim();
-                    mod.version = metadata.optString("version", "1.0.0").trim();
+                    if (mod.version.isEmpty()) {
+                        mod.version = metadata.optString("version", "1.0.0").trim();
+                    }
                 }
+                if (mod.version.isEmpty()) mod.version = "1.0.0";
                 Object providesObj = quiltLoader.opt("provides");
                 if (providesObj instanceof JSONArray) {
                     JSONArray arr = (JSONArray) providesObj;
@@ -472,20 +476,27 @@ public final class PrebootScanner {
         String[] lines = toml.split("\\r?\\n");
         boolean inMods = false;
         boolean inDeps = false;
+        String depModId = null;
+        boolean depMandatory = true;
         for (String rawLine : lines) {
             String line = rawLine.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            if (line.startsWith("[[mods]]") || line.startsWith("[mods]")) {
-                inMods = true;
-                inDeps = false;
-                continue;
-            } else if (line.startsWith("[[dependencies") || line.startsWith("[dependencies")) {
-                inDeps = true;
-                inMods = false;
-                continue;
-            } else if (line.startsWith("[")) {
-                inMods = false;
-                inDeps = false;
+            if (line.startsWith("[")) {
+                if (inDeps && depModId != null && !depModId.isEmpty() && depMandatory) {
+                    mod.depends.put(depModId, "*");
+                }
+                depModId = null;
+                depMandatory = true;
+                if (line.startsWith("[[mods]]") || line.startsWith("[mods]")) {
+                    inMods = true;
+                    inDeps = false;
+                } else if (line.startsWith("[[dependencies") || line.startsWith("[dependencies")) {
+                    inDeps = true;
+                    inMods = false;
+                } else {
+                    inMods = false;
+                    inDeps = false;
+                }
                 continue;
             }
             int eq = line.indexOf('=');
@@ -501,7 +512,14 @@ public final class PrebootScanner {
             }
             if (inDeps) {
                 if ("modId".equalsIgnoreCase(key) && !val.isEmpty()) {
-                    mod.depends.put(val, "*");
+                    depModId = val;
+                } else if ("mandatory".equalsIgnoreCase(key) && "false".equalsIgnoreCase(val)) {
+                    depMandatory = false;
+                } else if ("type".equalsIgnoreCase(key)
+                        && ("optional".equalsIgnoreCase(val)
+                        || "incompatible".equalsIgnoreCase(val)
+                        || "discouraged".equalsIgnoreCase(val))) {
+                    depMandatory = false;
                 }
             } else if (inMods || mod.modId.isEmpty()) {
                 if ("modId".equalsIgnoreCase(key)) {
@@ -512,6 +530,9 @@ public final class PrebootScanner {
                     mod.version = val;
                 }
             }
+        }
+        if (inDeps && depModId != null && !depModId.isEmpty() && depMandatory) {
+            mod.depends.put(depModId, "*");
         }
         if (mod.name == null || mod.name.isEmpty()) {
             mod.name = mod.modId;

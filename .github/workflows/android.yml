@@ -117,20 +117,37 @@ jobs:
               libshaderc_combined -j$(nproc)
           fi
 
+      - name: Build Rust libre_controls (arm64-v8a)
+        run: |
+          set -euo pipefail
+          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
+            NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          fi
+          rustup target add aarch64-linux-android
+          mkdir -p app_libre/src/main/jniLibs/arm64-v8a
+          (
+            cd libre_controls
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" \
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang" \
+            cargo build --release --offline --target aarch64-linux-android
+          )
+          cp libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
+
       # Release APKs are built on every branch of the main repo (not for pull requests, they don't get secrets)
       - name: Decode release keystore
-        if: github.repository_owner == 'CopperLauncher' && github.event_name != 'pull_request'
+        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && github.event_name != 'pull_request'
         run: |
           if [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app_libre/mojo_release_next.jks
+            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app_libre/libre_release_next.jks
           fi
 
       # The Google Play upload key is only needed where the .aab is published
       - name: Decode upload keystore
-        if: github.repository_owner == 'CopperLauncher' && (github.ref == 'refs/heads/v3_openjdk' || startsWith(github.ref, 'refs/tags/v'))
+        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && (github.ref == 'refs/heads/v3_openjdk' || startsWith(github.ref, 'refs/tags/v'))
         run: |
           if [ -n "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > app_libre/mojo_upload_next.jks
+            echo "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > app_libre/libre_upload_next.jks
           fi
 
       - name: Build all variants
@@ -158,20 +175,45 @@ jobs:
 
       - name: Collect outputs
         run: |
-          mv app_libre/build/outputs/apk/full/debug/app_libre-full-debug.apk out/LibreLauncher-debug-full.apk
-          mv app_libre/build/outputs/apk/noruntime/debug/app_libre-noruntime-debug.apk out/LibreLauncher-debug-noruntime.apk
-          mv app_libre/build/outputs/apk/stripped/debug/app_libre-stripped-debug.apk out/LibreLauncher-debug-stripped.apk
+          set -euo pipefail
+          mkdir -p out out-tagged
+          APP_VER=$(grep -m1 'versionName' app_libre/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
 
-          [ -f app_libre/build/outputs/apk/full/pubRelease/app_libre-full-pubRelease.apk ] && \
-            mv app_libre/build/outputs/apk/full/pubRelease/app_libre-full-pubRelease.apk out/LibreLauncher-release.apk || true
-          [ -f app_libre/build/outputs/apk/noruntime/pubRelease/app_libre-noruntime-pubRelease.apk ] && \
-            mv app_libre/build/outputs/apk/noruntime/pubRelease/app_libre-noruntime-pubRelease.apk out/LibreLauncher-noruntime-release.apk || true
-          [ -f app_libre/build/outputs/apk/stripped/pubRelease/app_libre-stripped-pubRelease.apk ] && \
-            mv app_libre/build/outputs/apk/stripped/pubRelease/app_libre-stripped-pubRelease.apk out/LibreLauncher-stripped-release.apk || true
-          [ -f app_libre/build/outputs/bundle/fullGplay/app_libre-full-gplay.aab ] && \
-            mv app_libre/build/outputs/bundle/fullGplay/app_libre-full-gplay.aab out/app-gplay.aab || true
+          pick_apk() {
+            local dir="$1"
+            find "$dir" -maxdepth 1 -type f -name '*.apk' | head -n 1
+          }
 
-          cd out && for f in *.apk *.aab; do [ -f "$f" ] && md5sum "$f" > "${f%.*}.md5"; done
+          FULL_DBG=$(pick_apk app_libre/build/outputs/apk/full/debug || true)
+          NORUN_DBG=$(pick_apk app_libre/build/outputs/apk/noruntime/debug || true)
+          STRIP_DBG=$(pick_apk app_libre/build/outputs/apk/stripped/debug || true)
+          if [ -n "$FULL_DBG" ]; then cp "$FULL_DBG" out/LibreLauncher-debug-full.apk; fi
+          if [ -n "$NORUN_DBG" ]; then cp "$NORUN_DBG" out/LibreLauncher-debug-noruntime.apk; fi
+          if [ -n "$STRIP_DBG" ]; then cp "$STRIP_DBG" out/LibreLauncher-debug-stripped.apk; fi
+
+          FULL_REL=$(pick_apk app_libre/build/outputs/apk/full/pubRelease || true)
+          NORUN_REL=$(pick_apk app_libre/build/outputs/apk/noruntime/pubRelease || true)
+          STRIP_REL=$(pick_apk app_libre/build/outputs/apk/stripped/pubRelease || true)
+          if [ -n "$FULL_REL" ]; then
+            cp "$FULL_REL" out/LibreLauncher-release.apk
+            cp "$FULL_REL" "out-tagged/LibreLauncher-${APP_VER}-full-release.apk"
+          fi
+          if [ -n "$NORUN_REL" ]; then
+            cp "$NORUN_REL" out/LibreLauncher-noruntime-release.apk
+            cp "$NORUN_REL" "out-tagged/LibreLauncher-${APP_VER}-noruntime-release.apk"
+          fi
+          if [ -n "$STRIP_REL" ]; then
+            cp "$STRIP_REL" out/LibreLauncher-stripped-release.apk
+            cp "$STRIP_REL" "out-tagged/LibreLauncher-${APP_VER}-stripped-release.apk"
+          fi
+
+          AAB_FILE=$(find app_libre/build/outputs/bundle/fullGplay -maxdepth 1 -type f -name '*.aab' 2>/dev/null | head -n 1 || true)
+          if [ -n "$AAB_FILE" ]; then cp "$AAB_FILE" out/app-gplay.aab; fi
+
+          (cd out && for f in *.apk *.aab; do if [ -f "$f" ]; then md5sum "$f" > "${f%.*}.md5"; fi; done)
+          if ls out-tagged/*.apk >/dev/null 2>&1; then
+            (cd out-tagged && sha256sum *.apk > SHA256SUMS.txt)
+          fi
 
       - name: Upload all build artifacts
         uses: actions/upload-artifact@v4
@@ -210,13 +252,10 @@ jobs:
             Libre Launcher ${{ github.ref_name }} release.
             Commit hash: ${{ github.sha }}
           files: |
-            out/LibreLauncher-release.apk
-            out/LibreLauncher-noruntime-release.apk
-            out/LibreLauncher-stripped-release.apk
-            out/LibreLauncher-debug-full.apk
-            out/LibreLauncher-debug-noruntime.apk
-            out/LibreLauncher-debug-stripped.apk
-            out/*.md5
+            out-tagged/LibreLauncher-*-full-release.apk
+            out-tagged/LibreLauncher-*-noruntime-release.apk
+            out-tagged/LibreLauncher-*-stripped-release.apk
+            out-tagged/SHA256SUMS.txt
 
       - name: Upload onto the Google Play testing track
         continue-on-error: true

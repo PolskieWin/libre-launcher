@@ -485,13 +485,18 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
     }
 
     const char* mods_dir = (*env)->GetStringUTFChars(env, j_mods_dir, NULL);
-    const char* renderer = j_renderer ? (*env)->GetStringUTFChars(env, j_renderer, NULL) : "libre_mobile";
-    const char* abi = j_abi ? (*env)->GetStringUTFChars(env, j_abi, NULL) : "arm64-v8a";
+    if (!mods_dir) {
+        return (*env)->NewStringUTF(env, "{\"hasIssues\":false,\"scannedModCount\":0,\"issues\":[]}");
+    }
+    const char* renderer = j_renderer ? (*env)->GetStringUTFChars(env, j_renderer, NULL) : NULL;
+    const char* abi = j_abi ? (*env)->GetStringUTFChars(env, j_abi, NULL) : NULL;
+    const char* renderer_safe = renderer ? renderer : "libre_mobile";
+    const char* abi_safe = abi ? abi : "arm64-v8a";
 
     DIR* dir = opendir(mods_dir);
     if (!dir) {
-        if (j_renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
-        if (j_abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
+        if (j_renderer && renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
+        if (j_abi && abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
         (*env)->ReleaseStringUTFChars(env, j_mods_dir, mods_dir);
         return (*env)->NewStringUTF(env, "{\"hasIssues\":false,\"scannedModCount\":0,\"issues\":[]}");
     }
@@ -502,8 +507,8 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
         if (manifests) free(manifests);
         if (issues) free(issues);
         closedir(dir);
-        if (j_renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
-        if (j_abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
+        if (j_renderer && renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
+        if (j_abi && abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
         (*env)->ReleaseStringUTFChars(env, j_mods_dir, mods_dir);
         return (*env)->NewStringUTF(env, "{\"hasIssues\":false,\"scannedModCount\":0,\"issues\":[]}");
     }
@@ -578,7 +583,7 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
     }
 
     // 3. Check Incompatible x86 Native Libraries on ARM
-    bool is_arm = (abi == NULL || strncasecmp(abi, "arm", 3) == 0 || strncasecmp(abi, "aarch", 5) == 0);
+    bool is_arm = (strncasecmp(abi_safe, "arm", 3) == 0 || strncasecmp(abi_safe, "aarch", 5) == 0);
     if (is_arm) {
         for (int i = 0; i < mod_count && issue_count < MAX_ISSUES; i++) {
             if (manifests[i].has_x86_native && !manifests[i].has_arm64_native) {
@@ -628,7 +633,7 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
         }
     }
 
-    if (has_sodium_family && strcasecmp(renderer, "opengles2") == 0 && issue_count < MAX_ISSUES) {
+    if (has_sodium_family && strcasecmp(renderer_safe, "opengles2") == 0 && issue_count < MAX_ISSUES) {
         ScanIssue* issue = &issues[issue_count++];
         strncpy(issue->type, "INCOMPATIBLE_RENDERER", sizeof(issue->type) - 1);
         strncpy(issue->mod_id, "sodium", sizeof(issue->mod_id) - 1);
@@ -641,7 +646,7 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
         strncpy(issue->fix_target, "libre_mobile", sizeof(issue->fix_target) - 1);
     }
 
-    if (has_vulkanmod && (strcasecmp(renderer, "opengles2") == 0 || strcasecmp(renderer, "opengles3_ltw") == 0 || strcasecmp(renderer, "opengles_mobileglues") == 0) && issue_count < MAX_ISSUES) {
+    if (has_vulkanmod && (strcasecmp(renderer_safe, "opengles2") == 0 || strcasecmp(renderer_safe, "opengles3_ltw") == 0 || strcasecmp(renderer_safe, "opengles_mobileglues") == 0) && issue_count < MAX_ISSUES) {
         ScanIssue* issue = &issues[issue_count++];
         strncpy(issue->type, "INCOMPATIBLE_RENDERER", sizeof(issue->type) - 1);
         strncpy(issue->mod_id, "vulkanmod", sizeof(issue->mod_id) - 1);
@@ -654,7 +659,7 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
         strncpy(issue->fix_target, vulkan_file, sizeof(issue->fix_target) - 1);
     }
 
-    if (has_canvas && (strcasecmp(renderer, "opengles2") == 0 || strcasecmp(renderer, "opengles3_ltw") == 0) && issue_count < MAX_ISSUES) {
+    if (has_canvas && (strcasecmp(renderer_safe, "opengles2") == 0 || strcasecmp(renderer_safe, "opengles3_ltw") == 0) && issue_count < MAX_ISSUES) {
         ScanIssue* issue = &issues[issue_count++];
         strncpy(issue->type, "INCOMPATIBLE_RENDERER", sizeof(issue->type) - 1);
         strncpy(issue->mod_id, "canvas", sizeof(issue->mod_id) - 1);
@@ -685,8 +690,8 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
     if (!json) {
         free(manifests);
         free(issues);
-        if (j_renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
-        if (j_abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
+        if (j_renderer && renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
+        if (j_abi && abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
         (*env)->ReleaseStringUTFChars(env, j_mods_dir, mods_dir);
         return (*env)->NewStringUTF(env, "{\"hasIssues\":false,\"scannedModCount\":0,\"issues\":[]}");
     }
@@ -694,20 +699,27 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
     int pos = snprintf(json, MAX_JSON_BUF,
                        "{\n  \"hasIssues\": %s,\n  \"scannedModCount\": %d,\n  \"issues\": [\n",
                        issue_count > 0 ? "true" : "false", mod_count);
+    if (pos < 0 || pos >= MAX_JSON_BUF - 16) {
+        pos = 0;
+    }
 
-    for (int i = 0; i < issue_count && pos < MAX_JSON_BUF - 512; i++) {
+    for (int i = 0; i < issue_count; i++) {
+        char esc_mod_id[MAX_STR_LEN * 2];
         char esc_title[MAX_STR_LEN * 2];
         char esc_msg[1024];
         char esc_file[MAX_STR_LEN * 2];
         char esc_target[MAX_STR_LEN * 2];
 
+        escape_json_str(issues[i].mod_id, esc_mod_id, sizeof(esc_mod_id));
         escape_json_str(issues[i].title, esc_title, sizeof(esc_title));
         escape_json_str(issues[i].message, esc_msg, sizeof(esc_msg));
         escape_json_str(issues[i].affected_file, esc_file, sizeof(esc_file));
         escape_json_str(issues[i].fix_target, esc_target, sizeof(esc_target));
 
-        pos += snprintf(json + pos, MAX_JSON_BUF - pos,
-                        "    {\n"
+        size_t remaining = (size_t)(MAX_JSON_BUF - pos);
+        if (remaining <= 16) break;
+        int written = snprintf(json + pos, remaining - 8,
+                        "%s    {\n"
                         "      \"type\": \"%s\",\n"
                         "      \"modId\": \"%s\",\n"
                         "      \"title\": \"%s\",\n"
@@ -715,13 +727,20 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
                         "      \"affectedFile\": \"%s\",\n"
                         "      \"fixAction\": \"%s\",\n"
                         "      \"fixTarget\": \"%s\"\n"
-                        "    }%s\n",
-                        issues[i].type, issues[i].mod_id, esc_title, esc_msg,
-                        esc_file, issues[i].fix_action, esc_target,
-                        (i + 1 < issue_count) ? "," : "");
+                        "    }\n",
+                        (i > 0) ? "," : "",
+                        issues[i].type, esc_mod_id, esc_title, esc_msg,
+                        esc_file, issues[i].fix_action, esc_target);
+        if (written < 0 || (size_t)written >= remaining - 8) {
+            json[pos] = '\0';
+            break;
+        }
+        pos += written;
     }
 
-    snprintf(json + pos, MAX_JSON_BUF - pos, "  ]\n}");
+    if (pos >= 0 && pos < MAX_JSON_BUF) {
+        snprintf(json + pos, (size_t)(MAX_JSON_BUF - pos), "  ]\n}");
+    }
 
     jstring result = (*env)->NewStringUTF(env, json);
 
@@ -729,8 +748,8 @@ Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
     free(manifests);
     free(issues);
 
-    if (j_renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
-    if (j_abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
+    if (j_renderer && renderer) (*env)->ReleaseStringUTFChars(env, j_renderer, renderer);
+    if (j_abi && abi) (*env)->ReleaseStringUTFChars(env, j_abi, abi);
     (*env)->ReleaseStringUTFChars(env, j_mods_dir, mods_dir);
 
     return result;

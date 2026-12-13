@@ -263,6 +263,11 @@ public class GameRunner {
             }
         File gamedir = instance.getGameDirectory();
         JVersionList.Version versionInfo = Tools.getVersionInfo(versionId);
+        if (versionInfo == null) {
+            Tools.showErrorRemote("Missing version metadata for " + versionId,
+                    new IOException("Missing version metadata for " + versionId));
+            return;
+        }
         // We don't need the library list, the asset index, client download info for the code below
         versionInfo.libraries = null;
         versionInfo.downloads = null;
@@ -299,16 +304,19 @@ public class GameRunner {
             boolean ltwSupported = ltw != null && ltw.compatibleDevice(activity);
             // Block Sodium from running with GL4ES on 1.17+
             if(!hasVm && !isCompatContext(versionInfo) && isGl4es && hasSodium(gamedir)) {
+                RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
+                boolean lmSupported = lm != null && lm.compatibleDevice(activity);
                 if (strippedMode) {
-                    RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                     RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
-                    if (lm != null && lm.compatibleDevice(activity)) {
+                    if (lmSupported) {
                         switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
                     } else if (mg != null && mg.compatibleDevice(activity)) {
                         switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
                     } else {
                         switchRendererIfSupported(false, lm != null ? lm : mg, gameRenderer, instance, activity, R.string.compat_sodium_not_supported);
                     }
+                } else if (lmSupported) {
+                    switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
                 } else if (ltwSupported) {
                     switchRendererIfSupported(true, ltw, gameRenderer, instance, activity, 0);
                 } else {
@@ -420,6 +428,8 @@ public class GameRunner {
             String entryPath = classpathEntry.getAbsolutePath();
             if(!classpathEntry.exists()) {
                 Log.w("GameRunner", "Skipped classpath entry " + entryPath + " because it is missing");
+                classpath[i] = null;
+                continue;
             }
             launchClassPath.add(entryPath);
             // Unreference the classpath entry to avoid retaining it on heap
@@ -508,6 +518,21 @@ public class GameRunner {
         javaArgList.addAll(JREUtils.parseJavaArguments(instance.getLaunchArgs()));
 
         Map<String, String> versionEnvMap = versionInfo.environment;
+
+        // Layer 2: Resolve external LibreMobile compatibility manifest (list.txt) before env setup
+        if (renderer instanceof git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec) {
+            git.artdeell.mojo.compat.LibreMobileCompatibilityManager.ResolvedContext compatCtx =
+                    git.artdeell.mojo.compat.LibreMobileCompatibilityManager.resolveInstance(
+                            activity, new File(gamedir, "mods"), javaArgList);
+            ((git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec) renderer)
+                    .setCompatibilityContext(compatCtx.getCapabilityMask(), compatCtx.getExtraEnvVars());
+            if ("1".equals(compatCtx.getExtraEnvVars().get("LIBRE_DESKTOP_AWT_STUB"))) {
+                javaArgList.add("-Dlibre.desktop.awt.stub=1");
+            }
+            final Context appCtx = activity.getApplicationContext();
+            git.artdeell.mojo.MojoApplication.sExecutorService.execute(() ->
+                    git.artdeell.mojo.compat.LibreMobileCompatibilityManager.refreshManifestIfStale(appCtx));
+        }
 
         // TODO: this should be decoupled from GameRunner completely
         gameRenderer.setupEnvironment(activity);
@@ -886,7 +911,7 @@ public class GameRunner {
         varArgMap.put("version_name", versionInfo.id);
         varArgMap.put("natives_directory", Tools.NATIVE_LIB_DIR);
         varArgMap.put("launcher_name", Tools.APP_NAME);
-        varArgMap.put("launcher_version", "2.00");
+        varArgMap.put("launcher_version", git.artdeell.mojo.BuildConfig.VERSION_NAME);
 
         List<String> clientVmArgs = new ArrayList<>();
         for (Object arg : versionInfo.arguments.jvm) {

@@ -10,20 +10,49 @@
 #include <string.h>
 #include <dlfcn.h>
 #include <stdint.h>
+#include <math.h>
 #include <pthread.h>
 #include <time.h>
+#include <atomic>
 #include <EGL/egl.h>
 
 #define TAG "LibreMobile"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define GL_VENDOR   0x1F00
-#define GL_RENDERER 0x1F01
+#define LIBREMOBILE_BRAND_VERSION "3.80"
+
+#define GL_VENDOR                   0x1F00u
+#define GL_RENDERER                 0x1F01u
+#define GL_VERSION                  0x1F02u
+#define GL_SHADING_LANGUAGE_VERSION 0x8B8Cu
+#define GL_NO_ERROR                 0x0000u
+#define GL_INVALID_OPERATION        0x0502u
+#define GL_NEAREST                  0x2600u
+#define GL_COLOR_BUFFER_BIT         0x00004000u
+#define GL_DEPTH_BUFFER_BIT         0x00000100u
+#define GL_STENCIL_BUFFER_BIT       0x00000400u
+#define GL_ALIASED_LINE_WIDTH_RANGE 0x846Eu
+#define GL_TEXTURE_FETCH_BARRIER_BIT        0x00000008u
+#define GL_SHADER_IMAGE_ACCESS_BARRIER_BIT  0x00000020u
+#define GL_BUFFER_UPDATE_BARRIER_BIT        0x00000200u
+#define GL_SHADER_STORAGE_BARRIER_BIT       0x00002000u
 
 typedef unsigned char GLubyte;
 typedef unsigned int GLenum;
+typedef unsigned int GLuint;
+typedef unsigned int GLbitfield;
+typedef int GLint;
+typedef int GLsizei;
+typedef float GLfloat;
 typedef const GLubyte* (*PFNGLGETSTRINGPROC)(GLenum);
+typedef GLenum (*PFNGLGETERRORPROC)(void);
+typedef void (*PFNGLGETFLOATVPROC)(GLenum, GLfloat*);
+typedef void (*PFNGLDISPATCHCOMPUTEPROC)(GLuint, GLuint, GLuint);
+typedef void (*PFNGLMEMORYBARRIERPROC)(GLbitfield);
+typedef void (*PFNGLBLITFRAMEBUFFERPROC)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+typedef void (*PFNGLLINEWIDTHPROC)(GLfloat);
+typedef void (*PFNGLPOLYGONOFFSETPROC)(GLfloat, GLfloat);
 
 // ADPF function prototypes from libandroid.so (API 33+)
 struct APerformanceHintManager;
@@ -46,9 +75,47 @@ extern "C" EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surf);
 
 static pthread_once_t s_init_once = PTHREAD_ONCE_INIT;
 static bool s_libre_mobile_active = false;
+static std::atomic<uint64_t> s_capability_mask{0};
 static void* s_current_egl_handle = NULL;
 static PFNGLGETSTRINGPROC s_real_glGetString = NULL;
 static PFNEGLGETPROCADDRESSPROC s_real_eglGetProcAddress = NULL;
+static pthread_mutex_t s_branding_mutex = PTHREAD_MUTEX_INITIALIZER;
+static char s_branded_renderer[512] = {0};
+static char s_branded_version[512] = {0};
+
+static PFNGLGETERRORPROC s_real_glGetError = NULL;
+static PFNGLGETFLOATVPROC s_real_glGetFloatv = NULL;
+static PFNGLDISPATCHCOMPUTEPROC s_real_glDispatchCompute = NULL;
+static PFNGLMEMORYBARRIERPROC s_real_glMemoryBarrier = NULL;
+static PFNGLBLITFRAMEBUFFERPROC s_real_glBlitFramebuffer = NULL;
+static PFNGLLINEWIDTHPROC s_real_glLineWidth = NULL;
+static PFNGLPOLYGONOFFSETPROC s_real_glPolygonOffset = NULL;
+
+extern "C" __attribute__((visibility("default")))
+void LibreMobile_SetCapabilityMask(uint64_t mask) {
+    s_capability_mask.store(mask, std::memory_order_release);
+}
+
+extern "C" __attribute__((visibility("default")))
+uint64_t LibreMobile_GetActiveCapabilities(void) {
+    return s_capability_mask.load(std::memory_order_acquire);
+}
+
+extern "C" __attribute__((visibility("default")))
+uint64_t LibreMobile_InitCapabilitiesFromEnv(void) {
+    const char* mask_env = getenv("LIBREMOBILE_CAP_MASK");
+    if (mask_env && mask_env[0] != '\0') {
+        char* endptr = NULL;
+        unsigned long long parsed = strtoull(mask_env, &endptr, 0);
+        if (endptr != mask_env) {
+            uint64_t prev = s_capability_mask.load(std::memory_order_acquire);
+            uint64_t merged = prev | (uint64_t)parsed;
+            s_capability_mask.store(merged, std::memory_order_release);
+            return merged;
+        }
+    }
+    return s_capability_mask.load(std::memory_order_acquire);
+}
 
 static pfn_APerformanceHint_getManager s_pfn_getManager = NULL;
 static pfn_APerformanceHint_createSession s_pfn_createSession = NULL;
@@ -210,6 +277,13 @@ static void refresh_egl_handles() {
     }
     if (handle && handle != s_current_egl_handle) {
         s_current_egl_handle = handle;
+        s_real_glGetError = NULL;
+        s_real_glGetFloatv = NULL;
+        s_real_glDispatchCompute = NULL;
+        s_real_glMemoryBarrier = NULL;
+        s_real_glBlitFramebuffer = NULL;
+        s_real_glLineWidth = NULL;
+        s_real_glPolygonOffset = NULL;
         PFNEGLGETPROCADDRESSPROC egpa = (PFNEGLGETPROCADDRESSPROC)dlsym(handle, "eglGetProcAddress");
         if (egpa && egpa != (PFNEGLGETPROCADDRESSPROC)&eglGetProcAddress && egpa != (PFNEGLGETPROCADDRESSPROC)&libre_eglGetProcAddress) {
             s_real_eglGetProcAddress = egpa;
@@ -221,9 +295,123 @@ static void refresh_egl_handles() {
     }
 }
 
+static void* resolve_real_gl_symbol(const char* name) {
+    if (!name) return NULL;
+    void* ptr = NULL;
+    if (s_real_eglGetProcAddress &&
+        s_real_eglGetProcAddress != (PFNEGLGETPROCADDRESSPROC)&libre_eglGetProcAddress &&
+        s_real_eglGetProcAddress != (PFNEGLGETPROCADDRESSPROC)&eglGetProcAddress) {
+        ptr = (void*)s_real_eglGetProcAddress(name);
+    }
+    if (!ptr && s_current_egl_handle) {
+        ptr = dlsym(s_current_egl_handle, name);
+    }
+    return ptr;
+}
+
+static void libre_cap_glDispatchCompute(GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z) {
+    if (!s_real_glDispatchCompute) {
+        s_real_glDispatchCompute = (PFNGLDISPATCHCOMPUTEPROC)resolve_real_gl_symbol("glDispatchCompute");
+    }
+    if (!s_real_glDispatchCompute) return;
+    s_real_glDispatchCompute(num_groups_x, num_groups_y, num_groups_z);
+    if (s_capability_mask.load(std::memory_order_acquire) & CAP_EXT_COMPUTE_EMULATION) {
+        if (!s_real_glMemoryBarrier) {
+            s_real_glMemoryBarrier = (PFNGLMEMORYBARRIERPROC)resolve_real_gl_symbol("glMemoryBarrier");
+        }
+        if (s_real_glMemoryBarrier) {
+            s_real_glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT |
+                                   GL_TEXTURE_FETCH_BARRIER_BIT |
+                                   GL_BUFFER_UPDATE_BARRIER_BIT |
+                                   GL_SHADER_STORAGE_BARRIER_BIT);
+        }
+    }
+}
+
+static void libre_cap_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
+                                        GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
+                                        GLbitfield mask, GLenum filter) {
+    if (!s_real_glBlitFramebuffer) {
+        s_real_glBlitFramebuffer = (PFNGLBLITFRAMEBUFFERPROC)resolve_real_gl_symbol("glBlitFramebuffer");
+    }
+    if (!s_real_glBlitFramebuffer) return;
+
+    bool fallback_active = (s_capability_mask.load(std::memory_order_acquire) & CAP_FBO_BLIT_MULTISAMPLE_FALLBACK) != 0;
+    if (!fallback_active) {
+        s_real_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+        return;
+    }
+
+    if (!s_real_glGetError) {
+        s_real_glGetError = (PFNGLGETERRORPROC)resolve_real_gl_symbol("glGetError");
+    }
+    if (s_real_glGetError) {
+        for (int tries = 0; tries < 16 && s_real_glGetError() != GL_NO_ERROR; ++tries) {}
+    }
+
+    // Mobile TBDR drivers reject combined color + depth/stencil multisample blits or GL_LINEAR on depth/stencil
+    GLbitfield color_bit = mask & GL_COLOR_BUFFER_BIT;
+    GLbitfield ds_bits = mask & (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    if (color_bit && ds_bits) {
+        s_real_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, color_bit, filter);
+        if (s_real_glGetError && s_real_glGetError() == GL_INVALID_OPERATION) {
+            s_real_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, color_bit, GL_NEAREST);
+        }
+        s_real_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, ds_bits, GL_NEAREST);
+    } else {
+        GLenum safe_filter = ds_bits ? GL_NEAREST : filter;
+        s_real_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, safe_filter);
+        if (s_real_glGetError && s_real_glGetError() == GL_INVALID_OPERATION && safe_filter != GL_NEAREST) {
+            s_real_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, GL_NEAREST);
+        }
+    }
+    if (s_real_glGetError) {
+        for (int tries = 0; tries < 16 && s_real_glGetError() != GL_NO_ERROR; ++tries) {}
+    }
+}
+
+static void libre_cap_glLineWidth(GLfloat width) {
+    if (!s_real_glLineWidth) {
+        s_real_glLineWidth = (PFNGLLINEWIDTHPROC)resolve_real_gl_symbol("glLineWidth");
+    }
+    if (!s_real_glLineWidth) return;
+    if (s_capability_mask.load(std::memory_order_acquire) & CAP_IMMEDIATE_MODE_LINE_SMOOTH) {
+        GLfloat clamped = width;
+        if (!(clamped > 0.0f)) clamped = 1.0f;
+        if (!s_real_glGetFloatv) {
+            s_real_glGetFloatv = (PFNGLGETFLOATVPROC)resolve_real_gl_symbol("glGetFloatv");
+        }
+        GLfloat range[2] = {1.0f, 1.0f};
+        if (s_real_glGetFloatv) {
+            s_real_glGetFloatv(GL_ALIASED_LINE_WIDTH_RANGE, range);
+            if (!(range[0] > 0.0f)) range[0] = 1.0f;
+            if (!(range[1] >= range[0])) range[1] = range[0];
+        }
+        if (clamped < range[0]) clamped = range[0];
+        if (clamped > range[1]) clamped = range[1];
+        s_real_glLineWidth(clamped);
+        return;
+    }
+    s_real_glLineWidth(width);
+}
+
+static void libre_cap_glPolygonOffset(GLfloat factor, GLfloat units) {
+    if (!s_real_glPolygonOffset) {
+        s_real_glPolygonOffset = (PFNGLPOLYGONOFFSETPROC)resolve_real_gl_symbol("glPolygonOffset");
+    }
+    if (!s_real_glPolygonOffset) return;
+    if (s_capability_mask.load(std::memory_order_acquire) & CAP_POLYGON_OFFSET_FIX) {
+        if (units != 0.0f && fabsf(units) < 2.0f) {
+            units = (units < 0.0f) ? -2.0f : 2.0f;
+        }
+    }
+    s_real_glPolygonOffset(factor, units);
+}
+
 static void init_libremobile_pointers_internal() {
     const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
     s_libre_mobile_active = (lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0));
+    LibreMobile_InitCapabilitiesFromEnv();
 
     refresh_egl_handles();
 
@@ -277,46 +465,95 @@ const unsigned char* libre_glGetString(unsigned int name) {
         const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
         if (lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0)) {
             s_libre_mobile_active = true;
+            LibreMobile_InitCapabilitiesFromEnv();
         }
     }
 
-    if (s_libre_mobile_active && name == GL_RENDERER) {
-        static const unsigned char s_libre_mobile_renderer[] = "Libre Mobile 2.10";
-        return s_libre_mobile_renderer;
-    }
     if (!s_real_glGetString) {
+        PFNGLGETSTRINGPROC resolved = NULL;
         void* gl_handle = dlopen("libGL.so", RTLD_NOLOAD);
         if (!gl_handle) gl_handle = dlopen("libGL.so.1", RTLD_NOLOAD);
         if (!gl_handle) gl_handle = dlopen("libGLESv2.so", RTLD_NOLOAD);
         if (gl_handle) {
-            s_real_glGetString = (PFNGLGETSTRINGPROC)dlsym(gl_handle, "glGetString");
+            resolved = (PFNGLGETSTRINGPROC)dlsym(gl_handle, "glGetString");
+            if (resolved == (PFNGLGETSTRINGPROC)&glGetString || resolved == (PFNGLGETSTRINGPROC)&libre_glGetString) {
+                resolved = NULL;
+            }
         }
-        if (!s_real_glGetString && s_real_eglGetProcAddress) {
-            s_real_glGetString = (PFNGLGETSTRINGPROC)s_real_eglGetProcAddress("glGetString");
+        if (!resolved && s_real_eglGetProcAddress) {
+            resolved = (PFNGLGETSTRINGPROC)s_real_eglGetProcAddress("glGetString");
+            if (resolved == (PFNGLGETSTRINGPROC)&glGetString || resolved == (PFNGLGETSTRINGPROC)&libre_glGetString) {
+                resolved = NULL;
+            }
         }
-        if (!s_real_glGetString) {
-            s_real_glGetString = (PFNGLGETSTRINGPROC)dlsym(RTLD_NEXT, "glGetString");
+        if (!resolved) {
+            resolved = (PFNGLGETSTRINGPROC)dlsym(RTLD_NEXT, "glGetString");
+            if (resolved == (PFNGLGETSTRINGPROC)&glGetString || resolved == (PFNGLGETSTRINGPROC)&libre_glGetString) {
+                resolved = NULL;
+            }
         }
-        if (s_real_glGetString == (PFNGLGETSTRINGPROC)&glGetString || s_real_glGetString == (PFNGLGETSTRINGPROC)&libre_glGetString) {
-            s_real_glGetString = NULL;
+        s_real_glGetString = resolved;
+    }
+
+    const unsigned char* raw = s_real_glGetString ? s_real_glGetString(name) : NULL;
+
+    if (s_libre_mobile_active && name == GL_RENDERER) {
+        pthread_mutex_lock(&s_branding_mutex);
+        const char* raw_c = (const char*)raw;
+        if (raw_c && raw_c[0] != '\0') {
+            if (strstr(raw_c, "LibreMobile-") != NULL) {
+                snprintf(s_branded_renderer, sizeof(s_branded_renderer), "%s", raw_c);
+            } else {
+                snprintf(s_branded_renderer, sizeof(s_branded_renderer),
+                         "LibreMobile-%s (%s)", LIBREMOBILE_BRAND_VERSION, raw_c);
+            }
+        } else {
+            snprintf(s_branded_renderer, sizeof(s_branded_renderer),
+                     "LibreMobile-%s", LIBREMOBILE_BRAND_VERSION);
+        }
+        pthread_mutex_unlock(&s_branding_mutex);
+        return (const unsigned char*)s_branded_renderer;
+    }
+
+    if (s_libre_mobile_active && name == GL_VERSION && raw != NULL) {
+        const char* raw_c = (const char*)raw;
+        if (raw_c[0] != '\0' && strstr(raw_c, "LibreMobile-") == NULL) {
+            // Preserve leading numeric OpenGL version token for LWJGL 3 / Sodium / Iris parsers
+            char lead_ver[32] = "4.6.0";
+            if (raw_c[0] >= '0' && raw_c[0] <= '9') {
+                size_t i = 0;
+                while (raw_c[i] != '\0' && raw_c[i] != ' ' && i < sizeof(lead_ver) - 1) {
+                    lead_ver[i] = raw_c[i];
+                    i++;
+                }
+                lead_ver[i] = '\0';
+            } else if (s_capability_mask.load(std::memory_order_acquire) & CAP_FORCE_CORE_PROFILE_330) {
+                snprintf(lead_ver, sizeof(lead_ver), "3.3.0");
+            }
+            pthread_mutex_lock(&s_branding_mutex);
+            snprintf(s_branded_version, sizeof(s_branded_version),
+                     "%s LibreMobile-%s (%s)", lead_ver, LIBREMOBILE_BRAND_VERSION, raw_c);
+            pthread_mutex_unlock(&s_branding_mutex);
+            return (const unsigned char*)s_branded_version;
         }
     }
-    if (s_real_glGetString) {
-        const unsigned char* str = s_real_glGetString(name);
-        if (str != NULL) return str;
+
+    if (raw != NULL) {
+        return raw;
     }
+
     // Safe fallbacks to prevent crashes in Minecraft 26.4 / LWJGL
-    if (name == 0x1F00 /* GL_VENDOR */) {
+    if (name == GL_VENDOR) {
         static const unsigned char s_fallback_vendor[] = "Libre Launcher";
         return s_fallback_vendor;
-    } else if (name == 0x1F01 /* GL_RENDERER */) {
-        static const unsigned char s_fallback_renderer[] = "Libre Mobile 2.10";
+    } else if (name == GL_RENDERER) {
+        static const unsigned char s_fallback_renderer[] = "LibreMobile-" LIBREMOBILE_BRAND_VERSION;
         return s_fallback_renderer;
-    } else if (name == 0x1F02 /* GL_VERSION */) {
-        static const unsigned char s_fallback_version[] = "4.6.0 Libre Mobile 2.10";
+    } else if (name == GL_VERSION) {
+        static const unsigned char s_fallback_version[] = "4.6.0 LibreMobile-" LIBREMOBILE_BRAND_VERSION;
         return s_fallback_version;
-    } else if (name == 0x8B8C /* GL_SHADING_LANGUAGE_VERSION */) {
-        static const unsigned char s_fallback_glsl[] = "4.60 Libre Mobile 2.10";
+    } else if (name == GL_SHADING_LANGUAGE_VERSION) {
+        static const unsigned char s_fallback_glsl[] = "4.60 LibreMobile-" LIBREMOBILE_BRAND_VERSION;
         return s_fallback_glsl;
     }
     static const unsigned char s_empty_str[] = "";
@@ -386,16 +623,43 @@ void* libre_eglGetProcAddress(const char* procname) {
     if (strcmp(procname, "eglGetProcAddress") == 0) {
         return (void*)&libre_eglGetProcAddress;
     }
-    if (s_real_eglGetProcAddress &&
-        s_real_eglGetProcAddress != (PFNEGLGETPROCADDRESSPROC)&libre_eglGetProcAddress &&
-        s_real_eglGetProcAddress != (PFNEGLGETPROCADDRESSPROC)&eglGetProcAddress) {
-        void* ptr = (void*)s_real_eglGetProcAddress(procname);
-        if (ptr) return ptr;
+
+    uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
+    if (caps != 0) {
+        if ((caps & CAP_EXT_COMPUTE_EMULATION) && strcmp(procname, "glDispatchCompute") == 0) {
+            void* real_fn = resolve_real_gl_symbol(procname);
+            if (real_fn) {
+                s_real_glDispatchCompute = (PFNGLDISPATCHCOMPUTEPROC)real_fn;
+                return (void*)&libre_cap_glDispatchCompute;
+            }
+        }
+        if ((caps & CAP_FBO_BLIT_MULTISAMPLE_FALLBACK) && strcmp(procname, "glBlitFramebuffer") == 0) {
+            void* real_fn = resolve_real_gl_symbol(procname);
+            if (real_fn) {
+                s_real_glBlitFramebuffer = (PFNGLBLITFRAMEBUFFERPROC)real_fn;
+                return (void*)&libre_cap_glBlitFramebuffer;
+            }
+        }
+        if ((caps & CAP_IMMEDIATE_MODE_LINE_SMOOTH) && strcmp(procname, "glLineWidth") == 0) {
+            void* real_fn = resolve_real_gl_symbol(procname);
+            if (real_fn) {
+                s_real_glLineWidth = (PFNGLLINEWIDTHPROC)real_fn;
+                return (void*)&libre_cap_glLineWidth;
+            }
+        }
+        if ((caps & CAP_POLYGON_OFFSET_FIX) && strcmp(procname, "glPolygonOffset") == 0) {
+            void* real_fn = resolve_real_gl_symbol(procname);
+            if (real_fn) {
+                s_real_glPolygonOffset = (PFNGLPOLYGONOFFSETPROC)real_fn;
+                return (void*)&libre_cap_glPolygonOffset;
+            }
+        }
     }
-    if (s_current_egl_handle) {
-        void* ptr = dlsym(s_current_egl_handle, procname);
-        if (ptr) return ptr;
-    }
+
+    void* ptr = resolve_real_gl_symbol(procname);
+    if (ptr) return ptr;
+
+    // Never return fake DSA stubs for missing entrypoints: returning NULL lets LWJGL/mods take clean non-DSA paths
     return NULL;
 }
 
@@ -410,17 +674,22 @@ static void apply_common_mobile_optimizations() {
 
     setenv("LIBRE_MOBILE_ACTIVE", "1", 1);
     s_libre_mobile_active = true;
-    setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 1);
-    setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 1);
-    setenv("MESA_GL_VERSION_OVERRIDE", "4.6", 1);
-    setenv("allow_higher_compat_version", "true", 1);
-    setenv("allow_glsl_extension_directive_midshader", "true", 1);
-    setenv("MESA_NO_ERROR", "1", 1);
-    setenv("LIBGL_NOERROR", "1", 1);
-    setenv("glsl_zero_init", "false", 1);
-    setenv("mesa_glthread", "false", 1);
-    setenv("vblank_mode", "0", 1);
-    setenv("ZINK_DESCRIPTORS", "auto", 1);
+    uint64_t caps = LibreMobile_InitCapabilitiesFromEnv();
+
+    // Use overwrite=0 so Layer 2 compat manifest overrides from setupEnvironment() are preserved
+    setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0);
+    setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 0);
+    setenv("MESA_GL_VERSION_OVERRIDE", "4.6", 0);
+    setenv("allow_higher_compat_version", "true", 0);
+    setenv("allow_glsl_extension_directive_midshader", "true", 0);
+    if (!(caps & CAP_FBO_BLIT_MULTISAMPLE_FALLBACK)) {
+        setenv("MESA_NO_ERROR", "1", 0);
+        setenv("LIBGL_NOERROR", "1", 0);
+    }
+    setenv("glsl_zero_init", "false", 0);
+    setenv("mesa_glthread", "false", 0);
+    setenv("vblank_mode", "0", 0);
+    setenv("ZINK_DESCRIPTORS", "auto", 0);
 
     setenv("MESA_EXTENSION_OVERRIDE",
            "+GL_EXT_texture_filter_anisotropic "
@@ -443,7 +712,7 @@ static void apply_common_mobile_optimizations() {
            "+GL_ARB_polygon_offset_clamp "
            "+GL_ARB_texture_storage "
            "+GL_ARB_arrays_of_arrays "
-           "+GL_ARB_clear_texture", 1);
+           "+GL_ARB_clear_texture", 0);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -464,6 +733,8 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
          isAdreno, isMali, isXclipse);
 
     apply_common_mobile_optimizations();
+    uint64_t active_caps = LibreMobile_InitCapabilitiesFromEnv();
+    LOGI("LibreMobile Layer 1 active capability mask: 0x%llx", (unsigned long long)active_caps);
 
     if (isAdreno) {
         bool isFlagship = detect_is_flagship_adreno();
@@ -511,4 +782,23 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupSnapd
         jclass clazz) {
     return Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobile(
             env, clazz, JNI_TRUE, JNI_FALSE, JNI_FALSE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetCapabilityMask(
+        JNIEnv *env,
+        jclass clazz,
+        jlong mask) {
+    (void)env;
+    (void)clazz;
+    LibreMobile_SetCapabilityMask((uint64_t)mask);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeGetActiveCapabilities(
+        JNIEnv *env,
+        jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return (jlong)LibreMobile_GetActiveCapabilities();
 }

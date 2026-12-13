@@ -75,12 +75,37 @@ public final class LibrePackImporter {
         try {
             String instanceName = extractPack(tmpFile);
             listener.onSuccess(instanceName);
-        } catch (IOException e) {
+        } catch (Exception e) {
             Log.e(TAG, "Extraction failed", e);
-            listener.onError(appContext.getString(R.string.librepack_import_error_extract) + ": " + e.getMessage());
+            String msg = e.getMessage();
+            listener.onError(appContext.getString(R.string.librepack_import_error_extract)
+                    + (msg != null && !msg.isEmpty() ? ": " + msg : ""));
         } finally {
             tmpFile.delete();
         }
+    }
+
+    private static String sanitizeSinglePathToken(@Nullable String token) {
+        if (token == null) return null;
+        String trimmed = token.trim();
+        if (trimmed.isEmpty() || trimmed.contains("..") || trimmed.contains("/") || trimmed.contains("\\")) {
+            return null;
+        }
+        return trimmed;
+    }
+
+    private static long copyBounded(InputStream in, OutputStream out, long maxBytes) throws IOException {
+        byte[] buf = new byte[8192];
+        long total = 0L;
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new IOException("Archive entry exceeds allowed size limit");
+            }
+            out.write(buf, 0, read);
+        }
+        return total;
     }
 
     private static String extractPack(File zipFile) throws IOException {
@@ -93,10 +118,24 @@ public final class LibrePackImporter {
             if (metaEntry == null) {
                 throw new IOException("Not a valid .librepack — missing instance.json");
             }
+            if (metaEntry.getSize() > 1024L * 1024L) {
+                throw new IOException("instance.json exceeds maximum allowed size");
+            }
 
             Instance stub;
             try (InputStream metaStream = zip.getInputStream(metaEntry)) {
-                String json = IOUtils.toString(metaStream, "UTF-8");
+                byte[] buf = new byte[4096];
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                int read;
+                int total = 0;
+                while ((read = metaStream.read(buf)) != -1) {
+                    total += read;
+                    if (total > 1024 * 1024) {
+                        throw new IOException("instance.json exceeds maximum allowed size");
+                    }
+                    baos.write(buf, 0, read);
+                }
+                String json = baos.toString("UTF-8");
                 stub = Tools.GLOBAL_GSON.fromJson(json, Instance.class);
             }
             if (stub == null) throw new IOException("Could not parse instance.json");
@@ -108,63 +147,81 @@ public final class LibrePackImporter {
                 nameHint = "librepack_import";
             }
 
+            String safeIcon = sanitizeSinglePathToken(stub.icon);
+            String safeControlLayout = sanitizeSinglePathToken(stub.controlLayout);
+
             // Create a fresh instance shell
             Instance newInstance = Instances.createInstance(inst -> {
                 inst.name        = stub.name;
                 inst.versionId   = stub.versionId;
-                inst.icon        = stub.icon;
+                inst.icon        = safeIcon;
                 inst.loader      = stub.loader;
                 inst.renderer    = stub.renderer;
                 inst.driver      = stub.driver;
                 inst.jvmArgs     = stub.jvmArgs;
                 inst.argsMode    = stub.argsMode;
                 inst.selectedRuntime = stub.selectedRuntime;
-                inst.controlLayout   = stub.controlLayout;
+                inst.controlLayout   = safeControlLayout;
                 inst.sharedData  = false;
             }, nameHint);
 
-            String instanceKey = newInstance.getKey();
-            File instanceRoot = new File(Instances.getInstancePath(), instanceKey);
-            File gameDir = newInstance.getGameDirectory();
+            try {
+                String instanceKey = newInstance.getKey();
+                File instanceRoot = new File(Instances.getInstancePath(), instanceKey);
+                File gameDir = newInstance.getGameDirectory();
 
-            // Extract icon.webp if present
-            ZipEntry iconEntry = zip.getEntry("icon.webp");
-            if (iconEntry != null) {
-                File iconDest = new File(instanceRoot, "icon.webp");
-                FileUtils.ensureParentDirectory(iconDest);
-                try (InputStream is = zip.getInputStream(iconEntry);
-                     OutputStream os = new FileOutputStream(iconDest)) {
-                    IOUtils.copy(is, os);
+                String canonicalMeta = new File(instanceRoot, "mojo_instance.json").getCanonicalPath();
+                String canonicalIcon = new File(instanceRoot, "icon.webp").getCanonicalPath();
+
+                // Extract icon.webp if present (bounded against spoofed ZIP size headers)
+                ZipEntry iconEntry = zip.getEntry("icon.webp");
+                if (iconEntry != null && iconEntry.getSize() <= 10L * 1024L * 1024L) {
+                    File iconDest = new File(instanceRoot, "icon.webp");
+                    FileUtils.ensureParentDirectory(iconDest);
+                    try (InputStream is = zip.getInputStream(iconEntry);
+                         OutputStream os = new FileOutputStream(iconDest)) {
+                        copyBounded(is, os, 10L * 1024L * 1024L);
+                    }
                 }
+
+                // Extract data/ into the game directory (guard against Zip Slip and zip bombs)
+                FileUtils.ensureDirectory(gameDir);
+                String canonicalGameDir = gameDir.getCanonicalPath();
+                String canonicalPrefix = canonicalGameDir.endsWith(File.separator)
+                        ? canonicalGameDir : canonicalGameDir + File.separator;
+                long remainingBudget = 2L * 1024L * 1024L * 1024L;
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (!name.startsWith("data/") || entry.isDirectory()) continue;
+                    String relative = name.substring("data/".length());
+                    if (relative.isEmpty()) continue;
+                    File dest = new File(gameDir, relative);
+                    String canonicalDest = dest.getCanonicalPath();
+                    if (!canonicalDest.startsWith(canonicalPrefix)) {
+                        throw new IOException("Blocked unsafe archive entry path: " + name);
+                    }
+                    if (canonicalDest.equals(canonicalMeta) || canonicalDest.equals(canonicalIcon)) {
+                        continue;
+                    }
+                    FileUtils.ensureParentDirectory(dest);
+                    try (InputStream is = zip.getInputStream(entry);
+                         OutputStream os = new FileOutputStream(dest)) {
+                        remainingBudget -= copyBounded(is, os, remainingBudget);
+                    }
+                }
+
+                return newInstance.name != null ? newInstance.name : instanceKey;
+            } catch (Exception e) {
+                try {
+                    Instances.removeInstance(newInstance);
+                } catch (Exception cleanupErr) {
+                    Log.w(TAG, "Failed to clean up partial instance after import error", cleanupErr);
+                }
+                if (e instanceof IOException) throw (IOException) e;
+                throw new IOException(e.getMessage(), e);
             }
-
-            // Extract data/ into the game directory (guard against Zip Slip path traversal)
-            FileUtils.ensureDirectory(gameDir);
-            String canonicalGameDir = gameDir.getCanonicalPath();
-            String canonicalPrefix = canonicalGameDir.endsWith(File.separator)
-                    ? canonicalGameDir : canonicalGameDir + File.separator;
-            Enumeration<? extends ZipEntry> entries = zip.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (!name.startsWith("data/") || entry.isDirectory()) continue;
-                String relative = name.substring("data/".length());
-                if (relative.isEmpty() || "mojo_instance.json".equals(relative) || "icon.webp".equals(relative)) {
-                    continue;
-                }
-                File dest = new File(gameDir, relative);
-                String canonicalDest = dest.getCanonicalPath();
-                if (!canonicalDest.startsWith(canonicalPrefix)) {
-                    throw new IOException("Blocked unsafe archive entry path: " + name);
-                }
-                FileUtils.ensureParentDirectory(dest);
-                try (InputStream is = zip.getInputStream(entry);
-                     OutputStream os = new FileOutputStream(dest)) {
-                    IOUtils.copy(is, os);
-                }
-            }
-
-            return newInstance.name != null ? newInstance.name : instanceKey;
         }
     }
 }

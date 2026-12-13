@@ -24,12 +24,15 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Settings screen for LibrePack — Libre Launcher's native instance backup format.
  * Provides instance export (creates a .librepack archive) and import (restores from one).
  */
 public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragment {
+
+    private final AtomicBoolean mOperationInProgress = new AtomicBoolean(false);
 
     private final ActivityResultLauncher<Object> mImportLauncher = registerForActivityResult(
             new OpenDocumentWithExtension("librepack"),
@@ -139,11 +142,11 @@ public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragm
     }
 
     private void startExport(Instance instance, File outputFile) {
+        if (!mOperationInProgress.compareAndSet(false, true)) return;
         final Context appContext = requireContext().getApplicationContext();
         MojoApplication.sExecutorService.execute(() -> {
             try {
-                LibrePackExporter.export(instance, outputFile, msg ->
-                        Tools.runOnUiThread(() -> { /* progress messages are fast, skip UI updates */ }));
+                LibrePackExporter.export(instance, outputFile, null);
                 Tools.runOnUiThread(() ->
                         Toast.makeText(appContext,
                                 appContext.getString(R.string.librepack_export_success, outputFile.getName()),
@@ -151,13 +154,17 @@ public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragm
             } catch (IOException e) {
                 Tools.showErrorRemote(appContext,
                         R.string.librepack_export_error, e);
+            } finally {
+                mOperationInProgress.set(false);
             }
         });
     }
 
     private void runImport(Uri uri) {
+        if (!mOperationInProgress.compareAndSet(false, true)) return;
         final Context appContext = requireContext().getApplicationContext();
-        MojoApplication.sExecutorService.execute(() ->
+        MojoApplication.sExecutorService.execute(() -> {
+            try {
                 LibrePackImporter.importAsync(appContext, uri, new LibrePackImporter.ResultListener() {
                     @Override
                     public void onSuccess(String instanceName) {
@@ -174,6 +181,10 @@ public class LauncherPreferenceLibrePackFragment extends LauncherPreferenceFragm
                         Tools.runOnUiThread(() ->
                                 Toast.makeText(appContext, message, Toast.LENGTH_LONG).show());
                     }
-                }));
+                });
+            } finally {
+                mOperationInProgress.set(false);
+            }
+        });
     }
 }

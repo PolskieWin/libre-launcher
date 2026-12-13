@@ -55,7 +55,6 @@ public class LauncherPreferenceFragment extends PreferenceFragmentCompat impleme
         // The right pane of the two-pane settings has its own back button
         if(isSettingsListPane()) removeBackButton();
         setupNotificationRequestPreference();
-        setupVersionSection("pref_launcher_version", "pref_launcher_variant", "pref_launcher_build_type");
     }
 
     /** @return whether this is the list of categories inside the left pane of the two-pane settings */
@@ -151,7 +150,8 @@ public class LauncherPreferenceFragment extends PreferenceFragmentCompat impleme
         throw new IllegalStateException("Preference "+key+" is not an instance of "+preferenceClass.getSimpleName());
     }
     protected LauncherActivity getLauncherActivity(){
-        return ((LauncherActivity) getActivity());
+        Activity activity = getActivity();
+        return activity instanceof LauncherActivity ? (LauncherActivity) activity : null;
     }
 
     protected void setupVersionSection(String versionKey, String variantKey, String buildTypeKey) {

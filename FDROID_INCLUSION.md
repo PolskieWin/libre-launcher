@@ -16,8 +16,8 @@ To comply strictly with official F-Droid inclusion policies and automated builde
 | **No Copyright-Infringing Assets** | Compliant | Removed unreferenced proprietary `minecraft_ten.ttf` font containing Mojang AB copyright headers from resources. |
 | **Trademark Disclaimers** | Compliant | Added mandatory Mojang/Microsoft trademark disclaimer across `README.md`, `strings.xml`, `wiki_dialog_content`, and Fastlane metadata. |
 | **Fastlane Metadata Structure** | Compliant | Standard Fastlane structure generated at `fastlane/metadata/android/en-US/` with `title.txt`, `short_description.txt`, `full_description.txt`, and 512x512 `icon.png`. |
-| **Deterministic Versioning** | Compliant | Updated `app_libre/build.gradle` to support `-PversionCode` and `-PversionName` properties, environment variables, git commit counts, and semantic tags instead of hardcoded fallback numbers. |
-| **Reproducible No-Runtime Flavor** | Compliant | `noruntime` flavor (`assembleNoruntimeRelease`) does not trigger arbitrary zip downloads during Gradle build execution. |
+| **Static F-Droid-Safe Versioning** | Compliant | Static `versionCode` (strictly increasing integer) and `versionName` (`X.YY`) in `app_libre/build.gradle`, bumped atomically via `./bump.sh` together with `metadata/org.libre.launcher.yml` for `UpdateCheckMode: Tags ^v[0-9.]+$`. |
+| **Reproducible No-Runtime Flavor** | Compliant | `noruntime` flavor (`assembleNoruntimeRelease`, `arm64-v8a`) does not trigger arbitrary zip downloads during Gradle build execution. |
 | **Source-Built Native Libraries** | Compliant | Native components (`libfreetype.so`, `libGLMojo.so`, `libremobile`, `libre_controls`) compile directly from source submodules without precompiled blobs. |
 
 ---
@@ -40,8 +40,8 @@ To submit directly to the official F-Droid build server repository:
 
 1. **Push release tag** to GitHub:
    ```bash
-   git tag -a v3.70 -m "Release v3.70"
-   git push origin v3.70
+   git tag -a v3.80 -m "Release v3.80"
+   git push origin v3.80
    ```
 
 2. **Fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata)** on GitLab.
@@ -59,7 +59,7 @@ To submit directly to the official F-Droid build server repository:
 5. **Verify the recipe locally** using the `fdroid` build tools:
    ```bash
    fdroid lint org.libre.launcher
-   fdroid build --stop --test org.libre.launcher:370
+   fdroid build --stop --test org.libre.launcher:380
    ```
 
 6. **Submit a Merge Request**:
@@ -82,7 +82,7 @@ AntiFeatures:
       Edition game files to function.
 Categories:
   - Game Helper
-License: LGPL-3.0-or-later
+License: LGPL-3.0-only
 AuthorName: Libre Launcher Contributors
 WebSite: https://polskiewin.github.io/
 SourceCode: https://github.com/PolskieWin/libre-launcher
@@ -95,9 +95,9 @@ RepoType: git
 Repo: https://github.com/PolskieWin/libre-launcher.git
 
 Builds:
-  - versionName: '3.70'
-    versionCode: 370
-    commit: 2eeea9adf78e1f5edd0c8acef2d027d93a036bb1
+  - versionName: '3.80'
+    versionCode: 380
+    commit: v3.80
     subdir: app_libre
     submodules: true
     sudo:
@@ -117,7 +117,7 @@ Builds:
       - mkdir -p src/main/jniLibs/arm64-v8a
       - pushd ../libre_controls
       - CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
-        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang
         cargo build --release --offline --target aarch64-linux-android
       - cp target/aarch64-linux-android/release/liblibre_controls.so
         ../app_libre/src/main/jniLibs/arm64-v8a/
@@ -126,6 +126,6 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: '3.70'
-CurrentVersionCode: 370
+CurrentVersion: '3.80'
+CurrentVersionCode: 380
 ```

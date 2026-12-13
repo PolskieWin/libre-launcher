@@ -8,7 +8,7 @@ AntiFeatures:
       Edition game files to function.
 Categories:
   - Game Helper
-License: LGPL-3.0-or-later
+License: LGPL-3.0-only
 AuthorName: Libre Launcher Contributors
 WebSite: https://polskiewin.github.io/
 SourceCode: https://github.com/PolskieWin/libre-launcher
@@ -21,9 +21,9 @@ RepoType: git
 Repo: https://github.com/PolskieWin/libre-launcher.git
 
 Builds:
-  - versionName: '3.70'
-    versionCode: 370
-    commit: 2eeea9adf78e1f5edd0c8acef2d027d93a036bb1
+  - versionName: '3.80'
+    versionCode: 380
+    commit: v3.80
     subdir: app_libre
     submodules: true
     sudo:
@@ -43,7 +43,7 @@ Builds:
       - mkdir -p src/main/jniLibs/arm64-v8a
       - pushd ../libre_controls
       - CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
-        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang
         cargo build --release --offline --target aarch64-linux-android
       - cp target/aarch64-linux-android/release/liblibre_controls.so
         ../app_libre/src/main/jniLibs/arm64-v8a/
@@ -52,5 +52,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: '3.70'
-CurrentVersionCode: 370
+CurrentVersion: '3.80'
+CurrentVersionCode: 380

@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 pub const RING_BUFFER_SIZE: usize = 240;
 
-// Lock-Free Ring Buffer: [AtomicU64; 240] recording nanosecond frame deltas
+// Lock-Free Ring Buffer: [AtomicU64; 240] recording nanosecond frame deltas (0 = empty)
 static FRAME_RING_BUFFER: [AtomicU64; RING_BUFFER_SIZE] = {
-    const INIT: AtomicU64 = AtomicU64::new(16_666_667); // Default ~60 FPS
+    const INIT: AtomicU64 = AtomicU64::new(0);
     [INIT; RING_BUFFER_SIZE]
 };
 
@@ -192,39 +192,62 @@ pub fn read_thermal_headroom() -> f32 {
 }
 
 type AThermalAcquireManagerFn = unsafe extern "C" fn() -> *mut c_void;
+type AThermalReleaseManagerFn = unsafe extern "C" fn(*mut c_void);
 type AThermalGetThermalHeadroomFn = unsafe extern "C" fn(*mut c_void, c_int) -> f32;
 
 extern "C" {
     fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn dlclose(handle: *mut c_void) -> c_int;
+    fn getpagesize() -> c_int;
 }
 
+struct ThermalApi {
+    acquire: AThermalAcquireManagerFn,
+    release: Option<AThermalReleaseManagerFn>,
+    get_headroom: AThermalGetThermalHeadroomFn,
+}
+
+static THERMAL_API: OnceLock<Option<ThermalApi>> = OnceLock::new();
+
 unsafe fn poll_ndk_thermal_headroom() -> f32 {
-    let lib_name = b"libandroid.so\0";
-    let handle = dlopen(lib_name.as_ptr() as *const c_char, 2 /* RTLD_NOW */);
-    if handle.is_null() {
+    let api = THERMAL_API.get_or_init(|| unsafe {
+        let lib_name = b"libandroid.so\0";
+        let handle = dlopen(lib_name.as_ptr() as *const c_char, 2 /* RTLD_NOW */);
+        if handle.is_null() {
+            return None;
+        }
+        let acquire_sym = dlsym(handle, b"AThermal_acquireManager\0".as_ptr() as *const c_char);
+        let release_sym = dlsym(handle, b"AThermal_releaseManager\0".as_ptr() as *const c_char);
+        let get_sym = dlsym(handle, b"AThermal_getThermalHeadroom\0".as_ptr() as *const c_char);
+        if acquire_sym.is_null() || get_sym.is_null() {
+            dlclose(handle);
+            return None;
+        }
+        Some(ThermalApi {
+            acquire: std::mem::transmute(acquire_sym),
+            release: if release_sym.is_null() {
+                None
+            } else {
+                Some(std::mem::transmute(release_sym))
+            },
+            get_headroom: std::mem::transmute(get_sym),
+        })
+    });
+
+    let Some(api) = api else {
         return 0.0;
-    }
+    };
 
-    let acquire_name = b"AThermal_acquireManager\0";
-    let get_headroom_name = b"AThermal_getThermalHeadroom\0";
-
-    let acquire_sym = dlsym(handle, acquire_name.as_ptr() as *const c_char);
-    let get_sym = dlsym(handle, get_headroom_name.as_ptr() as *const c_char);
-
-    if acquire_sym.is_null() || get_sym.is_null() {
-        return 0.0;
-    }
-
-    let acquire_fn: AThermalAcquireManagerFn = std::mem::transmute(acquire_sym);
-    let get_fn: AThermalGetThermalHeadroomFn = std::mem::transmute(get_sym);
-
-    let manager = acquire_fn();
+    let manager = (api.acquire)();
     if manager.is_null() {
         return 0.0;
     }
 
-    let headroom = get_fn(manager, 10);
+    let headroom = (api.get_headroom)(manager, 10);
+    if let Some(release) = api.release {
+        release(manager);
+    }
     if headroom.is_nan() || headroom < 0.0 {
         0.0
     } else {
@@ -234,11 +257,13 @@ unsafe fn poll_ndk_thermal_headroom() -> f32 {
 
 /// Live process resident RAM from /proc/self/statm in MB
 pub fn read_proc_rss_mb() -> u32 {
+    let page_bytes = unsafe { getpagesize() };
+    let page_kb = if page_bytes > 0 { (page_bytes as u64) / 1024 } else { 4 };
     if let Ok(content) = std::fs::read_to_string("/proc/self/statm") {
         let parts: Vec<&str> = content.split_whitespace().collect();
         if parts.len() >= 2 {
             if let Ok(resident_pages) = parts[1].parse::<u64>() {
-                return ((resident_pages * 4) / 1024) as u32;
+                return (resident_pages.saturating_mul(page_kb) / 1024).min(u32::MAX as u64) as u32;
             }
         }
     }

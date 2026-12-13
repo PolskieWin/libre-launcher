@@ -78,9 +78,28 @@ public class JREUtils {
     }
 
     public static void setupFfmpegEnv(Context ctx, Map<String, String> envMap) {
+        StringBuilder pathPrefix = new StringBuilder();
         LibraryPlugin ffmpeg = LibraryPlugin.discoverPlugin(ctx, LibraryPlugin.ID_FFMPEG_PLUGIN);
-        if(ffmpeg == null) return;
-        envMap.put("POJAV_FFMPEG_PATH", ffmpeg.resolveAbsolutePath("libffmpeg.so"));
+        if (ffmpeg != null) {
+            envMap.put("POJAV_FFMPEG_PATH", ffmpeg.resolveAbsolutePath("libffmpeg.so"));
+            String libPath = ffmpeg.getLibraryPath();
+            if (libPath != null && !libPath.isEmpty()) {
+                pathPrefix.append(libPath);
+            }
+        }
+        // Layer 3: expose APK native library dir on PATH for recording/media tools (exec-allowed under Android W^X)
+        if ("1".equals(System.getenv("LIBRE_ENABLE_RECORDING_SHIM")) || "1".equals(envMap.get("LIBRE_ENABLE_RECORDING_SHIM"))) {
+            if (Tools.NATIVE_LIB_DIR != null && !Tools.NATIVE_LIB_DIR.isEmpty()) {
+                if (pathPrefix.length() > 0) pathPrefix.append(':');
+                pathPrefix.append(Tools.NATIVE_LIB_DIR);
+            }
+        }
+        if (pathPrefix.length() > 0) {
+            String existingPath = System.getenv("PATH");
+            envMap.put("PATH", (existingPath != null && !existingPath.isEmpty())
+                    ? (pathPrefix + ":" + existingPath)
+                    : (pathPrefix + ":/system/bin"));
+        }
     }
     public static void setGameEnvironment(Context context, Map<String, String> versionSpecificEnv) throws Throwable {
         Map<String, String> envMap = new ArrayMap<>();
