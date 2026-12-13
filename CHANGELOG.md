@@ -6,6 +6,18 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 
 ---
 
+## [v3.90](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.90) — 2026-12-13
+
+### Added
+- **Added 32 pixel-art icons** (monochrome `?attr/colorOnSurface` vector drawables matching LibreLauncher's `ic_px_*` set):
+  - **Home**: Pixel-art Discord (`ic_px_discord`) and dropdown chevron (`ic_px_spinner_arrow`, plus pixel-aligned `spinner_arrow.xml`).
+  - **Video Settings**: Pixel-art MobileGlues renderer (`ic_px_mg_renderer`, replacing the 92 KB non-pixel `ic_mg_renderer.png`), Sustained Performance, Alternate Surface, Force 120Hz / High Refresh Rate, Performance Telemetry Overlay, Vulkan Driver, Force VSync, Use ANGLE (`ic_px_mg_angle`), and System ANGLE.
+  - **Experimental Settings**: Shader Dumping, Big Core Affinity, Disable CurseForge, CurseForge API Key, Freedreno System Memory, and UBWC Workaround.
+  - **MobileGlues MultiDraw Exceptions**: Dedicated icons for all 5 `glMultiDraw*` entries (`glMultiDrawArrays`, `glMultiDrawElements`, `glMultiDrawElementsBaseVertex`, `glMultiDrawArraysIndirect`, `glMultiDrawElementsIndirect`).
+  - **Controls Settings**: Buttons Transparency, Gyroscope + 5 Gyro sub-settings (Sensitivity, Sample Rate, Smoothing, Invert X, Invert Y), Controller Key Bindings, Reset Controller Mapping, Joystick Deadzone, and Keyboard Panning.
+
+---
+
 ## [v3.80](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.80) — 2026-12-13
 
 ### Added

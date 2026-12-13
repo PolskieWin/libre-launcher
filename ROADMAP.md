@@ -130,11 +130,15 @@ Architecture and feature roadmap for Libre Launcher.
 - **Security, Bug & Telemetry Fixes**: Hardened `.librepack` export/import (atomic writes, symlink cycle/escape protection, canonical Zip-Slip guards, failed-import rollback, zip-bomb size caps), respected optional/incompatible Forge/NeoForge TOML deps, fixed Quilt version parsing, eliminated 10s `AThermalManager`/`dlopen` leaks, switched Rust RSS math to live `getpagesize()` for Android 15+ 16 KB pages, fixed Android 6–12 mic permission check, fixed `noruntime` Caciocavallo wiping, and fixed CI Rust/APK packaging.
 - **F-Droid Alignment**: Synced static `v3.80` (`versionCode 380`), `arm64-v8a` `noruntime` ABI filter, NDK API 23 Rust target, `LGPL-3.0-only` SPDX metadata, and automated `bump.sh` sync.
 
+### v3.90 — Complete Pixel-Art UI Icon Parity (32 New Icons)
+- **Added 32 Monochrome Pixel-Art Icons**: Unified every remaining non-pixel and iconless screen across Home (Discord, dropdown chevron), Video Settings (MobileGlues renderer, Sustained Performance, Alternate Surface, 120Hz Refresh, Telemetry Overlay, Vulkan Driver, VSync, System ANGLE), Experimental Settings (Shader Dumping, Big Core, Disable CurseForge, CurseForge API Key, Sysmem, UBWC), MobileGlues MultiDraw per-function exceptions (all 5 `glMultiDraw*` rows), and Controls Settings (Buttons Transparency, Gyroscope + 5 Gyro sub-settings, Controller Bindings, Reset Mapping, Joystick Deadzone, Keyboard Panning).
+- **Asset Cleanup**: Removed legacy non-pixel `ic_mg_renderer.png` (92 KB) and `ic_discord.xml`; synced `versionCode 390` (`v3.90`) and `LibreMobile-3.90` branding.
+
 ---
 
 ## Upcoming Milestones
 
-### v3.90 — F-Droid Official Inclusion & Source-Built Renderer Parity
+### v4.00 — F-Droid Official Inclusion & Source-Built Renderer Parity
 - **F-Droid Official Repository Inclusion**: Sync `metadata/org.libre.launcher.yml` to `fdroid/fdroiddata!58168` and integrate source-built OpenGL renderer submodule(s) + `alsoft` source build so `noruntime` ships self-contained out of the box on F-Droid.
 - **Iris Shaderpacks & Compute Sync**: Mature compute dispatch and shadow pass synchronization for full Iris shaderpack stability across Adreno Turnip and Mali GPUs.
 - **Layer 3 Desktop Bridge Expansion**: Companion Mixin/IPC bridge for Android Storage Access Framework (`ACTION_OPEN_DOCUMENT` / `ACTION_OPEN_DOCUMENT_TREE`) file pickers.

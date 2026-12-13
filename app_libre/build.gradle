@@ -74,8 +74,8 @@ android {
         applicationId "org.libre.launcher"
         minSdkVersion 23
         targetSdkVersion 36
-        versionCode 380
-        versionName "3.80"
+        versionCode 390
+        versionName "3.90"
         archivesBaseName = "LibreLauncher"
         multiDexEnabled false //important
         resValue 'string', 'curseforge_api_key', getCFApiKey()

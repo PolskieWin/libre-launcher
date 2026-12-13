@@ -21,7 +21,7 @@
         <Preference
             android:key="renderer_settings"
             android:title="@string/mcl_setting_title_renderer_settings"
-            android:icon="@drawable/ic_mg_renderer"
+            android:icon="@drawable/ic_px_mg_renderer"
             android:fragment="git.artdeell.mojo.prefs.screens.MobileGluesFragment"
             />
 
@@ -50,6 +50,7 @@
             android:title="@string/preference_sustained_performance_title"
             android:summary="@string/preference_sustained_performance_description"
             android:key="sustainedPerformance"
+            android:icon="@drawable/ic_px_sustained_perf"
             android:defaultValue="false"
             />
 
@@ -57,6 +58,7 @@
             android:widgetLayout="@layout/preference_widget_material_switch"
             android:defaultValue="false"
             android:key="alternate_surface"
+            android:icon="@drawable/ic_px_alternate_surface"
             android:summary="@string/mcl_setting_subtitle_use_surface_view"
             android:title="@string/mcl_setting_title_use_surface_view"
             />
@@ -64,6 +66,7 @@
             android:widgetLayout="@layout/preference_widget_material_switch"
             android:defaultValue="false"
             android:key="force_vsync"
+            android:icon="@drawable/ic_px_vsync"
             android:summary="@string/preference_force_vsync_description"
             android:title="@string/preference_force_vsync_title"
             />
@@ -71,6 +74,7 @@
             android:widgetLayout="@layout/preference_widget_material_switch"
             android:defaultValue="true"
             android:key="force_120hz"
+            android:icon="@drawable/ic_px_high_refresh"
             android:summary="@string/preference_force_120hz_description"
             android:title="@string/preference_force_120hz_title"
             />
@@ -78,6 +82,7 @@
             android:widgetLayout="@layout/preference_widget_material_switch"
             android:defaultValue="false"
             android:key="perf_overlay"
+            android:icon="@drawable/ic_px_perf_overlay"
             android:summary="@string/preference_perf_overlay_description"
             android:title="@string/preference_perf_overlay_title"
             />
@@ -85,18 +90,21 @@
             android:widgetLayout="@layout/preference_widget_material_switch"
             android:defaultValue="false"
             android:key="use_angle"
+            android:icon="@drawable/ic_px_mg_angle"
             android:summary="@string/preference_use_angle_description"
             android:title="@string/preference_use_angle_title"
             />
         <Preference
             android:key="manageDrivers"
             android:persistent="false"
+            android:icon="@drawable/ic_px_vulkan_driver"
             android:summary="@string/driver_config_pref_subtitle"
             android:title="@string/driver_config_pref_title"/>
         <androidx.preference.SwitchPreferenceCompat
             android:widgetLayout="@layout/preference_widget_material_switch"
             android:defaultValue="false"
             android:key="use_system_angle"
+            android:icon="@drawable/ic_px_system_angle"
             android:summary="@string/preference_use_system_angle_description"
             android:title="@string/preference_use_system_angle_title"
             />

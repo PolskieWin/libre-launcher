@@ -32,12 +32,21 @@ class MobileGluesMultidrawFragment : LauncherPreferenceFragment() {
             val row = Preference(preferenceManager.context).apply {
                 key = ENTRY_KEY_PREFIX + entry.name
                 title = entry.glFunction
+                setIcon(iconFor(entry))
                 isPersistent = false
                 fragment = MobileGluesMultidrawOrderFragment::class.java.name
                 extras.putString(MobileGluesMultidrawOrderFragment.ARG_ENTRY, entry.name)
             }
             category.addPreference(row)
         }
+    }
+
+    private fun iconFor(entry: MultidrawEntry): Int = when (entry) {
+        MultidrawEntry.Arrays -> R.drawable.ic_px_md_arrays
+        MultidrawEntry.Elements -> R.drawable.ic_px_md_elements
+        MultidrawEntry.ElementsBaseVertex -> R.drawable.ic_px_md_elements_base_vertex
+        MultidrawEntry.ArraysIndirect -> R.drawable.ic_px_md_arrays_indirect
+        MultidrawEntry.ElementsIndirect -> R.drawable.ic_px_md_elements_indirect
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

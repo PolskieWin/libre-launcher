@@ -20,7 +20,7 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define LIBREMOBILE_BRAND_VERSION "3.80"
+#define LIBREMOBILE_BRAND_VERSION "3.90"
 
 #define GL_VENDOR                   0x1F00u
 #define GL_RENDERER                 0x1F01u

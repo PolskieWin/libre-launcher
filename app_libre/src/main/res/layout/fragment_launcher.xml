@@ -137,7 +137,7 @@
 		android:layout_width="0dp"
 		android:layout_height="@dimen/_52sdp"
 		android:background="@android:color/transparent"
-		android:drawableEnd="@drawable/spinner_arrow"
+		android:drawableEnd="@drawable/ic_px_spinner_arrow"
 
 		app:drawableEndSize="@dimen/padding_heavy"
 		app:drawableStartIntegerScaling="true"

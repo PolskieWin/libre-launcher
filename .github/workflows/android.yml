@@ -287,13 +287,14 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            - **LibreMobile Layers of Compatibility**: Decoupled Layer 1 C++ atomic capability bitmask (`libremobile_caps.h`), Layer 2 declarative `compat/list.txt` mod profile engine (Fabric, Quilt, Forge, NeoForge) with privacy-safe OTA sync, Layer 3 native `PATH` shims, and dual OpenGL/Vulkan F3 branding (`LibreMobile-3.80`).
-            - **Sodium 0.6.x–0.9.x Promoted to Beta**: Tested on Adreno / Snapdragon Turnip (Iris shaderpacks remain Experimental).
-            - **Material 3 Amethyst Theme & MobileGlues v2.0.1**: New Amethyst palette overlay alongside Copper, bundled MobileGlues v2.0.1, refreshed renderer state after compat switches, and tightened stripped-mode fallback.
-            - **Security & Stability Fixes**: Hardened `.librepack` export/import (atomic writes, symlink/Zip-Slip/zip-bomb guards, rollback), optional Forge/NeoForge TOML dependency handling, Quilt version parsing, JNI/Rust thermal & 16 KB page RAM fixes, Android 6–12 mic permission fix, and `noruntime` asset protection.
-            - **F-Droid Alignment**: Synced `v3.80` (`versionCode 380`), `arm64-v8a` `noruntime`, NDK API 23 Rust linking, and `LGPL-3.0-only` metadata.
+            - **Added 32 pixel-art icons** (monochrome vector drawables matching `ic_px_*` across every screen):
+              - **Home**: Pixel-art Discord icon and dropdown chevron (`ic_px_discord`, `ic_px_spinner_arrow`).
+              - **Video Settings**: Pixel-art MobileGlues renderer icon (`ic_px_mg_renderer`, replacing non-pixel PNG), Sustained Performance, Alternate Surface, Force 120Hz / High Refresh Rate, Performance Telemetry Overlay, Vulkan Driver, Force VSync, Use ANGLE, and System ANGLE.
+              - **Experimental Settings**: Shader Dumping, Big Core Affinity, Disable CurseForge, CurseForge API Key, Freedreno System Memory, and UBWC Workaround.
+              - **MobileGlues MultiDraw Exceptions**: Dedicated icons for all 5 `glMultiDraw*` functions (`Arrays`, `Elements`, `ElementsBaseVertex`, `ArraysIndirect`, `ElementsIndirect`).
+              - **Controls Settings**: Buttons Transparency, Gyroscope + all 5 Gyro sub-settings (Sensitivity, Sample Rate, Smoothing, Invert X/Y), Controller Key Bindings, Reset Controller Mapping, Joystick Deadzone, and Keyboard Panning.
 
-            Full changelog: https://polskiewin.github.io/libre-launcher-v3-80/
+            Full changelog: https://polskiewin.github.io/libre-launcher-v3-90/
             Commit: ${{ github.sha }}
           files: |
             out-tagged/LibreLauncher-*-full-release.apk

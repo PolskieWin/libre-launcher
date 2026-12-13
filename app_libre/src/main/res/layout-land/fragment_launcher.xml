@@ -154,7 +154,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_popup_rounded"
-            android:drawableEnd="@drawable/spinner_arrow"
+            android:drawableEnd="@drawable/ic_px_spinner_arrow"
             app:drawableEndPadding="@dimen/_1sdp"
             app:drawableEndSize="@dimen/_12sdp"
             app:drawableStartIntegerScaling="true"
