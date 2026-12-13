@@ -287,9 +287,11 @@ public class GameRunner {
 
         if(!versionInfo.disableRendererChecks) {
             boolean hasVm = hasVulkanMod(gamedir);
+            boolean strippedMode = git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode();
             // Switch renderer to GL4ES when running a compat context version on LTW
             if(!hasVm && isCompatContext(versionInfo) && !hasAngelica(gamedir) && renderer instanceof GLESRenderSpec.LTWRenderSpec) {
                 switchRendererIfSupported(true, GameRenderer.getKnownRenderer(Renderers.GL4ES_RENDERER), gameRenderer, instance, activity, 0);
+                renderer = gameRenderer.getCurrentRenderer();
             }
 
             boolean isGl4es = renderer instanceof GLESRenderSpec.GL4ESRenderSpec;
@@ -297,7 +299,7 @@ public class GameRunner {
             boolean ltwSupported = ltw != null && ltw.compatibleDevice(activity);
             // Block Sodium from running with GL4ES on 1.17+
             if(!hasVm && !isCompatContext(versionInfo) && isGl4es && hasSodium(gamedir)) {
-                if (git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode()) {
+                if (strippedMode) {
                     RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                     RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
                     if (lm != null && lm.compatibleDevice(activity)) {
@@ -324,13 +326,24 @@ public class GameRunner {
                         }
                     }
                 }
+                renderer = gameRenderer.getCurrentRenderer();
+                isGl4es = renderer instanceof GLESRenderSpec.GL4ESRenderSpec;
             }
 
             // Switch renderer when running modern versions incompatible with GL4ES
             if(!hasVm && !isGl4esCompatible(versionInfo) && isGl4es) {
                 RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                 boolean lmSupported = lm != null && lm.compatibleDevice(activity);
-                if (lmSupported) {
+                if (strippedMode) {
+                    RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
+                    if (lmSupported) {
+                        switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
+                    } else if (mg != null && mg.compatibleDevice(activity)) {
+                        switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
+                    } else {
+                        switchRendererIfSupported(false, lm != null ? lm : mg, gameRenderer, instance, activity, R.string.compat_version_not_supported);
+                    }
+                } else if (lmSupported) {
                     switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
                 } else if (ltwSupported) {
                     switchRendererIfSupported(true, ltw, gameRenderer, instance, activity, 0);
@@ -349,6 +362,7 @@ public class GameRunner {
                         }
                     }
                 }
+                renderer = gameRenderer.getCurrentRenderer();
             }
         }
 
