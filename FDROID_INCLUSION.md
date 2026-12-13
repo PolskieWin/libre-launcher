@@ -40,8 +40,8 @@ To submit directly to the official F-Droid build server repository:
 
 1. **Push release tag** to GitHub:
    ```bash
-   git tag -a v3.00 -m "Release v3.00"
-   git push origin v3.00
+   git tag -a v3.70 -m "Release v3.70"
+   git push origin v3.70
    ```
 
 2. **Fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata)** on GitLab.
@@ -59,7 +59,7 @@ To submit directly to the official F-Droid build server repository:
 5. **Verify the recipe locally** using the `fdroid` build tools:
    ```bash
    fdroid lint org.libre.launcher
-   fdroid build --stop --test org.libre.launcher:300
+   fdroid build --stop --test org.libre.launcher:370
    ```
 
 6. **Submit a Merge Request**:
@@ -97,7 +97,7 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '3.70'
     versionCode: 370
-    commit: ecce54a58f4dc868713dabc4ce19b191f3ccc9d9
+    commit: 2eeea9adf78e1f5edd0c8acef2d027d93a036bb1
     subdir: app_libre
     submodules: true
     sudo:
