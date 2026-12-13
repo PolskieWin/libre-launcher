@@ -1,0 +1,79 @@
+# Changelog
+
+All notable releases and changes to **Libre Launcher (Android)**, newest first.
+
+For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs and checksums, see [GitHub Releases](https://github.com/PolskieWin/libre-launcher/releases).
+
+---
+
+## [v3.80](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.80) — 2026-12-13
+
+### Added
+- **LibreMobile Layers of Compatibility**:
+  - **Layer 1 (Pure C++ Capability Bitmask)**: Added `libremobile_caps.h` atomic `uint64_t` flags (`CAP_EXT_COMPUTE_EMULATION` TBDR memory barriers, `CAP_FBO_BLIT_MULTISAMPLE_FALLBACK` split/nearest multisample resolves, `CAP_IMMEDIATE_MODE_LINE_SMOOTH` range-clamped line widths, `CAP_POLYGON_OFFSET_FIX` mobile depth-bias guard, `CAP_FORCE_CORE_PROFILE_330`, `CAP_IGNORE_UNSUPPORTED_DSA`).
+  - **Layer 2 (Declarative `compat/list.txt` Engine)**: Added bundled `assets/compat/list.txt` and `LibreMobileCompatibilityManager.kt` (`MOD_ID`, `FILENAME`, `SYS_PROP` matching for Fabric, Quilt, Forge, and NeoForge) with strict graphics env-key allowlisting and optional privacy-safe OTA sync from `https://polskiewin.github.io/compat/list.txt`.
+  - **Layer 3 (W^X-Safe Non-Graphics `PATH` Shim)**: Added exec-allowed native/FFmpeg plugin `PATH` prepending for recording mods and desktop AWT stub flagging.
+  - **Dual OpenGL & Native Vulkan F3 Branding**: Thread-safe `LibreMobile-3.80 (<backend>)` OpenGL `glGetString` branding and `vkGetPhysicalDeviceProperties`/`2` Vulkan `LibreMobile-3.80 | <device>` branding.
+- **Sodium 0.6.x–0.9.x Promoted to Beta**: Promoted from Experimental to **Beta** on Adreno / Snapdragon Turnip (Iris shaderpacks remain Experimental).
+- **Material 3 Amethyst Theme**: Added new Amethyst light/dark theme overlay alongside Copper, plus new pixel icons for cache and LibrePack settings.
+- **MobileGlues v2.0.1**: Upgraded bundled MobileGlues library (`libmobileglues.so`) to v2.0.1 across all release flavors (including `stripped`).
+
+### Fixed
+- **Renderer & Launch**: Refreshed renderer state after compatibility auto-switches, restricted stripped-mode modern fallbacks, added LibreMobile preference to non-stripped Sodium fallback, fixed missing classpath entries still being passed to JVM, guarded null version metadata, and reported live `BuildConfig.VERSION_NAME` as `launcher_version`.
+- **LibrePack (`.librepack`) Security & Reliability**: Atomic temp-file exports, symlink cycle/escape protection, canonical Zip-Slip and metadata overwrite checks, failed-import rollback, zip-bomb size caps, concurrent tap guard, and live instance selector summary updates.
+- **Pre-Boot Mod Scanner**: Respected optional/incompatible Forge & NeoForge TOML dependencies (`mandatory = false`, `type = "optional"`), fixed Quilt version reading from `quilt_loader`, fixed native C JSON bounds/escaping, and hardened Rust Deflate EOF decoding and manifest size caps.
+- **JNI, Rust & Android Fixes**: Fixed mutex races and `extern "C" JNI_OnLoad` in `mobileglues_info_getter.cpp`, fixed self-interposition fallback in `libremobile.cpp`, eliminated 10-second `AThermalManager` and `dlopen` leaks in C/Rust telemetry, switched Rust RSS math to live `getpagesize()` for Android 15+ 16 KB page devices, fixed Android 6–12 microphone permission visibility, and stopped `noruntime` builds from wiping Caciocavallo assets.
+- **CI & F-Droid Alignment**: Fixed GitHub Actions Rust `libre_controls` build, Mesa/Turnip/GL4ES AAR packaging, and versioned APK collection (`27.5 MB` Lite, `27.3 MB` No-Runtime, `97.2 MB` Full); synced static `versionCode 380`, `arm64-v8a` `noruntime`, NDK API 23 Rust linking, `LGPL-3.0-only`, and `bump.sh` F-Droid sync.
+
+---
+
+## [v3.70](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.70) — 2026-11-21
+- Upgraded pre-launch mod compatibility scanner to proper JSON parsing (`org.json.JSONObject`).
+- Fixed dependency resolution to extract keys and separate version ranges cleanly.
+- Added nested JAR scanning (`META-INF/jars/`) to detect bundled Fabric API submodules.
+- Excluded built-in runtime dependencies (`fabricloader`, `minecraft`, `java`, `fabric-api-base`, `modmenu`).
+
+---
+
+## [v3.60](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.60) — 2026-11-21
+- Added official website link (`https://polskiewin.github.io`) in About preferences.
+- Hardened JNI telemetry, AFK, and touch-controls mutex concurrency and bounds checking.
+- Improved LibreMobile driver manager and Turnip auto-selection.
+- Streamlined `.librepack` exports by excluding transient folders (`saves`, `logs`, `crash-reports`).
+
+---
+
+## [v3.50](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.50) — 2026-11-21
+- Full Minecraft 26.3+ modloader parity: Fabric, Quilt (SemVer fix), Forge, and NeoForge.
+- Fixed multi-touch and coordinate mapping with Alternate Surface Rendering on and off.
+- Native Rust controls (`libre_controls`) and zero-overhead telemetry (~31 MB stripped build).
+- Built-in Adreno Turnip driver manager and native `.librepack` instance archiving.
+
+---
+
+## [v3.00](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.00) — 2026-11-20
+- Compiled `libshaderc` 100% from source via CMake with full symbol export and hardened active linker namespace `dlsym` resolution.
+- Minecraft 26.4 snapshot support with LWJGL 3.4.3 and Java 25 FFM compatibility.
+- Expanded Snapdragon Turnip support for mid-range Snapdragon 6 Gen 1/3/4, 6s Gen 4, and 7-series SoCs alongside Adreno 7xx/8xx profiles.
+
+---
+
+## [v2.90](https://github.com/PolskieWin/libre-launcher/releases/tag/v2.90) — 2026-11-20
+- Compiled real `libshaderc` from Android NDK sources with valid SPIR-V bytecode generation.
+- Integrated SPIRV-Cross reflection and hardened Microsoft entitlement verification.
+
+---
+
+## [v2.83](https://github.com/PolskieWin/libre-launcher/releases/tag/v2.83) — 2026-11-20
+- Built `shaderc`, `spvc`, and `vma` from source for LWJGL 3.4.3 and Minecraft 26.3+.
+- Fixed `java.library.path` directory validation and enforced `debuggable false` on release builds.
+
+---
+
+## [v2.82](https://github.com/PolskieWin/libre-launcher/releases/tag/v2.82) — 2026-11-20
+- Fixed Minecraft 26.3 and LWJGL 3.4.3 library search path and `libshaderc.so` resolution on Android 16.
+
+---
+
+## [v2.81](https://github.com/PolskieWin/libre-launcher/releases/tag/v2.81) — 2026-11-20
+- Removed in-app APK self-updater for F-Droid compliance and streamlined `noruntime` build variant for source compilation.

@@ -24,6 +24,7 @@ Libre Launcher (Android) is a lightweight, open-source Minecraft: Java Edition l
 - **Official Website**: [polskiewin.github.io](https://polskiewin.github.io/)
 - **GitHub Repository**: [PolskieWin/libre-launcher](https://github.com/PolskieWin/libre-launcher)
 - **GitHub Releases (Official Builds & APKs)**: [PolskieWin/libre-launcher/releases](https://github.com/PolskieWin/libre-launcher/releases)
+- **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 - **F-Droid Package (Main Catalog Inclusion)**: [F-Droid Merge Request !58168](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/58168)
 - **Official Community Discord**: [discord.gg/KJpCVzRzRy](https://discord.gg/KJpCVzRzRy)
 - **Official TikTok**: [@librelauncher](https://www.tiktok.com/@librelauncher)
@@ -43,7 +44,7 @@ Libre Launcher (Android) is a lightweight, open-source Minecraft: Java Edition l
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for full version milestones and development plans through v3.80 and beyond.
+See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for full version milestones and development plans through v3.80 and beyond.
 
 ## Key Improvements in Libre Launcher
 
