@@ -72,46 +72,60 @@ To submit directly to the official F-Droid build server repository:
 ## 4. Recipe Contents (`metadata/org.libre.launcher.yml`)
 
 ```yaml
+AntiFeatures:
+  NonFreeNet:
+    en-US: Connects to Microsoft/Mojang authentication endpoints and downloads
+      official Minecraft game assets from Mojang/Microsoft content delivery
+      networks.
+  NonFreeDep:
+    en-US: Requires a valid Microsoft account and proprietary Minecraft Java
+      Edition game files to function.
 Categories:
   - Game Helper
 License: LGPL-3.0-or-later
 AuthorName: Libre Launcher Contributors
+WebSite: https://polskiewin.github.io/
 SourceCode: https://github.com/PolskieWin/libre-launcher
 IssueTracker: https://github.com/PolskieWin/libre-launcher/issues
 Changelog: https://github.com/PolskieWin/libre-launcher/releases
 
 AutoName: Libre Launcher
 
-AntiFeatures:
-  NonFreeNet:
-    en-US: Connects to Microsoft/Mojang authentication endpoints and downloads
-      official Minecraft game assets from Mojang/Microsoft content delivery networks.
-  NonFreeDep:
-    en-US: Requires a valid Microsoft account and proprietary Minecraft Java Edition
-      game files to function.
-
 RepoType: git
 Repo: https://github.com/PolskieWin/libre-launcher.git
 
 Builds:
-  - versionName: '3.00'
-    versionCode: 300
-    commit: v3.00
+  - versionName: '3.70'
+    versionCode: 370
+    commit: ecce54a58f4dc868713dabc4ce19b191f3ccc9d9
     subdir: app_libre
     submodules: true
     sudo:
       - apt-get update
-      - apt-get install -y cmake ninja-build
+      - apt-get install -y cmake ninja-build rustup
     gradle:
-      - noruntimeRelease
-    ndk: 29.0.14206865
-    scandelete:
-      - app_libre/libs/
+      - noruntime
+    rm:
+      - app_libre/debug.keystore
     prebuild:
-      - rm -rf libs/*.aar libs/*.jar
+      - sed -i '/signingConfig /d' build.gradle
+      - rustup toolchain install 1.85.0 --profile minimal --target
+        aarch64-linux-android
+      - rustup default 1.85.0
+    build:
+      - export PATH="$HOME/.cargo/bin:$PATH"
+      - mkdir -p src/main/jniLibs/arm64-v8a
+      - pushd ../libre_controls
+      - CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang
+        cargo build --release --offline --target aarch64-linux-android
+      - cp target/aarch64-linux-android/release/liblibre_controls.so
+        ../app_libre/src/main/jniLibs/arm64-v8a/
+      - popd
+    ndk: 29.0.14206865
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: '3.00'
-CurrentVersionCode: 300
+CurrentVersion: '3.70'
+CurrentVersionCode: 370
 ```
