@@ -95,9 +95,9 @@ RepoType: git
 Repo: https://github.com/PolskieWin/libre-launcher.git
 
 Builds:
-  - versionName: '3.80'
-    versionCode: 380
-    commit: v3.80
+  - versionName: '3.90'
+    versionCode: 390
+    commit: 7b1c13d44b0fb028313863563217eae8c69922c7
     subdir: app_libre
     submodules: true
     sudo:
@@ -126,6 +126,14 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: '3.80'
-CurrentVersionCode: 380
+CurrentVersion: '3.90'
+CurrentVersionCode: 390
 ```
+
+---
+
+## 5. Unblocking GitLab MR `!58168` (No GitLab Credit Card Needed)
+
+1. Push `metadata/org.libre.launcher.yml` to `Polskie/fdroiddata` branch `org.libre.launcher` (replacing the stale `v3.70` / `noruntimeRelease` / `cargo-ndk` recipe).
+2. Run the GitHub Actions workflow `.github/workflows/fdroid-verify.yml` to produce a public green `assembleNoruntimeRelease` + `fdroid scanner` log.
+3. Post the green GitHub Actions verification URL on [MR !58168](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/58168) and request a maintainer pipeline trigger in `#fdroid-dev:matrix.org`.

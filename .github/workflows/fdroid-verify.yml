@@ -1,0 +1,97 @@
+name: F-Droid Compliance & Source Build Verify
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'metadata/org.libre.launcher.yml'
+      - 'fastlane/**'
+      - 'app_libre/build.gradle'
+      - 'libre_controls/**'
+
+jobs:
+  fdroid-verify:
+    name: Verify F-Droid Metadata & Clean Source Build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install fdroidserver, yamllint, and native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3-pip yamllint
+          pip3 install --break-system-packages fdroidserver
+
+      - name: Validate F-Droid YAML metadata & Fastlane limits
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, sys, yaml
+
+          meta_path = pathlib.Path("metadata/org.libre.launcher.yml")
+          raw = meta_path.read_text(encoding="utf-8")
+          assert "\r\n" not in raw, "CRLF line endings found in metadata"
+          data = yaml.safe_load(raw)
+
+          build = data["Builds"][-1]
+          commit = str(build["commit"])
+          assert len(commit) == 40 and all(c in "0123456789abcdef" for c in commit), (
+              f"Expected 40-char commit SHA for F-Droid New App MR, got: {commit}"
+          )
+          assert build["gradle"] == ["noruntime"], (
+              f"gradle flavor must be ['noruntime'] (F-Droid appends Release), got: {build['gradle']}"
+          )
+
+          ver_code = str(data["CurrentVersionCode"])
+          cl_path = pathlib.Path(f"fastlane/metadata/android/en-US/changelogs/{ver_code}.txt")
+          assert cl_path.is_file(), f"Missing Fastlane changelog: {cl_path}"
+          cl_len = len(cl_path.read_text(encoding="utf-8"))
+          assert cl_len <= 500, f"Changelog {cl_path} exceeds 500 chars ({cl_len})"
+
+          short_desc = pathlib.Path("fastlane/metadata/android/en-US/short_description.txt").read_text(encoding="utf-8").strip()
+          full_desc = pathlib.Path("fastlane/metadata/android/en-US/full_description.txt").read_text(encoding="utf-8").strip()
+          assert len(short_desc) <= 80, f"short_description.txt exceeds 80 chars ({len(short_desc)})"
+          assert len(full_desc) <= 4000, f"full_description.txt exceeds 4000 chars ({len(full_desc)})"
+          print(f"OK: metadata v{data['CurrentVersion']} ({ver_code}), commit {commit}, changelog {cl_len}/500 chars")
+          PY
+          yamllint -d "{extends: relaxed, rules: {line-length: {max: 120}, trailing-spaces: enable}}" metadata/org.libre.launcher.yml
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android NDK 29.0.14206865
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+
+      - name: Simulate F-Droid prebuild & offline Rust build (1.85.0)
+        run: |
+          set -euo pipefail
+          NDK_PATH="${ANDROID_HOME}/ndk/29.0.14206865"
+          rm -f app_libre/debug.keystore
+          sed -i '/signingConfig /d' app_libre/build.gradle
+          rustup toolchain install 1.85.0 --profile minimal --target aarch64-linux-android
+          rustup default 1.85.0
+          mkdir -p app_libre/src/main/jniLibs/arm64-v8a
+          (
+            cd libre_controls
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" \
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang" \
+            cargo build --release --offline --target aarch64-linux-android
+          )
+          cp libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
+
+      - name: Build clean F-Droid noruntimeRelease APK (zero external AAR blobs)
+        run: |
+          ./gradlew :app_libre:assembleNoruntimeRelease --no-daemon
+
+      - name: Run fdroid scanner on unsigned noruntime APK
+        run: |
+          APK=$(find app_libre/build/outputs/apk/noruntime/release -maxdepth 1 -name '*.apk' | head -n 1)
+          echo "Scanning: ${APK}"
+          ls -lh "${APK}"
+          fdroid scanner --verbose "${APK}"

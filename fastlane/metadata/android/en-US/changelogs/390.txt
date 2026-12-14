@@ -1,0 +1,4 @@
+Release v3.90:
+- Added 32 monochrome pixel-art vector icons (ic_px_*) across Home, Video, Experimental, Controls, and MobileGlues MultiDraw settings
+- Replaced 92 KB PNG renderer icon with lightweight vector drawable
+- Updated changelog links and F-Droid source-build metadata alignment

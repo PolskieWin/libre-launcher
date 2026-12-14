@@ -2,32 +2,57 @@
 
 <p align="center">
   <img src="./app_libre/src/main/ic_launcher-playstore.png" width="128" height="128" alt="Libre Launcher (Android) logo"><br>
-  <b>A lightweight, open-source Minecraft: Java Edition launcher for Android</b><br>
-  <i>Developed by PolskieWin &bull; Powered by Rust native controls and full Minecraft 26.x support</i>
+  <b>27.4 MB Open-Source Minecraft: Java Edition Launcher for Android</b><br>
+  <i>Pure Rust native controls &bull; Official Microsoft OAuth &bull; Zero telemetry &bull; 100% built from source</i>
 </p>
 
 <p align="center">
-  <a href="https://github.com/PolskieWin/libre-launcher/releases"><img src="https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-brightgreen?logo=android" alt="Platform: Android"></a>
-  <a href="https://github.com/PolskieWin/libre-launcher/releases"><img src="https://img.shields.io/github/v/release/PolskieWin/libre-launcher?label=Release&color=blue" alt="GitHub Release"></a>
+  <a href="https://github.com/PolskieWin/libre-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/PolskieWin/libre-launcher?label=Release&color=blue" alt="GitHub Release"></a>
+  <a href="https://github.com/PolskieWin/libre-launcher/releases/latest"><img src="https://img.shields.io/badge/Lite%20APK-27.4%20MB-brightgreen?logo=android" alt="Lite APK 27.4 MB"></a>
   <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/58168"><img src="https://img.shields.io/badge/F--Droid-MR%20!58168-blue?logo=f-droid" alt="F-Droid MR"></a>
   <a href="https://discord.gg/KJpCVzRzRy"><img src="https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
-  <a href="https://www.tiktok.com/@librelauncher"><img src="https://img.shields.io/badge/TikTok-%40librelauncher-000000?logo=tiktok&logoColor=white" alt="TikTok: @librelauncher"></a>
   <img src="https://img.shields.io/badge/License-LGPLv3-blue" alt="License: LGPLv3">
 </p>
 
-Libre Launcher (Android) is a lightweight, open-source Minecraft: Java Edition launcher for Android (`arm64-v8a`), developed by PolskieWin. Built with native Rust controls, the `LibreMobile` renderer, bundled Java 21 & Java 25 runtimes in a 31 MB stripped APK (without bundled runtime), Modrinth mod/shader integration, and Material You home-screen widgets.
+**Libre Launcher (Android)** is a lightweight, privacy-first **Minecraft: Java Edition** launcher engineered for `arm64-v8a` Android devices by PolskieWin. Built with native **Rust** touch controls (`libre_controls`), the **LibreMobile** Vulkan/Turnip compatibility engine, an instant pre-boot mod crash scanner, and strict **official Microsoft OAuth** sign-in.
 
 > [!NOTE]
-> **Distinction from Desktop PC Launchers**: Libre Launcher (Android) is specifically engineered and optimized for Android mobile devices (`arm64-v8a`). It is an independent project developed by PolskieWin and is completely unrelated to desktop PC launchers or multi-platform desktop clients that share the "LibreLauncher" name.
+> **Android-Only Independent Project**: Libre Launcher (Android) is built specifically for Android mobile devices (`arm64-v8a`) by PolskieWin. It is unrelated to desktop PC launchers that share the "LibreLauncher" name.
 
-## Downloads & Links
-- **Official Website**: [polskiewin.github.io](https://polskiewin.github.io/)
-- **GitHub Repository**: [PolskieWin/libre-launcher](https://github.com/PolskieWin/libre-launcher)
-- **GitHub Releases (Official Builds & APKs)**: [PolskieWin/libre-launcher/releases](https://github.com/PolskieWin/libre-launcher/releases)
-- **Changelog**: [CHANGELOG.md](CHANGELOG.md)
-- **F-Droid Package (Main Catalog Inclusion)**: [F-Droid Merge Request !58168](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/58168)
-- **Official Community Discord**: [discord.gg/KJpCVzRzRy](https://discord.gg/KJpCVzRzRy)
-- **Official TikTok**: [@librelauncher](https://www.tiktok.com/@librelauncher)
+---
+
+## Download (Recommended)
+
+- **Recommended — [Download Lite APK (27.4 MB)](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — 4.2x smaller than Copper Launcher's 115.9 MB APK and 6.4x smaller than PojavLauncher's 176 MB APK)*
+- **Automatic Updates — [Install via Obtainium (1-Tap)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.libre.launcher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPolskieWin%2Flibre-launcher%22%2C%22author%22%3A%22PolskieWin%22%2C%22name%22%3A%22Libre%20Launcher%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22stripped%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%7D%22%7D)**
+
+<details>
+<summary>Other APK Builds &amp; Channels (Full 97.1 MB &bull; No-Runtime 27.2 MB &bull; F-Droid)</summary>
+
+| Build | Size | Best For | Download |
+|---|---:|---|---|
+| **Lite (`stripped`)** | **27.4 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-stripped-release.apk) |
+| **Full (`full`)** | **97.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-full-release.apk) |
+| **No-Runtime (`noruntime`)** | **27.2 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-noruntime-release.apk) |
+| **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/SHA256SUMS.txt) |
+
+</details>
+
+**Links**: [Official Website](https://polskiewin.github.io/) &bull; [vs Copper Launcher](https://polskiewin.github.io/libre-launcher-vs-copper-launcher/) &bull; [vs PojavLauncher](https://polskiewin.github.io/libre-launcher-vs-pojavlauncher/) &bull; [Changelog](CHANGELOG.md) &bull; [F-Droid MR !58168](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/58168) &bull; [Discord](https://discord.gg/KJpCVzRzRy)
+
+---
+
+## Why Choose Libre Launcher
+
+| Capability | Libre Launcher | Typical Android Forks |
+|---|---|---|
+| **Base Download** | **27.4 MB Lite** / 97.1 MB Full | 115–176+ MB monolithic APK |
+| **Account Safety** | **Official Microsoft OAuth only** (zero token-stealing risk, zero telemetry) | Often mixes unofficial/offline auth paths |
+| **Touch Pipeline** | **Native Rust (`libre_controls`)**, <2 ms latency, sprint debounce, EMA aim | Legacy Java touch dispatch |
+| **Crash Prevention** | **Native Pre-Boot Mod &amp; Renderer Scanner** catches crashes before JVM boot | Crashes after full JVM startup |
+| **High-Refresh &amp; AFK** | **Native `eglSwapBuffers` 120Hz+ hook** + Thermal Governor + 5 FPS OLED Hibernate | Standard Choreographer FPS overlay |
+| **Modern Android &amp; MC** | **Android 16 (`clns-9`) fix** + Minecraft 26.3 / 26.4 + NeoForge 4-part parser | Frequent breakage on Android 16 / 26.x |
+| **Source Transparency** | **100% source-built native libs** (`FDROID_INCLUSION.md`, MR `!58168`) | Relies on prebuilt external blobs |
 
 ---
 
@@ -42,50 +67,42 @@ Libre Launcher (Android) is a lightweight, open-source Minecraft: Java Edition l
 
 ---
 
-## Roadmap
+## Key Engineering Highlights
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for full version milestones and development plans through v3.90 and beyond.
-
-## Key Improvements in Libre Launcher
-
-- **100% F-Droid Source Compliance & Zero Blobs**:
-  - Full F-Droid main catalog compliance (`!58168`): all native dependencies including `libfreetype.so` are compiled directly from source submodules. Zero prebuilt blobs or proprietary components.
-- **OpenJDK 18 + 21 Compatibility on Android 16 (API 36)**:
-  - Advanced linker namespace isolation workaround: copies runtime native libraries into the execution namespace with explicit permissions, resolving `clns-9` classloader isolation failures on Android 16.
-- **Rust Native Controls (`libre_controls`) & Custom Libre Controlmap**:
-  - Brand-new custom Libre Launcher controlmap replacing legacy 2021 layouts with rounded aesthetic controls.
-  - Pinpoint 1:1 touch-click accuracy: surface-local coordinates dynamically scaled to active Minecraft framebuffer dimensions across orientation and resolution scaling.
-  - Event isolation: virtual controls and buttons fully consume touch events (`return true`), eliminating phantom clicks through to the game canvas.
-  - Non-interrupted sprint transitions with diagonal-to-cardinal debounce and EMA aim smoothing.
-- **Native Frame Swap Present Hook & Unlocked 120Hz+ Telemetry**:
-  - Frame counting directly inside native `eglSwapBuffers` using monotonic `Instant` (`CLOCK_MONOTONIC`) without Android UI `Choreographer` 60 FPS caps.
-  - Automatic maximum display refresh rate selection (`preferredDisplayModeId` for 120Hz/144Hz) and unlocked game surface frame rate (`setFrameRate(0f)`).
-- **Thermal-Aware Hibernate AFK & Real SoC F3 Info**:
-  - Real-time battery and SoC thermal governor dynamically scaling down FPS, surface resolution (0.85x–0.25x), and polling when hot.
-  - Pure AMOLED black Hibernate mode (5 FPS) for long AFK sessions.
-  - Real SoC model detection (Snapdragon, Dimensity, Tensor, Exynos) in Minecraft F3 debug screen.
-- **Minecraft 26.3 & 26.4 Ready**:
-  - Full support for 2026 calendar versioning (`26.1`, `26.2`, `26.3`, `26.4`, and `26w...` snapshots).
-  - Fixed NeoForge 4-part version resolution (`26.x.y.z`) preventing version parsing crashes.
-  - Snapshot comparator contract fix in `ComparableVersionString` preventing TimSort crash bugs.
-  - Smart automatic JRE runtime fallback (Java 21/25 LTS for modern 26.x versions).
-- **100% Material 3 Copper Architecture**:
-  - Consistent Material 3 theme across all launcher activities, dialogs, drawers, and in-game dialogs with zero legacy popups.
+- **Verified Microsoft OAuth &amp; Zero Telemetry**:
+  - Enforces official Microsoft authentication and verified Minecraft: Java Edition ownership ([GameRunner.java](app_libre/src/main/java/git/artdeell/mojo/utils/jre/GameRunner.java)), with zero trackers, zero ads, and zero analytics SDKs.
+- **Native Rust Controls (`libre_controls`)**:
+  - Zero-heap-allocation native touch engine with 1:1 surface-to-framebuffer coordinate scaling, touch event isolation (no phantom canvas clicks), diagonal-to-cardinal sprint debounce, and EMA aim smoothing.
 - **Native Pre-Boot Mod Compatibility Scanner**:
-  - Fast native Rust/JNI analyzer scanning `fabric.mod.json`, `quilt.mod.json`, and bundled ELF native binaries before JVM launch.
-  - Automatically identifies duplicate mod IDs, missing dependencies, x86-only native libraries on ARM Android, and renderer conflicts (e.g., Sodium on GL4ES, VulkanMod without Turnip).
-  - Clean Material 3 warning dialog with one-tap automatic fix or launch anyway.
-- **Direct Pinned Home Screen Shortcuts**:
-  - Pin any Minecraft instance directly to the Android home screen for instant one-tap launching.
-- **Advanced Custom Driver & Renderer Management**:
-  - Direct access to Custom Vulkan Drivers (Turnip / Freedreno) in Video Settings without arbitrary UI hiding.
-  - Full renderer suite: GL4ES, Mesa Zink (OpenGL over Vulkan), OpenLTW, ANGLE, VirGL, and plugin renderers.
-- **Upcoming Stripped Flavor**:
-  - Standalone ultra-lightweight `stripped` APK flavor (~35–45 MB) containing 2 essential renderers (Libre Mobile + GL4ES) and zero bundled runtimes for standalone installation and distribution.
+  - Scans `fabric.mod.json`, `quilt.mod.json`, Forge/NeoForge TOML manifests, and bundled ELF native libraries before JVM launch — catching duplicate mod IDs, missing dependencies, x86-only `.so` binaries, and renderer mismatches (Sodium on GL4ES, VulkanMod without Turnip) with one-tap fixes.
+- **LibreMobile Compatibility Layers &amp; Custom Turnip Drivers**:
+  - Decoupled C++ capability bitmask + declarative `compat/list.txt` mod profiles, Sodium 0.6.x–0.9.x Beta support on Adreno Turnip, hot-swappable Mesa Turnip/Freedreno drivers, MobileGlues v2.0.1, Zink, OpenLTW, ANGLE, and GL4ES.
+- **Unlocked 120Hz+ Frame Hook &amp; Thermal Hibernate AFK**:
+  - Native `eglSwapBuffers` frame counting (`CLOCK_MONOTONIC`) with automatic 120Hz/144Hz display mode selection, real-time SoC/battery thermal scaling, pure AMOLED black 5 FPS AFK Hibernate, and real SoC detection (Snapdragon, Dimensity, Tensor, Exynos) in F3.
+- **Android 16 (API 36) &amp; Minecraft 26.3 / 26.4 Ready**:
+  - Solves Android 16 `clns-9` linker namespace isolation for OpenJDK 18/21/25, supports 2026 calendar versions (`26.1`–`26.4`, `26w...` snapshots), and fixes NeoForge 4-part (`26.x.y.z`) version parsing.
+- **Pure Material Design 3 Interface &amp; `.librepack` Sharing**:
+  - Unified Material Design 3 UI with custom pixel-art iconography, Material You home-screen widgets, pinned instance shortcuts, Modrinth mod/shader browsing, and atomic `.librepack` instance exports.
+- **100% F-Droid Source Compliance**:
+  - All native dependencies (including `libfreetype.so`, `liblibre_controls.so`, and `shaderc`) build directly from source submodules — see [FDROID_INCLUSION.md](FDROID_INCLUSION.md).
 
 ---
 
-## Building
+## Optimization Modpack (`Libre Optimized`)
+
+Want maximum FPS on Android with Sodium, Lithium, FerriteCore, and ImmediatelyFast pre-tuned for mobile GPUs? See the ready-to-build **[Libre Optimized](modpacks/libre-optimized/README.md)** Modrinth pack scaffold designed for Libre Launcher and compatible with Android Java launchers.
+
+---
+
+## Roadmap &amp; Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for full release history and [ROADMAP.md](ROADMAP.md) for upcoming milestones.
+
+If Libre Launcher works well on your device, **star this repository** to help other Android Minecraft Java players discover an open-source, bloat-free launcher, or join the [Discord community](https://discord.gg/KJpCVzRzRy).
+
+---
+
+## Building From Source
 
 ### Android APK Build via Gradle
 
@@ -94,12 +111,11 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) 
 git clone --recurse-submodules https://github.com/PolskieWin/libre-launcher.git
 cd libre-launcher
 
-# Build Debug APK
+# Build Debug APK (or assembleNoruntimeRelease / assembleStrippedRelease)
 ./gradlew :app_libre:assembleFullDebug
 ```
 
-The resulting APK will be located at:
-`app_libre/build/outputs/apk/full/debug/app_libre-full-debug.apk`
+Output APK: `app_libre/build/outputs/apk/full/debug/app_libre-full-debug.apk`
 
 ### Building the Rust Controls Library
 
@@ -111,19 +127,19 @@ cargo test
 
 ---
 
-## Credits & Lineage
+## Credits &amp; Lineage
 
-Libre Launcher is built upon the incredible work of the open-source Minecraft on mobile community:
+Libre Launcher builds upon the open-source Minecraft-on-Android ecosystem:
 - **[Copper Launcher](https://github.com/CopperLauncher/Copper-Android)** by MaxJubayerYT
 - **[MojoLauncher](https://github.com/MojoLauncher/MojoLauncher)**
 - **[Amethyst Launcher](https://github.com/AngelAuraMC/Amethyst-Android)**
 - **[PojavLauncher](https://github.com/PojavLauncherTeam/PojavLauncher)**
 
-Licensed under the **GNU Lesser General Public License v3.0 (LGPL-3.0)**.
+Licensed under the **GNU Lesser General Public License v3.0 (LGPL-3.0-only)**.
 
 ---
 
-## Legal & Trademarks
+## Legal &amp; Trademarks
 
 **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 
