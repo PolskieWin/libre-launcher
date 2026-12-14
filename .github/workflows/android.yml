@@ -294,7 +294,7 @@ jobs:
               - **MobileGlues MultiDraw Exceptions**: Dedicated icons for all 5 `glMultiDraw*` functions (`Arrays`, `Elements`, `ElementsBaseVertex`, `ArraysIndirect`, `ElementsIndirect`).
               - **Controls Settings**: Buttons Transparency, Gyroscope + all 5 Gyro sub-settings (Sensitivity, Sample Rate, Smoothing, Invert X/Y), Controller Key Bindings, Reset Controller Mapping, Joystick Deadzone, and Keyboard Panning.
 
-            Full changelog: https://polskiewin.github.io/libre-launcher-v3-90/
+            Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
             Commit: ${{ github.sha }}
           files: |
             out-tagged/LibreLauncher-*-full-release.apk
