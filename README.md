@@ -27,12 +27,12 @@
 - **Automatic Updates — [Install via Obtainium (1-Tap)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.libre.launcher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPolskieWin%2Flibre-launcher%22%2C%22author%22%3A%22PolskieWin%22%2C%22name%22%3A%22Libre%20Launcher%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22stripped%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%7D%22%7D)**
 
 <details>
-<summary>Other APK Builds &amp; Channels (Full 79.9 MB &bull; No-Runtime 33.6 MB &bull; F-Droid)</summary>
+<summary>Other APK Builds &amp; Channels (Full 80.0 MB &bull; No-Runtime 33.6 MB &bull; F-Droid)</summary>
 
 | Build | Size | Best For | Download |
 |---|---:|---|---|
 | **Lite (`stripped`)** | **33.9 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.20/LibreLauncher-4.20-stripped-release.apk) |
-| **Full (`full`)** | **79.9 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.20/LibreLauncher-4.20-full-release.apk) |
+| **Full (`full`)** | **80.0 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.20/LibreLauncher-4.20-full-release.apk) |
 | **No-Runtime (`noruntime`)** | **33.6 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.20/LibreLauncher-4.20-noruntime-release.apk) |
 | **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v4.20/SHA256SUMS.txt) |
 
@@ -46,7 +46,7 @@
 
 | Capability | Libre Launcher | Typical Android Forks |
 |---|---|---|
-| **Base Download** | **33.9 MB Lite** / 79.9 MB Full | 115–176+ MB monolithic APK |
+| **Base Download** | **33.9 MB Lite** / 80.0 MB Full | 115–176+ MB monolithic APK |
 | **Account Safety** | **Official Microsoft OAuth only** (zero token-stealing risk, zero telemetry) | Often mixes unofficial/offline auth paths |
 | **Touch Pipeline** | **Native Rust (`libre_controls`)**, <2 ms latency, sprint debounce, EMA aim | Legacy Java touch dispatch |
 | **Crash Prevention** | **Native Pre-Boot Mod &amp; Renderer Scanner** catches crashes before JVM boot | Crashes after full JVM startup |
