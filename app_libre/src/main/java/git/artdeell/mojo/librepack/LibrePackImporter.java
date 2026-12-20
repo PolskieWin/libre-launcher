@@ -189,26 +189,59 @@ public final class LibrePackImporter {
                 String canonicalGameDir = gameDir.getCanonicalPath();
                 String canonicalPrefix = canonicalGameDir.endsWith(File.separator)
                         ? canonicalGameDir : canonicalGameDir + File.separator;
-                long remainingBudget = 2L * 1024L * 1024L * 1024L;
-                Enumeration<? extends ZipEntry> entries = zip.entries();
-                while (entries.hasMoreElements()) {
-                    ZipEntry entry = entries.nextElement();
-                    String name = entry.getName();
-                    if (!name.startsWith("data/") || entry.isDirectory()) continue;
-                    String relative = name.substring("data/".length());
-                    if (relative.isEmpty()) continue;
-                    File dest = new File(gameDir, relative);
-                    String canonicalDest = dest.getCanonicalPath();
-                    if (!canonicalDest.startsWith(canonicalPrefix)) {
-                        throw new IOException("Blocked unsafe archive entry path: " + name);
+                boolean hasProtectedInData = false;
+                Enumeration<? extends ZipEntry> scanEntries = zip.entries();
+                while (scanEntries.hasMoreElements()) {
+                    ZipEntry entry = scanEntries.nextElement();
+                    String norm = entry.getName().replace('\\', '/');
+                    if (!norm.startsWith("data/")) continue;
+                    String rel = norm.substring("data/".length());
+                    if (rel.isEmpty()) continue;
+                    String canonicalCandidate = new File(gameDir, rel).getCanonicalPath();
+                    if (!canonicalCandidate.startsWith(canonicalPrefix)) {
+                        throw new IOException("Blocked unsafe archive entry path: " + entry.getName());
                     }
-                    if (canonicalDest.equals(canonicalMeta) || canonicalDest.equals(canonicalIcon)) {
-                        continue;
+                    if (canonicalCandidate.equals(canonicalMeta) || canonicalCandidate.equals(canonicalIcon)) {
+                        hasProtectedInData = true;
+                        break;
                     }
-                    FileUtils.ensureParentDirectory(dest);
-                    try (InputStream is = zip.getInputStream(entry);
-                         OutputStream os = new FileOutputStream(dest)) {
-                        remainingBudget -= copyBounded(is, os, remainingBudget);
+                }
+                boolean extractedWithRust = false;
+                if (!hasProtectedInData && org.libre.launcher.RustExtractor.isAvailable()) {
+                    int rc = org.libre.launcher.RustExtractor.extractSubdir(
+                            zipFile.getAbsolutePath(), "data/", gameDir.getAbsolutePath());
+                    if (rc == 0) {
+                        extractedWithRust = true;
+                    } else if (rc == -10) {
+                        throw new IOException("Blocked unsafe archive entry path or symlink in .librepack");
+                    } else if (rc == -11) {
+                        throw new IOException("Archive exceeds extraction byte budget");
+                    } else {
+                        Log.w(TAG, "RustExtractor returned " + rc + ", falling back to Java extraction");
+                    }
+                }
+                if (!extractedWithRust) {
+                    long remainingBudget = 2L * 1024L * 1024L * 1024L;
+                    Enumeration<? extends ZipEntry> entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        String name = entry.getName().replace('\\', '/');
+                        if (!name.startsWith("data/") || entry.isDirectory()) continue;
+                        String relative = name.substring("data/".length());
+                        if (relative.isEmpty()) continue;
+                        File dest = new File(gameDir, relative);
+                        String canonicalDest = dest.getCanonicalPath();
+                        if (!canonicalDest.startsWith(canonicalPrefix)) {
+                            throw new IOException("Blocked unsafe archive entry path: " + entry.getName());
+                        }
+                        if (canonicalDest.equals(canonicalMeta) || canonicalDest.equals(canonicalIcon)) {
+                            continue;
+                        }
+                        FileUtils.ensureParentDirectory(dest);
+                        try (InputStream is = zip.getInputStream(entry);
+                             OutputStream os = new FileOutputStream(dest)) {
+                            remainingBudget -= copyBounded(is, os, remainingBudget);
+                        }
                     }
                 }
 

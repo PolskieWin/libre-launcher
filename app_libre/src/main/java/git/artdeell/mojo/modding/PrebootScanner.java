@@ -266,7 +266,7 @@ public final class PrebootScanner {
             issue.message = "Sodium requires modern Core OpenGL and cannot run with GL4ES. Switch to LibreMobile or MobileGlues to prevent crashes.";
             issue.affectedFile = sodiumFile;
             issue.fixAction = "SWITCH_RENDERER";
-            issue.fixTarget = "libre_mobile";
+            issue.fixTarget = org.libre.launcher.GpuRendererPicker.pickBestDefault();
             report.issues.add(issue);
         }
 

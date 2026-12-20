@@ -20,8 +20,15 @@ public abstract class TouchEventProcessor {
         float viewWidth = mHostView.getWidth();
         float viewHeight = mHostView.getHeight();
         if (viewWidth > 0 && viewHeight > 0 && CallbackBridge.windowWidth > 0 && CallbackBridge.windowHeight > 0) {
-            Platform.cursorX = (x / viewWidth) * CallbackBridge.windowWidth;
-            Platform.cursorY = (y / viewHeight) * CallbackBridge.windowHeight;
+            float sx = org.libre.launcher.TouchScaleState.scaleX;
+            float sy = org.libre.launcher.TouchScaleState.scaleY;
+            if (sx > 0f && sy > 0f) {
+                Platform.cursorX = x * sx;
+                Platform.cursorY = y * sy;
+            } else {
+                Platform.cursorX = (x / viewWidth) * CallbackBridge.windowWidth;
+                Platform.cursorY = (y / viewHeight) * CallbackBridge.windowHeight;
+            }
         } else if (mHostView.cursorRatioX > 0 && mHostView.cursorRatioY > 0) {
             Platform.cursorX = x / mHostView.cursorRatioX;
             Platform.cursorY = y / mHostView.cursorRatioY;
@@ -39,8 +46,13 @@ public abstract class TouchEventProcessor {
         git.artdeell.mojo.input.LibreControls.processAim(
                 x, y, LauncherPreferences.PREF_MOUSESPEED,
                 git.artdeell.mojo.input.LibreControls.AIM_LINEAR, 1.0f, mRustAimOut);
-        Platform.cursorX += mRustAimOut[0];
-        Platform.cursorY += mRustAimOut[1];
+        if (!Platform.isGrabbing()) {
+            Platform.cursorX += mRustAimOut[0] * org.libre.launcher.TouchScaleState.scaleX;
+            Platform.cursorY += mRustAimOut[1] * org.libre.launcher.TouchScaleState.scaleY;
+        } else {
+            Platform.cursorX += mRustAimOut[0];
+            Platform.cursorY += mRustAimOut[1];
+        }
         Platform.sendCursorPosition();
     }
 

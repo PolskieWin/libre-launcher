@@ -1,0 +1,322 @@
+use jni::objects::{JClass, JString};
+use jni::sys::jint;
+use jni::JNIEnv;
+use rayon::prelude::*;
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use zip::ZipArchive;
+
+const MAX_EXTRACTED_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB zip-bomb guard
+const S_IFMT: u32 = 0o170000;
+const S_IFLNK: u32 = 0o120000;
+pub const ERR_UNSAFE_PATH: i32 = -10;
+pub const ERR_ZIP_BOMB: i32 = -11;
+
+pub fn safe_join(dest_root: &Path, entry_name: &str) -> Option<PathBuf> {
+    if entry_name.is_empty() || entry_name.contains('\0') {
+        return None;
+    }
+    let normalized = entry_name.replace('\\', "/");
+    if normalized.starts_with('/') {
+        return None;
+    }
+    let mut out = dest_root.to_path_buf();
+    let mut has_normal = false;
+    for comp in Path::new(&normalized).components() {
+        match comp {
+            Component::Normal(p) => {
+                out.push(p);
+                has_normal = true;
+            }
+            Component::CurDir => {}
+            _ => return None, // Block Zip-Slip (.., root, prefix)
+        }
+    }
+    if has_normal {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn copy_bounded<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    total_written: &AtomicU64,
+    abort: &AtomicBool,
+    security_code: &AtomicI32,
+    limit: u64,
+) -> io::Result<()> {
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        if abort.load(Ordering::Relaxed) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Extraction aborted"));
+        }
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let prev = total_written.fetch_add(n as u64, Ordering::Relaxed);
+        if prev.saturating_add(n as u64) > limit {
+            let _ = security_code.compare_exchange(
+                0,
+                ERR_ZIP_BOMB,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
+            abort.store(true, Ordering::Relaxed);
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Archive exceeds extraction byte budget",
+            ));
+        }
+        writer.write_all(&buf[..n])?;
+    }
+    writer.flush()
+}
+
+pub fn extract_zip_filtered(zip_str: &str, prefix: &str, dest_str: &str) -> i32 {
+    let dest_root = PathBuf::from(dest_str);
+    if fs::create_dir_all(&dest_root).is_err() {
+        return -3;
+    }
+    let file = match File::open(zip_str) {
+        Ok(f) => f,
+        Err(_) => return -4,
+    };
+    let total = match ZipArchive::new(file) {
+        Ok(a) => a.len(),
+        Err(_) => return -5,
+    };
+
+    let raw_prefix = prefix.replace('\\', "/");
+    let trimmed_prefix = raw_prefix.trim_start_matches('/').trim_end_matches('/');
+    let normalized_prefix = if trimmed_prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", trimmed_prefix)
+    };
+    let total_written = AtomicU64::new(0);
+    let abort = AtomicBool::new(false);
+    let security_code = AtomicI32::new(0);
+
+    let errors: usize = (0..total)
+        .into_par_iter()
+        .map_init(
+            || File::open(zip_str).ok().and_then(|f| ZipArchive::new(f).ok()),
+            |archive_opt, idx| {
+                if abort.load(Ordering::Relaxed) {
+                    return Some(0usize);
+                }
+                let archive = archive_opt.as_mut()?;
+                let mut entry = archive.by_index(idx).ok()?;
+                let raw_name = entry.name().replace('\\', "/");
+
+                if !normalized_prefix.is_empty() {
+                    if !raw_name.starts_with(&normalized_prefix) {
+                        return Some(0usize);
+                    }
+                }
+                let relative = if normalized_prefix.is_empty() {
+                    raw_name.as_str()
+                } else {
+                    &raw_name[normalized_prefix.len()..]
+                };
+                if relative.is_empty() {
+                    return Some(0usize);
+                }
+
+                // Reject symlink entries for safety
+                if let Some(mode) = entry.unix_mode() {
+                    if (mode & S_IFMT) == S_IFLNK {
+                        let _ = security_code.compare_exchange(
+                            0,
+                            ERR_UNSAFE_PATH,
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                        );
+                        abort.store(true, Ordering::Relaxed);
+                        return None;
+                    }
+                }
+
+                let Some(out_path) = safe_join(&dest_root, relative) else {
+                    let _ = security_code.compare_exchange(
+                        0,
+                        ERR_UNSAFE_PATH,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    );
+                    abort.store(true, Ordering::Relaxed);
+                    return None;
+                };
+                if entry.is_dir() {
+                    fs::create_dir_all(&out_path).ok()?;
+                    return Some(0usize);
+                }
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent).ok()?;
+                }
+                let out_file = File::create(&out_path).ok()?;
+                let mut writer = BufWriter::with_capacity(64 * 1024, out_file);
+                copy_bounded(
+                    &mut entry,
+                    &mut writer,
+                    &total_written,
+                    &abort,
+                    &security_code,
+                    MAX_EXTRACTED_BYTES,
+                )
+                .ok()?;
+                Some(0usize)
+            },
+        )
+        .map(|r| if r.is_some() { 0usize } else { 1usize })
+        .sum();
+
+    let sec = security_code.load(Ordering::Relaxed);
+    if sec != 0 {
+        return sec;
+    }
+    errors as i32
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustExtractor_extractZip(
+    mut env: JNIEnv,
+    _class: JClass,
+    zip_path: JString,
+    dest_dir: JString,
+) -> jint {
+    let zip_str: String = match env.get_string(&zip_path) {
+        Ok(s) => s.into(),
+        Err(_) => return -1,
+    };
+    let dest_str: String = match env.get_string(&dest_dir) {
+        Ok(s) => s.into(),
+        Err(_) => return -2,
+    };
+    extract_zip_filtered(&zip_str, "", &dest_str) as jint
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustExtractor_extractSubdir(
+    mut env: JNIEnv,
+    _class: JClass,
+    zip_path: JString,
+    prefix: JString,
+    dest_dir: JString,
+) -> jint {
+    let zip_str: String = match env.get_string(&zip_path) {
+        Ok(s) => s.into(),
+        Err(_) => return -1,
+    };
+    let prefix_str: String = match env.get_string(&prefix) {
+        Ok(s) => s.into(),
+        Err(_) => return -6,
+    };
+    let dest_str: String = match env.get_string(&dest_dir) {
+        Ok(s) => s.into(),
+        Err(_) => return -2,
+    };
+    extract_zip_filtered(&zip_str, &prefix_str, &dest_str) as jint
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
+    #[test]
+    fn blocks_zip_slip_paths() {
+        let root = Path::new("/data/test");
+        assert!(safe_join(root, "../evil.txt").is_none());
+        assert!(safe_join(root, "a/../../evil.txt").is_none());
+        assert!(safe_join(root, "/etc/passwd").is_none());
+        assert!(safe_join(root, "..\\evil.txt").is_none());
+        assert_eq!(
+            safe_join(root, "mods/sodium.jar"),
+            Some(PathBuf::from("/data/test/mods/sodium.jar"))
+        );
+    }
+
+    #[test]
+    fn extracts_zip_and_subdir_in_parallel() {
+        let base = std::env::temp_dir().join(format!("libre_ext_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let zip_file = base.join("pack.mrpack");
+        {
+            let f = File::create(&zip_file).unwrap();
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("overrides/config/test.txt", opts).unwrap();
+            zw.write_all(b"hello libre").unwrap();
+            zw.start_file("modrinth.index.json", opts).unwrap();
+            zw.write_all(b"{}").unwrap();
+            zw.finish().unwrap();
+        }
+        let out_dir = base.join("out");
+        let rc = extract_zip_filtered(
+            zip_file.to_str().unwrap(),
+            "overrides/",
+            out_dir.to_str().unwrap(),
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(
+            fs::read_to_string(out_dir.join("config/test.txt")).unwrap(),
+            "hello libre"
+        );
+        assert!(!out_dir.join("modrinth.index.json").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn normalizes_prefix_without_trailing_slash_and_blocks_zip_slip() {
+        let base = std::env::temp_dir().join(format!("libre_ext_cf_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let cf_zip = base.join("curseforge.zip");
+        {
+            let f = File::create(&cf_zip).unwrap();
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("overrides/mods/test.txt", opts).unwrap();
+            zw.write_all(b"ok").unwrap();
+            zw.start_file("overrides_extra/junk.txt", opts).unwrap();
+            zw.write_all(b"skip").unwrap();
+            zw.finish().unwrap();
+        }
+        let out_cf = base.join("out_cf");
+        let rc = extract_zip_filtered(
+            cf_zip.to_str().unwrap(),
+            "overrides",
+            out_cf.to_str().unwrap(),
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(fs::read_to_string(out_cf.join("mods/test.txt")).unwrap(), "ok");
+        assert!(!out_cf.join("_extra/junk.txt").exists());
+
+        let evil_zip = base.join("evil.zip");
+        {
+            let f = File::create(&evil_zip).unwrap();
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+            zw.start_file("../escape.txt", opts).unwrap();
+            zw.write_all(b"nope").unwrap();
+            zw.finish().unwrap();
+        }
+        let rc_evil = extract_zip_filtered(
+            evil_zip.to_str().unwrap(),
+            "",
+            base.join("out_evil").to_str().unwrap(),
+        );
+        assert_eq!(rc_evil, ERR_UNSAFE_PATH);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}

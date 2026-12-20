@@ -1,0 +1,6 @@
+Release v4.00:
+- Added Rust parallel downloader & archive extractor (up to 5x faster)
+- Fixed Minecraft 26.4.1 Maven JNA .aar 404 errors
+- Added live in-game stretch resolution presets & zero-watermark 60 FPS video recorder
+- Upgraded MobileGlues v2.0.1.1, LTW, Mesa 26.3, ANGLE & LibreMobile v4.00 for MediaTek & Snapdragon
+- Added uncapped F3 FPS/1% low telemetry, GPU auto-picker, stripped LTW swap, EGL null-check guard, and Basalt & Lapis M3 themes

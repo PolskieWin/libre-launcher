@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 1
           submodules: true
 
-      - name: Get LTW
+      - name: Get LTW (latest)
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
         with:
@@ -34,11 +34,59 @@ jobs:
           name: output-aar
           path: app_libre/libs
 
-      - name: Get Mesa (with LibreMobile / Turnip / GL4ES libs)
+      - name: Get ANGLE (latest)
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          repo: MojoLauncher/angle-builder
+          workflow: blank.yml
+          workflow_conclusion: success
+          name: angle-aar
+          path: app_libre/libs
+
+      - name: Get ANGLE fallback (if artifact unavailable)
+        run: |
+          set -euo pipefail
+          mkdir -p app_libre/libs
+          HAS_ANGLE=0
+          for aar in app_libre/libs/*.aar; do
+            [ -f "$aar" ] || continue
+            if unzip -l "$aar" 2>/dev/null | grep -q 'libEGL_angle\.so'; then
+              HAS_ANGLE=1
+              break
+            fi
+          done
+          if [ "$HAS_ANGLE" -eq 0 ]; then
+            ANGLE_URL="https://raw.githubusercontent.com/CopperLauncher/Copper-Android/v3_openjdk/app_mojo/libs/angle-release.aar"
+            ANGLE_SHA256="09ae8d9084ebba972c5f20b2d1b877da6fb9eecb62188376965553a1c4068d98"
+            curl -fsSL -o app_libre/libs/angle-release.aar "$ANGLE_URL"
+            echo "$ANGLE_SHA256  app_libre/libs/angle-release.aar" | sha256sum -c -
+          fi
+
+      - name: Get SFPEW (SimpleFPEWrapper)
+        run: |
+          set -euo pipefail
+          mkdir -p app_libre/libs
+          if [ ! -f app_libre/libs/SimpleFPEWrapper-release.aar ]; then
+            SFPEW_URL="https://raw.githubusercontent.com/CopperLauncher/Copper-Android/v3_openjdk/app_mojo/libs/SimpleFPEWrapper-release.aar"
+            SFPEW_SHA256="d7b6fd641f34fb804caff84ae1a39f68ee9f684f6e764cbff8c83426a6ea90c2"
+            curl -fsSL -o app_libre/libs/SimpleFPEWrapper-release.aar "$SFPEW_URL"
+            echo "$SFPEW_SHA256  app_libre/libs/SimpleFPEWrapper-release.aar" | sha256sum -c -
+          fi
+
+      - name: Get Mesa (Zink / Turnip / Freedreno / GL4ES / SPIRV-Cross / Timeline Semaphore)
         run: |
           set -euo pipefail
           mkdir -p app_libre/libs
           if [ ! -f app_libre/libs/mesa.aar ]; then
+            HAS_LTW=0
+            for aar in app_libre/libs/*.aar; do
+              [ -f "$aar" ] || continue
+              if unzip -l "$aar" 2>/dev/null | grep -q 'libltw\.so'; then
+                HAS_LTW=1
+                break
+              fi
+            done
             APK_URL="https://github.com/MojoLauncher/MojoLauncher/releases/download/nightly/MojoLauncher-release.apk"
             WORKDIR="${RUNNER_TEMP:-/tmp}/mesa_aar_build"
             rm -rf "$WORKDIR"
@@ -50,11 +98,15 @@ jobs:
               [ -d "$src" ] || continue
               dst="$WORKDIR/jni/$abi"
               mkdir -p "$dst"
-              for lib in libEGL_mesa.so libgallium_dri.so libdrm.so libgl4es_114.so libspirv-cross-c-shared.so; do
+              for lib in libEGL_mesa.so libgallium_dri.so libdrm.so libgl4es_114.so libspirv-cross-c-shared.so libVkLayer_khronos_timeline_semaphore.so; do
                 if [ -f "$src/$lib" ]; then
                   cp "$src/$lib" "$dst/"
                 fi
               done
+              # Fallback: bundle libltw.so only if Get LTW artifact did not provide it
+              if [ "$HAS_LTW" -eq 0 ] && [ -f "$src/libltw.so" ]; then
+                cp "$src/libltw.so" "$dst/"
+              fi
               if [ "$abi" = "arm64-v8a" ] && [ -f "$src/libvulkan_freedreno.so" ]; then
                 cp "$src/libvulkan_freedreno.so" "$dst/"
               fi
@@ -79,19 +131,19 @@ jobs:
             rm -rf "$WORKDIR"
           fi
 
-      - name: Get MobileGlues v2.0.1
+      - name: Get MobileGlues v2.0.1.1
         run: |
           set -euo pipefail
           mkdir -p app_libre/libs
           if [ ! -f app_libre/libs/MobileGlues-release.aar ]; then
-            MG_URL="https://github.com/MobileGL-Dev/MobileGlues-release/releases/download/V2.0.1/MobileGlues_2.0.1.apk"
-            MG_SHA256="4a4604fec71b0d00443f1d31b846c8d94a6ba732c62e72f543485f01daf4590b"
+            MG_URL="https://github.com/MobileGL-Dev/MobileGlues-release/releases/download/V2.0.1.1/MobileGlues_2.0.1.1.apk"
+            MG_SHA256="63dce6e928b4089f3efcac972bd930efe508fa7ea9ca8ead5d6900bcbd6f76a0"
             WORKDIR="${RUNNER_TEMP:-/tmp}/mg_aar_build"
             rm -rf "$WORKDIR"
             mkdir -p "$WORKDIR/apk" "$WORKDIR/emptyjar"
-            curl -fsSL -o "$WORKDIR/MobileGlues_2.0.1.apk" "$MG_URL"
-            echo "$MG_SHA256  $WORKDIR/MobileGlues_2.0.1.apk" | sha256sum -c -
-            unzip -q "$WORKDIR/MobileGlues_2.0.1.apk" -d "$WORKDIR/apk"
+            curl -fsSL -o "$WORKDIR/MobileGlues_2.0.1.1.apk" "$MG_URL"
+            echo "$MG_SHA256  $WORKDIR/MobileGlues_2.0.1.1.apk" | sha256sum -c -
+            unzip -q "$WORKDIR/MobileGlues_2.0.1.1.apk" -d "$WORKDIR/apk"
             for abi in arm64-v8a armeabi-v7a x86 x86_64; do
               if [ -f "$WORKDIR/apk/lib/$abi/libmobileglues.so" ]; then
                 mkdir -p "$WORKDIR/jni/$abi"
@@ -99,7 +151,7 @@ jobs:
               fi
             done
             if [ ! -d "$WORKDIR/jni" ]; then
-              echo "No libmobileglues.so libraries found in MobileGlues_2.0.1.apk" >&2
+              echo "No libmobileglues.so libraries found in MobileGlues_2.0.1.1.apk" >&2
               exit 1
             fi
             cat > "$WORKDIR/AndroidManifest.xml" <<'EOF'
@@ -153,22 +205,39 @@ jobs:
               libshaderc_combined -j$(nproc)
           fi
 
-      - name: Build Rust libre_controls (arm64-v8a)
+      - name: Build Rust native libraries (libre_controls, libre_downloader, libre_extractor)
         run: |
           set -euo pipefail
           NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
           if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
             NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
           fi
-          rustup target add aarch64-linux-android
-          mkdir -p app_libre/src/main/jniLibs/arm64-v8a
+          TOOLCHAIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          mkdir -p app_libre/src/main/jniLibs/arm64-v8a app_libre/src/main/jniLibs/armeabi-v7a
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android23-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android23-clang"
+          export CC_armv7_linux_androideabi="$TOOLCHAIN/armv7a-linux-androideabi23-clang"
+          export AR_armv7_linux_androideabi="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_AR="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi23-clang"
           (
             cd libre_controls
-            CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" \
-            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang" \
             cargo build --release --offline --target aarch64-linux-android
           )
           cp libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
+          for crate_dir in libre-downloader libre-extractor; do
+            lib_name="lib$(echo "$crate_dir" | tr '-' '_').so"
+            (
+              cd "$crate_dir"
+              cargo build --release --target aarch64-linux-android
+              cargo build --release --target armv7-linux-androideabi
+            )
+            cp "$crate_dir/target/aarch64-linux-android/release/$lib_name" app_libre/src/main/jniLibs/arm64-v8a/
+            cp "$crate_dir/target/armv7-linux-androideabi/release/$lib_name" app_libre/src/main/jniLibs/armeabi-v7a/
+          done
 
       # Release APKs are built on every branch of the main repo (not for pull requests, they don't get secrets)
       - name: Decode release keystore
@@ -287,12 +356,16 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            - **Added 32 pixel-art icons** (monochrome vector drawables matching `ic_px_*` across every screen):
-              - **Home**: Pixel-art Discord icon and dropdown chevron (`ic_px_discord`, `ic_px_spinner_arrow`).
-              - **Video Settings**: Pixel-art MobileGlues renderer icon (`ic_px_mg_renderer`, replacing non-pixel PNG), Sustained Performance, Alternate Surface, Force 120Hz / High Refresh Rate, Performance Telemetry Overlay, Vulkan Driver, Force VSync, Use ANGLE, and System ANGLE.
-              - **Experimental Settings**: Shader Dumping, Big Core Affinity, Disable CurseForge, CurseForge API Key, Freedreno System Memory, and UBWC Workaround.
-              - **MobileGlues MultiDraw Exceptions**: Dedicated icons for all 5 `glMultiDraw*` functions (`Arrays`, `Elements`, `ElementsBaseVertex`, `ArraysIndirect`, `ElementsIndirect`).
-              - **Controls Settings**: Buttons Transparency, Gyroscope + all 5 Gyro sub-settings (Sensitivity, Sample Rate, Smoothing, Invert X/Y), Controller Key Bindings, Reset Controller Mapping, Joystick Deadzone, and Keyboard Panning.
+            - **Minecraft 26.4.1 JNA 404 Fix**: Strips `-mojang` on Maven Central `.aar` native URLs (`jna-5.19.1.aar`) while keeping Mojang `.jar` artifacts untouched.
+            - **Rust Multi-Threaded Downloader (`liblibre_downloader.so`)**: Tokio + Reqwest + Rustls keep-alive pool with streaming SHA-1 verification (up to 3.5x–5x faster).
+            - **Rust Parallel Archive Extractor (`liblibre_extractor.so`)**: Rayon + zip native extraction with strict Zip-Slip and zip-bomb protection for `.mrpack` and `.librepack`.
+            - **Live Custom Resolution & Stretch**: Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) saved per profile with accurate stretched touch mapping.
+            - **Zero-Watermark 60 FPS Video Recorder**: Hardware MediaProjection + MediaCodec (AVC, 60 FPS / 8 Mbps) saving directly to `Movies/LibreLauncher/` via MediaStore.
+            - **Updated Bundled Renderers**: MobileGlues v2.0.1.1, latest LTW, Mesa 26.3 / Zink / Turnip + Khronos Timeline Semaphore layer, ANGLE, SFPEW, and LibreMobile v4.00 tuned for both MediaTek (Mali/Immortalis) and Snapdragon (Adreno).
+            - **Uncapped Minecraft F3 Telemetry**: Hooks native OpenGL/Vulkan swap-buffers (`glfwSwapBuffers`, `SDL_GL_SwapWindow`, `eglSwapBuffers`, `vkQueuePresentKHR`) for true uncapped F3 FPS and 1% low.
+            - **Basalt & Lapis Material 3 Themes**: Two new curated light/dark themes alongside Obsidian, Emerald, Amethyst, and Redstone.
+            - **Auto GPU Detection & Stripped LTW Swap**: MediaTek/Mali, Exynos/Xclipse, and PowerVR devices automatically default to LTW; stripped APK replaces legacy GL4ES with LTW and migrates v3.90 `gl4es` profiles cleanly.
+            - **Native EGL Loader Null-Check Guard**: Verifies plugin EGL entrypoints before handoff and falls back safely to LTW instead of SIGSEGV `pc=0x0`.
 
             Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
             Commit: ${{ github.sha }}

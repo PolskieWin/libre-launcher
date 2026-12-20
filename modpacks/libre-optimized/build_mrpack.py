@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build a verified Modrinth .mrpack archive for Libre Optimized (Android Fabric).
+"""Build verified Modrinth .mrpack archives for Libre Optimized for Libre Launcher.
 
-Queries the live Modrinth v2 API and Fabric Meta API to resolve exact file URLs,
-byte sizes, SHA-1, and SHA-512 checksums with zero third-party Python dependencies.
+Supports MC 1.21.11 through 26.3 (Fabric) using live Modrinth v2 and Fabric Meta APIs
+with zero third-party Python dependencies.
 """
 
 from __future__ import annotations
@@ -15,31 +15,40 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-PACK_NAME = "Libre Optimized"
-PACK_VERSION = "1.0.0"
+PACK_NAME = "Libre Optimized for Libre Launcher"
+PACK_VERSION = "2.0.0"
 PACK_SUMMARY = (
-    "60-120 FPS Fabric optimization pack tuned for Android Java launchers "
-    "(Libre Launcher, Pojav, Mojo, Zalith)."
+    "Lean 12-mod Fabric FPS pack (1.21.11-26.3) engineered for Libre Launcher, "
+    "LibreMobile, and MobileGlues on Android."
 )
-DEFAULT_MC_VERSION = "1.21.4"
-USER_AGENT = "PolskieWin/libre-optimized-builder/1.0 (+https://polskiewin.github.io/)"
+TARGET_MC_VERSIONS = ["1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3"]
+DEFAULT_MC_VERSION = "26.3"
+USER_AGENT = "PolskieWin/libre-optimized-builder/2.0 (+https://polskiewin.github.io/)"
 
+# Engineered directly against LibreMobile's C++ hooks (mod_inspector.cpp,
+# perf_memory_tuning.cpp, sodium_gl_bridge.cpp, compat/list.txt) while avoiding
+# MobileGlues FPS regressions:
+# - All 6 LibreMobile C++ native-hooked mods: sodium, lithium, ferrite-core,
+#   immediatelyfast, modernfix-mvus (mod_id: modernfix), c2me-fabric
+# - Excludes sodium-extra (disables MESA_NO_ERROR=1 via FBO_BLIT_MULTISAMPLE_FALLBACK)
+# - Excludes dynamic-fps, entityculling, noisium, moreculling, badoptimizations
+#   (can hurt FPS on MobileGlues and other mobile renderers)
 MOD_SLUGS = [
-    "fabric-api",
+    # Tier 1: 6 LibreMobile C++ native-hooked performance mods
     "sodium",
     "lithium",
     "ferrite-core",
     "immediatelyfast",
-    "entityculling",
-    "moreculling",
-    "dynamic-fps",
+    "modernfix-mvus",
+    "c2me-fabric",
+    # Tier 2: Renderer-safe lighting & network boosts
+    "scalablelux",
     "krypton",
-    "badoptimizations",
+    # Tier 3: Minimal loader & mobile-friendly config base
+    "fabric-api",
+    "reeses-sodium-options",
     "modmenu",
     "placeholder-api",
-    "reeses-sodium-options",
-    "sodium-extra",
-    "cloth-config",
 ]
 
 
@@ -67,9 +76,15 @@ def resolve_mod(slug: str, mc_version: str) -> tuple[dict, dict]:
     )
     versions = fetch_json(f"https://api.modrinth.com/v2/project/{slug}/version?{query}")
     if not versions:
-        raise RuntimeError(f"No Fabric {mc_version} release found on Modrinth for '{slug}'")
-    # Prefer release channel over beta/alpha when available.
-    chosen = next((v for v in versions if v.get("version_type") == "release"), versions[0])
+        raise RuntimeError(f"No Fabric {mc_version} build found on Modrinth for '{slug}'")
+    # Prefer release > beta > alpha.
+    for vtype in ("release", "beta", "alpha"):
+        match = next((v for v in versions if v.get("version_type") == vtype), None)
+        if match is not None:
+            chosen = match
+            break
+    else:
+        chosen = versions[0]
     primary_file = next(
         (f for f in chosen["files"] if f.get("primary")),
         chosen["files"][0],
@@ -77,10 +92,10 @@ def resolve_mod(slug: str, mc_version: str) -> tuple[dict, dict]:
     return chosen, primary_file
 
 
-def build_pack(mc_version: str, pack_version: str, out_dir: pathlib.Path) -> pathlib.Path:
+def build_pack(mc_version: str, pack_version: str, out_dir: pathlib.Path, write_root_index: bool) -> pathlib.Path:
     root = pathlib.Path(__file__).resolve().parent
     loader_version = get_fabric_loader_version(mc_version)
-    print(f"Fabric Loader for MC {mc_version}: {loader_version}")
+    print(f"\n=== MC {mc_version} (Fabric Loader {loader_version}) ===")
 
     files_index = []
     resolved_project_ids = set()
@@ -108,7 +123,7 @@ def build_pack(mc_version: str, pack_version: str, out_dir: pathlib.Path) -> pat
                 "fileSize": primary["size"],
             }
         )
-        print(f"  + {slug:24s} {ver['version_number']:24s} -> {primary['filename']}")
+        print(f"  + {slug:22s} [{ver['version_type'][0]}] {ver['version_number']:26s} -> {primary['filename']}")
 
     missing = [
         (slug, pid)
@@ -116,7 +131,7 @@ def build_pack(mc_version: str, pack_version: str, out_dir: pathlib.Path) -> pat
         if pid not in resolved_project_ids
     ]
     if missing:
-        raise RuntimeError(f"Unresolved required dependencies: {missing}")
+        raise RuntimeError(f"Unresolved required dependencies for MC {mc_version}: {missing}")
 
     index_payload = {
         "formatVersion": 1,
@@ -131,33 +146,38 @@ def build_pack(mc_version: str, pack_version: str, out_dir: pathlib.Path) -> pat
         },
     }
 
-    index_path = root / "modrinth.index.json"
-    index_path.write_text(json.dumps(index_payload, indent=2) + "\n", encoding="utf-8")
+    index_json = json.dumps(index_payload, indent=2) + "\n"
+    if write_root_index:
+        (root / "modrinth.index.json").write_text(index_json, encoding="utf-8")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    mrpack_path = out_dir / f"Libre-Optimized-{pack_version}-mc{mc_version}.mrpack"
+    mrpack_path = out_dir / f"Libre-Optimized-for-Libre-Launcher-{pack_version}-mc{mc_version}.mrpack"
 
     overrides_dir = root / "overrides"
     with zipfile.ZipFile(mrpack_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        zf.write(index_path, "modrinth.index.json")
+        zf.writestr("modrinth.index.json", index_json)
         if overrides_dir.is_dir():
             for file_path in sorted(overrides_dir.rglob("*")):
                 if file_path.is_file():
                     arcname = file_path.relative_to(root).as_posix()
                     zf.write(file_path, arcname)
 
-    print(f"\nBuilt verified archive: {mrpack_path} ({mrpack_path.stat().st_size} bytes)")
+    total_mb = sum(f["fileSize"] for f in files_index) / (1024 * 1024)
+    print(f"  => Built {mrpack_path.name} ({mrpack_path.stat().st_size} B archive, {total_mb:.2f} MB mods)")
     return mrpack_path
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build Libre Optimized .mrpack")
-    parser.add_argument("--mc", default=DEFAULT_MC_VERSION, help="Minecraft version (default: 1.21.4)")
-    parser.add_argument("--version", default=PACK_VERSION, help="Modpack version (default: 1.0.0)")
+    parser = argparse.ArgumentParser(description="Build Libre Optimized for Libre Launcher .mrpack files")
+    parser.add_argument("--mc", default=DEFAULT_MC_VERSION, help=f"Single Minecraft version (default: {DEFAULT_MC_VERSION})")
+    parser.add_argument("--all", action="store_true", help=f"Build all target versions ({', '.join(TARGET_MC_VERSIONS)})")
+    parser.add_argument("--version", default=PACK_VERSION, help=f"Modpack version (default: {PACK_VERSION})")
     args = parser.parse_args()
 
     out_dir = pathlib.Path(__file__).resolve().parent / "dist"
-    build_pack(args.mc, args.version, out_dir)
+    versions = TARGET_MC_VERSIONS if args.all else [args.mc]
+    for mc in versions:
+        build_pack(mc, args.version, out_dir, write_root_index=(mc == versions[-1]))
     return 0
 
 

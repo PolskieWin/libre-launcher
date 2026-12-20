@@ -23,6 +23,8 @@ import git.artdeell.mojo.R;
  *     <li>dynamic: Material You wallpaper colors, Android 12+ only</li>
  *     <li>default: the static Copper palette</li>
  *     <li>amethyst: the static Amethyst purple palette</li>
+ *     <li>basalt: the static volcanic Basalt charcoal/slate palette</li>
+ *     <li>lapis: the static Lapis Lazuli deep royal blue palette</li>
  *     <li>custom: a Material 3 palette generated from a user picked color, works on every Android version</li>
  * </ul>
  * The custom palettes are pre-generated theme overlays, one for each 10 degrees of HCT hue.
@@ -40,6 +42,8 @@ public final class ThemeManager {
     public static final String SOURCE_DYNAMIC = "dynamic";
     public static final String SOURCE_DEFAULT = "default";
     public static final String SOURCE_AMETHYST = "amethyst";
+    public static final String SOURCE_BASALT = "basalt";
+    public static final String SOURCE_LAPIS = "lapis";
     public static final String SOURCE_CUSTOM = "custom";
 
     public static final int DEFAULT_CUSTOM_COLOR = 0xFFB87333;
@@ -79,6 +83,10 @@ public final class ThemeManager {
             }
         } else if (SOURCE_AMETHYST.equals(source)) {
             activity.getTheme().applyStyle(R.style.ThemeOverlay_Libre_Amethyst, true);
+        } else if (SOURCE_BASALT.equals(source)) {
+            activity.getTheme().applyStyle(R.style.ThemeOverlay_Libre_Basalt, true);
+        } else if (SOURCE_LAPIS.equals(source)) {
+            activity.getTheme().applyStyle(R.style.ThemeOverlay_Libre_Lapis, true);
         } else if (SOURCE_CUSTOM.equals(source)) {
             int color = preferences.getInt(PREF_CUSTOM_COLOR, DEFAULT_CUSTOM_COLOR);
             int overlay = getOverlayForColor(activity, color);

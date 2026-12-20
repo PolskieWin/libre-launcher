@@ -1,10 +1,17 @@
 package git.artdeell.mojo.downloader;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.kdt.mcgui.ProgressLayout;
 
+import android.util.Log;
+
 import git.artdeell.mojo.Tools;
+import git.artdeell.mojo.prefs.LauncherPreferences;
 import git.artdeell.mojo.tasks.SpeedCalculator;
 import git.artdeell.mojo.utils.DownloadUtils;
+import git.artdeell.mojo.utils.HashUtils;
+import org.libre.launcher.RustDownloader;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -57,13 +64,163 @@ public class Downloader {
         try {
             performDownloads(downloads);
         } catch (IOException | InterruptedException e) {
-            mDownloadService.shutdownNow();
-            mVerifyService.shutdownNow();
+            if (mDownloadService != null) mDownloadService.shutdownNow();
+            if (mVerifyService != null) mVerifyService.shutdownNow();
             throw e;
         }
     }
 
     private void performDownloads(ArrayList<? extends TaskMetadata> metadata) throws IOException, InterruptedException {
+        if (metadata.isEmpty()) return;
+        if (RustDownloader.tryAcquireBatch()) {
+            ArrayList<TaskMetadata> fallback = performDownloadsRust(metadata);
+            if (fallback == null || fallback.isEmpty()) return;
+            performDownloadsJava(fallback);
+            return;
+        }
+        performDownloadsJava(metadata);
+    }
+
+    private ArrayList<TaskMetadata> performDownloadsRust(ArrayList<? extends TaskMetadata> metadata) throws InterruptedException {
+        long totalSize = 0;
+        long preVerifiedSize = 0;
+        int preVerifiedCount = 0;
+        int totalCount = metadata.size();
+        boolean verifyFiles = LauncherPreferences.PREF_VERIFY_FILES;
+        boolean rapidStart = LauncherPreferences.PREF_RAPID_START;
+
+        JsonArray manifest = new JsonArray();
+        ArrayList<TaskMetadata> rustItems = new ArrayList<>();
+        ArrayList<TaskMetadata> remaining = new ArrayList<>();
+
+        try {
+            for (TaskMetadata item : metadata) {
+                if (item.size > 0) totalSize += item.size;
+                File local = item.path;
+                boolean exists = local != null && local.exists();
+                if (exists) {
+                    if (!verifyFiles || (rapidStart && item.size != -1 && local.length() == item.size)) {
+                        preVerifiedCount++;
+                        if (item.size > 0) preVerifiedSize += item.size;
+                        continue;
+                    }
+                    boolean hasSha1 = item.sha1Hash != null && !item.sha1Hash.isEmpty();
+                    boolean hasSha512 = item.sha512Hash != null && !item.sha512Hash.isEmpty();
+                    if (!hasSha1 && hasSha512) {
+                        try {
+                            if (HashUtils.compareSHA512(local, item.sha512Hash)) {
+                                preVerifiedCount++;
+                                if (item.size > 0) preVerifiedSize += item.size;
+                                continue;
+                            }
+                        } catch (IOException ignored) {}
+                    } else if (!hasSha1 && !hasSha512 && item.size != -1 && local.length() == item.size) {
+                        preVerifiedCount++;
+                        preVerifiedSize += item.size;
+                        continue;
+                    }
+                }
+                if (item.url == null) {
+                    remaining.add(item);
+                    continue;
+                }
+                JsonObject obj = new JsonObject();
+                obj.addProperty("url", RustDownloader.normalizeUrl(item.url.toString()));
+                obj.addProperty("dest", item.path.getAbsolutePath());
+                if (verifyFiles && item.sha1Hash != null && !item.sha1Hash.isEmpty()) {
+                    obj.addProperty("sha1", item.sha1Hash);
+                }
+                manifest.add(obj);
+                rustItems.add(item);
+            }
+
+            if (rustItems.isEmpty()) {
+                return remaining;
+            }
+
+            final double totalMegabytes = totalSize / ONE_MEGABYTE;
+            final boolean sizeCounter = mUseSizeProgress.get() && totalMegabytes > 0;
+            final long baseSize = preVerifiedSize;
+            final int baseCount = preVerifiedCount;
+            final AtomicBoolean running = new AtomicBoolean(true);
+            final Thread ownerThread = Thread.currentThread();
+            final long batchStartMs = System.currentTimeMillis() - 1000L;
+
+            RustDownloader.resetProgress();
+
+            Thread progressThread = new Thread(() -> {
+                while (running.get()) {
+                    if (ownerThread.isInterrupted()) {
+                        RustDownloader.cancelBatch();
+                        break;
+                    }
+                    long rustBytes = RustDownloader.getProgressBytes();
+                    int rustDone = RustDownloader.getCompletedFiles();
+                    mInternetUsageCounter.set(rustBytes);
+                    mDownloadedSizeCounter.set(baseSize + rustBytes);
+                    mDownloadedFileCounter.set(baseCount + rustDone);
+                    if (sizeCounter) reportSizeProgress(totalMegabytes);
+                    else reportCountProgress(R.string.newerdl_downloading_files_count, totalCount);
+                    try {
+                        Thread.sleep(50);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
+            }, "rust-dl-progress");
+            progressThread.setDaemon(true);
+            progressThread.start();
+
+            int failedCount;
+            try {
+                failedCount = RustDownloader.downloadBatch(manifest.toString(), 24);
+            } finally {
+                running.set(false);
+                progressThread.interrupt();
+            }
+
+            if (Thread.interrupted() || failedCount == -5) {
+                RustDownloader.cancelBatch();
+                throw new InterruptedException("Download cancelled");
+            }
+
+            if (failedCount != 0) {
+                Log.w("Downloader", "RustDownloader returned " + failedCount + ", falling back to Java for unfinished items");
+            }
+
+            for (TaskMetadata item : rustItems) {
+                boolean needsFallback = !item.path.exists();
+                if (!needsFallback && item.size != -1 && item.path.length() != item.size) {
+                    needsFallback = true;
+                }
+                if (!needsFallback && verifyFiles && item.sha512Hash != null && !item.sha512Hash.isEmpty()) {
+                    try {
+                        needsFallback = !HashUtils.compareSHA512(item.path, item.sha512Hash);
+                    } catch (IOException e) {
+                        needsFallback = true;
+                    }
+                } else if (!needsFallback && failedCount != 0 && verifyFiles && item.sha1Hash != null && !item.sha1Hash.isEmpty()) {
+                    try {
+                        needsFallback = !HashUtils.compareSHA1(item.path, item.sha1Hash);
+                    } catch (IOException e) {
+                        needsFallback = true;
+                    }
+                } else if (!needsFallback && failedCount != 0
+                        && (item.sha1Hash == null || item.sha1Hash.isEmpty())
+                        && (item.sha512Hash == null || item.sha512Hash.isEmpty())
+                        && item.size == -1
+                        && item.path.lastModified() < batchStartMs) {
+                    needsFallback = true;
+                }
+                if (needsFallback) remaining.add(item);
+            }
+            return remaining;
+        } finally {
+            RustDownloader.releaseBatch();
+        }
+    }
+
+    private void performDownloadsJava(ArrayList<? extends TaskMetadata> metadata) throws IOException, InterruptedException {
         mThreadException.set(null);
         mDownloadedFileCounter.set(0);
         mDownloadedSizeCounter.set(0);
@@ -173,7 +330,10 @@ public class Downloader {
     }
 
     private static HttpURLConnection openConnection(URL url) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        String raw = url.toString();
+        String normalized = RustDownloader.normalizeUrl(raw);
+        URL targetUrl = normalized.equals(raw) ? url : new URL(normalized);
+        HttpURLConnection connection = (HttpURLConnection) targetUrl.openConnection();
         connection.setReadTimeout(10000);
         connection.setRequestProperty("User-Agent", DownloadUtils.USER_AGENT);
         connection.setDoInput(true);

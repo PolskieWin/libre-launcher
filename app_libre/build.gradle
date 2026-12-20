@@ -74,8 +74,8 @@ android {
         applicationId "org.libre.launcher"
         minSdkVersion 23
         targetSdkVersion 36
-        versionCode 390
-        versionName "3.90"
+        versionCode 400
+        versionName "4.00"
         archivesBaseName = "LibreLauncher"
         multiDexEnabled false //important
         resValue 'string', 'curseforge_api_key', getCFApiKey()
@@ -182,12 +182,26 @@ android {
         pickFirst '**/libbytehook.so'
         pickFirst '**/libfreetype.so'
         pickFirst '**/libgl4es_114.so'
+        pickFirst '**/libltw.so'
+        pickFirst '**/libmobileglues.so'
+        pickFirst '**/libEGL_angle.so'
+        pickFirst '**/libGLESv2_angle.so'
+        pickFirst '**/libSimpleFPEWrapper.so'
         pickFirst '**/libVkLayer_khronos_timeline_semaphore.so'
     }
 
     buildFeatures {
         buildConfig true
         aidl true
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.flavorName == "stripped") {
+            variant.packaging.jniLibs.excludes.add("**/libgl4es_*.so")
+            variant.packaging.jniLibs.excludes.add("**/libSimpleFPEWrapper.so")
+        }
     }
 }
 

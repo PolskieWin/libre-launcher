@@ -31,6 +31,8 @@ public class Instance extends DisplayInstance {
     public String selectedRuntime;
     public String controlLayout;
     public boolean sharedData;
+    public int customResolutionWidth;
+    public int customResolutionHeight;
 
     protected Instance() {
     }
@@ -39,6 +41,10 @@ public class Instance extends DisplayInstance {
     protected void sanitize() {
         super.sanitize();
         sanitizeArgs();
+        if (LauncherPreferences.isStrippedMode()
+                && org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(renderer)) {
+            renderer = git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
+        }
     }
 
     private void sanitizeArgs() {
@@ -107,13 +113,27 @@ public class Instance extends DisplayInstance {
         if(versionId == null) return false;
         if(VERSION_LATEST_SNAPSHOT.equals(versionId)) return true;
         String v = versionId.toLowerCase();
-        return v.contains("snapshot") || v.contains("-pre") || v.contains("-rc") || v.matches(".*\\d{2}w\\d{2}[a-z].*") || v.contains("26.4") || v.startsWith("26.") || v.startsWith("26w");
+        return v.contains("snapshot") || v.contains("-pre") || v.contains("-rc") || v.matches(".*\\d{2}w\\d{2}[a-z].*") || v.startsWith("26w");
     }
 
     public String getLaunchRenderer() {
-        if(Tools.isValidString(renderer)) return renderer;
-        if(isSnapshot()) return git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER;
-        return LauncherPreferences.PREF_RENDERER;
+        if(Tools.isValidString(renderer)) {
+            if (LauncherPreferences.isStrippedMode()
+                    && org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(renderer)) {
+                return git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
+            }
+            return renderer;
+        }
+        String globalRenderer = LauncherPreferences.PREF_RENDERER;
+        if (!Tools.isValidString(globalRenderer)
+                || (isSnapshot() && org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(globalRenderer))) {
+            return org.libre.launcher.GpuRendererPicker.pickBestDefault();
+        }
+        if (LauncherPreferences.isStrippedMode()
+                && org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(globalRenderer)) {
+            return git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
+        }
+        return globalRenderer;
     }
 
     public String getLaunchDriver() {

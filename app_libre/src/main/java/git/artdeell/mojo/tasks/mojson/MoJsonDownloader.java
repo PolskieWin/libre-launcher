@@ -361,6 +361,13 @@ public class MoJsonDownloader extends Downloader {
      */
     private void scheduleAarDownload(String baseRepository, DependentLibrary dependentLibrary) throws PresentableException {
         String path = dependentLibrary.name.toPath(null, ".aar");
+        // Strip -mojang only on Maven Central .aar native URLs (MC 26.4-pre-3+); keep Mojang .jar untouched.
+        if ("net.java.dev.jna".equals(dependentLibrary.name.provider)
+                && "jna".equals(dependentLibrary.name.module)
+                && path.endsWith(".aar")
+                && path.contains("-mojang")) {
+            path = path.replace("-mojang", "");
+        }
         String downloadUrl = baseRepository + path;
         File targetPath = new File(Tools.DIR_HOME_LIBRARY, path);
         mDeclaredNatives.add(new NativeLibraryExtractable(targetPath, null));

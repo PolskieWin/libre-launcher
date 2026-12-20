@@ -22,3 +22,5 @@ app_libre/src/main/assets/components/jre
 NoBlocklist/
 .kotlin/
 modpacks/libre-optimized/dist/
+__pycache__/
+*.pyc

@@ -116,6 +116,22 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
         RendererCache list = RendererCache.getCompatibleRenderers(getContext());
         rendererListPreference.setEntries(list.rendererDisplayNames);
         rendererListPreference.setEntryValues(list.rendererIds.toArray(new String[0]));
+        if (LauncherPreferences.PREF_RENDERER != null) {
+            rendererListPreference.setValue(LauncherPreferences.PREF_RENDERER);
+        }
+        rendererListPreference.setOnPreferenceChangeListener((preference, newValue) -> {
+            if (Renderers.MOBILEGLUES_RENDERER.equals(newValue)
+                    && org.libre.launcher.GpuRendererPicker.isMaliDevice()) {
+                LauncherPreferences.PREF_ZINK_PREFER_SYSTEM_DRIVER = true;
+                SwitchPreferenceCompat vkSwitch = findPreference("zinkPreferSystemDriver");
+                if (vkSwitch != null) vkSwitch.setChecked(true);
+                updateDriversPref();
+                final android.content.Context appCtx = getContext() != null ? getContext().getApplicationContext() : null;
+                new Thread(() -> org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(appCtx),
+                        "LibreMaliMgSafety").start();
+            }
+            return true;
+        });
 
         Preference importRendererPref = findPreference("import_renderer");
         if (importRendererPref != null) {

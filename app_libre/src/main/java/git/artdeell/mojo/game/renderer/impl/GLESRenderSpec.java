@@ -46,8 +46,16 @@ public abstract class GLESRenderSpec implements RenderSpec {
     }
 
     public static class LTWRenderSpec extends GLESRenderSpec {
+        @Override
+        public void setupEnvironment(Context context, Map<String, String> envMap) {
+            super.setupEnvironment(context, envMap);
+            envMap.put("LIBGL_NOERROR", "1");
+            envMap.put("LTW_COHERENT_DYNAMIC_STORAGE", "1");
+        }
         public boolean compatibleDevice(Context context) {
-            return JREUtils.getDetectedVersion() >= 3 && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
+            return JREUtils.getDetectedVersion() >= 3
+                    && Tools.NATIVE_LIB_DIR != null
+                    && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
         }
         public String name() {
             return "OpenLTW";
@@ -68,6 +76,7 @@ public abstract class GLESRenderSpec implements RenderSpec {
 
     public static class GL4ESRenderSpec extends GLESRenderSpec {
         public boolean compatibleDevice(Context context) {
+            if (LauncherPreferences.isStrippedMode()) return false;
             return Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
         }
         public String name() {
@@ -89,7 +98,9 @@ public abstract class GLESRenderSpec implements RenderSpec {
 
      public static class MgRenderSpec extends GLESRenderSpec {
        public boolean compatibleDevice(Context context) {
-         return JREUtils.getDetectedVersion() >= 3 && new File(Tools.NATIVE_LIB_DIR, this.library()).exists(); 
+         return JREUtils.getDetectedVersion() >= 3
+                 && Tools.NATIVE_LIB_DIR != null
+                 && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
       }
        public String name() {
          return "MobileGlues";
@@ -101,6 +112,10 @@ public abstract class GLESRenderSpec implements RenderSpec {
 
        public void setupEnvironment(Context context, Map<String, String> envMap) {
           envMap.put("MG_DIR_PATH", Tools.DIR_DATA + "/MobileGlues");
+          if (org.libre.launcher.GpuRendererPicker.isMaliDevice()) {
+              org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(context);
+              envMap.put("LIBGL_NOERROR", "1");
+          }
        }
 
        public String tag() {
@@ -119,7 +134,8 @@ public abstract class GLESRenderSpec implements RenderSpec {
 
      public static class SFPEWRenderSpec extends GLESRenderSpec {
        public boolean compatibleDevice(Context context) {
-         return new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
+         if (LauncherPreferences.isStrippedMode()) return false;
+         return Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
        }
 
        public String name() {

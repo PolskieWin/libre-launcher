@@ -76,6 +76,12 @@ public class PluginRenderSpec implements RenderSpec {
                 Log.w("PluginRenderSpec", "Failed to preload plugin library " + library, t);
             }
         }
-        return MojoExec.prepareEgl(plugin.resolveEglPath(), true, false, 0);
+        String eglPath = plugin.resolveEglPath();
+        String missing = git.artdeell.mojo.game.renderer.GameRenderer.findMissingEglSymbol(eglPath);
+        if (missing != null) {
+            Log.e("PluginRenderSpec", "Plugin " + packageName + " missing required EGL symbol '" + missing + "' in " + eglPath);
+            return false;
+        }
+        return MojoExec.prepareEgl(eglPath, true, false, 0);
     }
 }

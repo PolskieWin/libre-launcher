@@ -6,8 +6,8 @@
 #include <string.h>
 
 #include "log.h"
-
 #include "utils.h"
+#include <mojoexec.h>
 
 typedef void (*android_update_LD_LIBRARY_PATH_t)(const char*);
 
@@ -89,7 +89,7 @@ JNIEXPORT void JNICALL Java_git_artdeell_mojo_utils_JREUtils_setLdLibraryPath(JN
 		if (updateLdLibPath == NULL) {
 			char *dl_error_c = dlerror();
 			LOGE("Error getting symbol android_update_LD_LIBRARY_PATH: %s", dl_error_c);
-			// (*env)->ThrowNew(env, exception_cls, dl_error_c);
+			return;
 		}
 	}
 
@@ -99,6 +99,56 @@ JNIEXPORT void JNICALL Java_git_artdeell_mojo_utils_JREUtils_setLdLibraryPath(JN
 	const char* ldLibPathUtf = (*env)->GetStringUTFChars(env, ldLibraryPath, 0);
 	android_update_LD_LIBRARY_PATH(ldLibPathUtf);
 	(*env)->ReleaseStringUTFChars(env, ldLibraryPath, ldLibPathUtf);
+}
+
+/**
+ * Guard against SIGSEGV pc=0x0 in renderer/plugin initialization by verifying
+ * required EGL entrypoints via dlsym before handing control to GLFW/SDL.
+ * Returns NULL when all required symbols are present, or the missing symbol name.
+ */
+JNIEXPORT jstring JNICALL Java_git_artdeell_mojo_game_renderer_GameRenderer_nativeFindMissingEglSymbol(
+        JNIEnv *env, jclass clazz, jstring libPathStr) {
+    (void)clazz;
+    if (libPathStr == NULL) return (*env)->NewStringUTF(env, "null_path");
+    const char *libPath = (*env)->GetStringUTFChars(env, libPathStr, NULL);
+    if (libPath == NULL) return (*env)->NewStringUTF(env, "invalid_path");
+
+    void *handle = mojoexec_dlopen(libPath, RTLD_LAZY | RTLD_LOCAL);
+    if (handle == NULL) {
+        handle = dlopen(libPath, RTLD_LAZY | RTLD_LOCAL);
+    }
+    if (handle == NULL) {
+        const char *err = dlerror();
+        LOGE("EGL loader guard: dlopen failed for '%s': %s", libPath, err ? err : "unknown");
+        (*env)->ReleaseStringUTFChars(env, libPathStr, libPath);
+        return (*env)->NewStringUTF(env, "dlopen_failed");
+    }
+
+    static const char *const kRequiredEglSymbols[] = {
+        "eglGetDisplay",
+        "eglInitialize",
+        "eglChooseConfig",
+        "eglCreateWindowSurface",
+        "eglCreateContext",
+        "eglMakeCurrent",
+        "eglSwapBuffers",
+        "eglDestroyContext",
+        "eglDestroySurface",
+        "eglGetProcAddress"
+    };
+    const size_t symCount = sizeof(kRequiredEglSymbols) / sizeof(kRequiredEglSymbols[0]);
+    const char *missing = NULL;
+    for (size_t i = 0; i < symCount; i++) {
+        if (dlsym(handle, kRequiredEglSymbols[i]) == NULL) {
+            missing = kRequiredEglSymbols[i];
+            LOGE("EGL loader guard: missing required symbol '%s' in '%s'", missing, libPath);
+            break;
+        }
+    }
+
+    dlclose(handle);
+    (*env)->ReleaseStringUTFChars(env, libPathStr, libPath);
+    return missing != NULL ? (*env)->NewStringUTF(env, missing) : NULL;
 }
 
 

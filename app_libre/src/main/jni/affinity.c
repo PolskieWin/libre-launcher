@@ -4,6 +4,7 @@
 
 #define _GNU_SOURCE
 
+#include <errno.h>
 #include <linux/limits.h>
 #include <stdbool.h>
 #include <unistd.h>
@@ -50,7 +51,7 @@ static void create_affinity_set() {
                 unsigned long freq = strtoul(freq_buffer, &discard, 10);
                 core_freq[corecnt] = freq;
                 if(freq > max_freq) max_freq = freq;
-                if(freq < min_freq) min_freq = freq;
+                if(freq > 0 && freq < min_freq) min_freq = freq;
             }
         }else{
             break;
@@ -61,31 +62,35 @@ static void create_affinity_set() {
     CPU_ZERO(&bigcore_affinity_set);
     unsigned int set_count = 0;
 
-    // Threshold: include all cores whose frequency is closer to max than min (performance + prime cores)
-    unsigned long threshold = (min_freq != ~0UL && max_freq > min_freq) ? (min_freq + (max_freq - min_freq) / 2) : max_freq;
-    for(unsigned int i = 0; i < corecnt; i++) {
-        if(core_freq[i] >= threshold && core_freq[i] > 0) {
-            CPU_SET_S(i, CPU_SETSIZE, &bigcore_affinity_set);
-            set_count++;
+    // Select all performance + prime cores (strictly above efficiency min_freq).
+    // Avoids the midpoint trap on 1+3+4 Snapdragon & MediaTek Dimensity SoCs where
+    // (min+max)/2 can exclude the 3 big cores and pin everything to 1 prime core.
+    if (min_freq != ~0UL && max_freq > min_freq) {
+        for(unsigned int i = 0; i < corecnt; i++) {
+            if(core_freq[i] > min_freq) {
+                CPU_SET(i, &bigcore_affinity_set);
+                set_count++;
+            }
         }
     }
 
     if(set_count == 0 && corecnt > 0) {
         for(unsigned int i = 0; i < corecnt; i++) {
-            CPU_SET_S(i, CPU_SETSIZE, &bigcore_affinity_set);
+            CPU_SET(i, &bigcore_affinity_set);
+            set_count++;
         }
     }
 
-    printf("bigcore: selected %u performance/prime CPU cores (max freq: %lu Hz)\n", set_count, max_freq);
+    printf("bigcore: selected %u performance/prime CPU cores (min=%lu, max=%lu kHz)\n", set_count, min_freq == ~0UL ? 0UL : min_freq, max_freq);
     has_affinity_set = true;
 }
 
 void make_big_core_affine() {
     if(big_core_affine) return;
     pthread_once(&s_affinity_once, create_affinity_set);
-    int result = sched_setaffinity(0, CPU_SETSIZE, &bigcore_affinity_set);
+    int result = sched_setaffinity(0, sizeof(cpu_set_t), &bigcore_affinity_set);
     if(result != 0) {
-        printf("bigcore: setting affinity failed: %s\n", strerror(result));
+        printf("bigcore: setting affinity failed: %s\n", strerror(errno));
     }else{
         printf("bigcore: forced current thread onto big core\n");
         big_core_affine = true;
@@ -98,9 +103,9 @@ void make_all_cores_affine() {
     long num_cores = sysconf(_SC_NPROCESSORS_CONF);
     if(num_cores <= 0) num_cores = 8;
     for(int i = 0; i < num_cores && i < MAX_CORES; i++) {
-        CPU_SET_S(i, CPU_SETSIZE, &all_cores);
+        CPU_SET(i, &all_cores);
     }
-    sched_setaffinity(0, CPU_SETSIZE, &all_cores);
+    sched_setaffinity(0, sizeof(cpu_set_t), &all_cores);
     big_core_affine = false;
     printf("bigcore: relaxed affinity to all cores for low-power operation\n");
 }

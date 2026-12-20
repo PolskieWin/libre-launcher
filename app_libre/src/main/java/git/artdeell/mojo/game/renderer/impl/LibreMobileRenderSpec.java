@@ -67,8 +67,9 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
 
         GpuUtils.GLInfo glInfo = GpuUtils.getGlInfo();
         boolean isAdreno = glInfo.isAdreno();
-        boolean isMali = glInfo.isArm();
+        boolean isMali = glInfo.isArm() || org.libre.launcher.GpuRendererPicker.isMaliDevice(glInfo.renderer);
         boolean isXclipse = glInfo.renderer != null && (glInfo.renderer.contains("Xclipse") || glInfo.renderer.contains("AMD"));
+        boolean forceVsync = LauncherPreferences.PREF_FORCE_VSYNC;
 
         // Universal Core 4.6 profile over Zink with 26.4 snapshots support
         envMap.put("LIBRE_MOBILE_ACTIVE", "1");
@@ -77,9 +78,13 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         envMap.put("MESA_GLSL_VERSION_OVERRIDE", "460");
         envMap.put("MESA_GL_VERSION_OVERRIDE", "4.6");
 
-        // Universal Mobile Enhancements
+        // Universal Mobile Enhancements (single-file shader cache, uncapped present; keep glthread off by default for Sodium/Zink safety)
         envMap.put("mesa_glthread", "false");
-        envMap.put("vblank_mode", "0");
+        envMap.put("MESA_DISK_CACHE_SINGLE_FILE", "1");
+        envMap.put("MESA_SHADER_CACHE_DISABLE", "false");
+        envMap.put("vblank_mode", forceVsync ? "1" : "0");
+        envMap.put("LIBRE_UNCAPPED_FPS", forceVsync ? "0" : "1");
+        envMap.put("FORCE_VSYNC", forceVsync ? "1" : "0");
         if ((mCapabilityMask & git.artdeell.mojo.compat.LibreMobileCompatibilityManager.MASK_FBO_BLIT_FALLBACK) == 0L) {
             envMap.put("MESA_NO_ERROR", "1");
             envMap.put("LIBGL_NOERROR", "1");
@@ -93,10 +98,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         envMap.put("glsl_zero_init", "false");
         envMap.put("MESA_EXTENSION_OVERRIDE", "+GL_EXT_texture_filter_anisotropic +GL_ARB_buffer_storage +GL_ARB_clip_control +GL_ARB_shader_draw_parameters +GL_ARB_direct_state_access +GL_ARB_vertex_attrib_binding +GL_ARB_multi_bind +GL_ARB_gpu_shader5 +GL_EXT_clip_cull_distance +GL_ARB_shader_storage_buffer_object +GL_ARB_compute_shader +GL_ARB_explicit_uniform_location +GL_ARB_multi_draw_indirect +GL_ARB_texture_query_levels +GL_ARB_conservative_depth +GL_ARB_shader_image_load_store +GL_ARB_shading_language_include +GL_ARB_polygon_offset_clamp +GL_ARB_texture_storage +GL_ARB_arrays_of_arrays +GL_ARB_clear_texture");
 
-        boolean isFlagship = false;
-        try {
-            isFlagship = nativeIsFlagshipAdreno();
-        } catch (Throwable ignored) {}
+        String presentMode = forceVsync ? "fifo" : "mailbox";
 
         if (isAdreno) {
             StringBuilder tu = new StringBuilder();
@@ -108,31 +110,22 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             } else {
                 envMap.remove("TU_DEBUG");
             }
-
-            if (isFlagship) {
-                // Flagship Tuned Turnip
-                envMap.put("MESA_VK_WSI_PRESENT_MODE", "mailbox");
-                envMap.remove("FD_DEV_FEATURES");
-            } else {
-                // Normal / Untuned Standard Turnip
-                envMap.remove("FD_DEV_FEATURES");
-                envMap.remove("MESA_VK_WSI_PRESENT_MODE");
-            }
+            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            envMap.remove("FD_DEV_FEATURES");
         } else if (isMali) {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
-            envMap.remove("MESA_VK_WSI_PRESENT_MODE");
+            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
             envMap.put("ZINK_DEBUG", "compact");
-            envMap.put("PAN_MESA_DEBUG", "gl3");
         } else if (isXclipse) {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
-            envMap.remove("MESA_VK_WSI_PRESENT_MODE");
+            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
             envMap.put("RADV_DEBUG", "nocompact");
         } else {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
-            envMap.remove("MESA_VK_WSI_PRESENT_MODE");
+            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
         }
 
         // 2GB High-Performance Persistent Shader Cache
@@ -161,7 +154,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
     public boolean setupRenderer() {
         GpuUtils.GLInfo glInfo = GpuUtils.getGlInfo();
         boolean isAdreno = glInfo.isAdreno();
-        boolean isMali = glInfo.isArm();
+        boolean isMali = glInfo.isArm() || org.libre.launcher.GpuRendererPicker.isMaliDevice(glInfo.renderer);
         boolean isXclipse = glInfo.renderer != null && (glInfo.renderer.contains("Xclipse") || glInfo.renderer.contains("AMD"));
 
         boolean isFlagship = false;

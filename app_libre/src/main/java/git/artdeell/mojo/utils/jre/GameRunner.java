@@ -276,12 +276,21 @@ public class GameRunner {
 
         if (git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode()) {
             String currentId = renderer != null ? renderer.tag() : null;
-            if (!Renderers.LIBRE_MOBILE_RENDERER.equals(currentId)
-                    && !Renderers.GL4ES_RENDERER.equals(currentId)
+            if (!Renderers.LTW_RENDERER.equals(currentId)
+                    && !Renderers.LIBRE_MOBILE_RENDERER.equals(currentId)
                     && !Renderers.MOBILEGLUES_RENDERER.equals(currentId)) {
-                RenderSpec target = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
+                String preferredId = org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(currentId)
+                        ? Renderers.LTW_RENDERER
+                        : org.libre.launcher.GpuRendererPicker.pickBestDefault();
+                RenderSpec target = GameRenderer.getKnownRenderer(preferredId);
+                if (target == null || !target.compatibleDevice(activity)) {
+                    target = GameRenderer.getKnownRenderer(Renderers.LTW_RENDERER);
+                }
                 if (target == null || !target.compatibleDevice(activity)) {
                     target = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
+                }
+                if (target == null || !target.compatibleDevice(activity)) {
+                    target = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                 }
                 if (target != null) {
                     switchRendererIfSupported(true, target, gameRenderer, instance, activity, 0);
@@ -293,8 +302,8 @@ public class GameRunner {
         if(!versionInfo.disableRendererChecks) {
             boolean hasVm = hasVulkanMod(gamedir);
             boolean strippedMode = git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode();
-            // Switch renderer to GL4ES when running a compat context version on LTW
-            if(!hasVm && isCompatContext(versionInfo) && !hasAngelica(gamedir) && renderer instanceof GLESRenderSpec.LTWRenderSpec) {
+            // Switch renderer to GL4ES when running a compat context version on LTW (full build only; GL4ES removed in stripped)
+            if(!strippedMode && !hasVm && isCompatContext(versionInfo) && !hasAngelica(gamedir) && renderer instanceof GLESRenderSpec.LTWRenderSpec) {
                 switchRendererIfSupported(true, GameRenderer.getKnownRenderer(Renderers.GL4ES_RENDERER), gameRenderer, instance, activity, 0);
                 renderer = gameRenderer.getCurrentRenderer();
             }
@@ -304,27 +313,23 @@ public class GameRunner {
             boolean ltwSupported = ltw != null && ltw.compatibleDevice(activity);
             // Block Sodium from running with GL4ES on 1.17+
             if(!hasVm && !isCompatContext(versionInfo) && isGl4es && hasSodium(gamedir)) {
+                String bestTag = org.libre.launcher.GpuRendererPicker.pickBestDefault();
+                RenderSpec bestSpec = GameRenderer.getKnownRenderer(bestTag);
+                boolean bestSupported = bestSpec != null && bestSpec.compatibleDevice(activity);
                 RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                 boolean lmSupported = lm != null && lm.compatibleDevice(activity);
-                if (strippedMode) {
-                    RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
-                    if (lmSupported) {
-                        switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
-                    } else if (mg != null && mg.compatibleDevice(activity)) {
-                        switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
-                    } else {
-                        switchRendererIfSupported(false, lm != null ? lm : mg, gameRenderer, instance, activity, R.string.compat_sodium_not_supported);
-                    }
-                } else if (lmSupported) {
-                    switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
+                if (bestSupported) {
+                    switchRendererIfSupported(true, bestSpec, gameRenderer, instance, activity, 0);
                 } else if (ltwSupported) {
                     switchRendererIfSupported(true, ltw, gameRenderer, instance, activity, 0);
+                } else if (lmSupported) {
+                    switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
                 } else {
                     RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
                     boolean mgSupported = mg != null && mg.compatibleDevice(activity);
                     if (mgSupported) {
                         switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
-                    } else {
+                    } else if (!strippedMode) {
                         RenderSpec zink = GameRenderer.getKnownRenderer(Renderers.ZINK_RENDERER);
                         boolean zinkSupported = zink != null && zink.compatibleDevice(activity);
                         if (zinkSupported) {
@@ -332,6 +337,8 @@ public class GameRunner {
                         } else {
                             switchRendererIfSupported(false, ltw, gameRenderer, instance, activity, R.string.compat_sodium_not_supported);
                         }
+                    } else {
+                        switchRendererIfSupported(false, ltw != null ? ltw : mg, gameRenderer, instance, activity, R.string.compat_sodium_not_supported);
                     }
                 }
                 renderer = gameRenderer.getCurrentRenderer();
@@ -340,27 +347,23 @@ public class GameRunner {
 
             // Switch renderer when running modern versions incompatible with GL4ES
             if(!hasVm && !isGl4esCompatible(versionInfo) && isGl4es) {
+                String bestTag = org.libre.launcher.GpuRendererPicker.pickBestDefault();
+                RenderSpec bestSpec = GameRenderer.getKnownRenderer(bestTag);
+                boolean bestSupported = bestSpec != null && bestSpec.compatibleDevice(activity);
                 RenderSpec lm = GameRenderer.getKnownRenderer(Renderers.LIBRE_MOBILE_RENDERER);
                 boolean lmSupported = lm != null && lm.compatibleDevice(activity);
-                if (strippedMode) {
-                    RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
-                    if (lmSupported) {
-                        switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
-                    } else if (mg != null && mg.compatibleDevice(activity)) {
-                        switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
-                    } else {
-                        switchRendererIfSupported(false, lm != null ? lm : mg, gameRenderer, instance, activity, R.string.compat_version_not_supported);
-                    }
-                } else if (lmSupported) {
-                    switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
+                if (bestSupported) {
+                    switchRendererIfSupported(true, bestSpec, gameRenderer, instance, activity, 0);
                 } else if (ltwSupported) {
                     switchRendererIfSupported(true, ltw, gameRenderer, instance, activity, 0);
+                } else if (lmSupported) {
+                    switchRendererIfSupported(true, lm, gameRenderer, instance, activity, 0);
                 } else {
                     RenderSpec mg = GameRenderer.getKnownRenderer(Renderers.MOBILEGLUES_RENDERER);
                     boolean mgSupported = mg != null && mg.compatibleDevice(activity);
                     if (mgSupported) {
                         switchRendererIfSupported(true, mg, gameRenderer, instance, activity, 0);
-                    } else {
+                    } else if (!strippedMode) {
                         RenderSpec zink = GameRenderer.getKnownRenderer(Renderers.ZINK_RENDERER);
                         boolean zinkSupported = zink != null && zink.compatibleDevice(activity);
                         if (zinkSupported) {
@@ -368,6 +371,8 @@ public class GameRunner {
                         } else {
                             switchRendererIfSupported(false, ltw, gameRenderer, instance, activity, R.string.compat_version_not_supported);
                         }
+                    } else {
+                        switchRendererIfSupported(false, ltw != null ? ltw : mg, gameRenderer, instance, activity, R.string.compat_version_not_supported);
                     }
                 }
                 renderer = gameRenderer.getCurrentRenderer();

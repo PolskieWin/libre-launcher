@@ -1,46 +1,71 @@
-# Libre Optimized — Android Minecraft: Java Edition FPS Modpack
+# Libre Optimized for Libre Launcher (MC 1.21.11–26.3)
 
-**Libre Optimized** is a lean, zero-bloat Fabric optimization modpack engineered specifically for **Minecraft: Java Edition on Android** (built for **[Libre Launcher](https://polskiewin.github.io/)** and compatible with PojavLauncher, MojoLauncher, and Zalith).
-
-Unlike desktop modpacks that bundle x86-only native libraries or aggressive thread pools that thermally throttle phones, **Libre Optimized** ships 15 pure-Java ARM64-safe performance mods with mobile-tuned configs.
+**Libre Optimized for Libre Launcher** (`v2.0.0` &bull; Fabric &bull; Minecraft `1.21.11`, `26.1`, `26.1.1`, `26.1.2`, `26.2`, `26.3`) is a lean 12-mod performance pack engineered around **LibreMobile's native C++ engine** while avoiding mods that regress FPS on **MobileGlues** and other Android renderers.
 
 ---
 
-## Build the `.mrpack` (100% Reproducible, Stdlib Python 3)
+## Build All 6 `.mrpack` Releases (`1.21.11`–`26.3`)
 
 ```bash
 cd modpacks/libre-optimized
-python3 build_mrpack.py
+python3 build_mrpack.py --all
 ```
 
-Outputs:
-- `modrinth.index.json` — verified Modrinth index (SHA-1, SHA-512, file sizes, CDN URLs, Fabric Loader version)
-- `dist/Libre-Optimized-1.0.0-mc1.21.4.mrpack` — upload-ready Modrinth `.mrpack` archive
+Builds 6 verified archives in `dist/`:
+- `Libre-Optimized-for-Libre-Launcher-2.0.0-mc1.21.11.mrpack`
+- `Libre-Optimized-for-Libre-Launcher-2.0.0-mc26.1.mrpack`
+- `Libre-Optimized-for-Libre-Launcher-2.0.0-mc26.1.1.mrpack`
+- `Libre-Optimized-for-Libre-Launcher-2.0.0-mc26.1.2.mrpack`
+- `Libre-Optimized-for-Libre-Launcher-2.0.0-mc26.2.mrpack`
+- `Libre-Optimized-for-Libre-Launcher-2.0.0-mc26.3.mrpack`
 
 ---
 
-## Included Mods (MC 1.21.4 &bull; Fabric)
+## Included Mods (12 Pure-Java Mods &bull; MC 1.21.11–26.3 Fabric)
 
-| Mod | Role on Android |
+### Tier 1 — All 6 LibreMobile Native C++ Hooked Mods
+| Mod | LibreMobile Native Hook Triggered |
 |---|---|
-| **Sodium** | Core chunk &amp; OpenGL/Vulkan rendering speedup (Beta on Adreno Turnip &amp; MobileGlues v2.0.1) |
-| **Lithium** | Faster game ticks, mob AI, and physics with lower CPU heat |
-| **FerriteCore** | Cuts JVM RAM usage dramatically on 4–8 GB Android phones |
-| **ImmediatelyFast** | Batches HUD, text, and entity draw calls (big mobile GPU bottleneck fix) |
-| **Entity Culling** | Skips rendering mobs &amp; block entities behind walls |
-| **More Culling** | Skips hidden block/leaf/item-frame faces |
-| **Dynamic FPS** | Drops idle/background FPS to protect phone battery &amp; thermals |
-| **Krypton** | Faster Netty networking for multiplayer servers |
-| **BadOptimizations** | Removes unnecessary sky/lightmap/tick overhead |
-| **Reese's Sodium Options** | Scrollable video settings UI suited for phone screens |
-| **Sodium Extra** | Granular particle &amp; animation toggles for low-end SoCs |
-| **Mod Menu** + **Cloth Config** + **Text Placeholder API** + **Fabric API** | Zero-missing-dependency config &amp; loader base |
+| **Sodium** | Page-aligned `glBufferStorage`/`glBufferData`, Mali coherent-map fallback, MDI bridge, Prime-core pinning, `MESA_NO_ERROR=1` |
+| **Lithium** | `apply_lithium_thread_tuning()` pins tick/physics/AI threads onto Prime cores with 2s ADPF refresh |
+| **FerriteCore** | `apply_ferritecore_memory_tuning()` sets `MALLOC_ARENA_MAX=2`, `RLIMIT_NOFILE=65536`, `M_DECAY_TIME=1`, `M_PURGE`, `MADV_HUGEPAGE` |
+| **ImmediatelyFast** | `LIBRE_IMMEDIATELYFAST_FAST_VBO=1` + `guarded_glFinish` converts blocking `glFinish()` stalls into non-blocking `glFlush()` |
+| **ModernFix (`modernfix-mvus`)** | Declares `mod_id: modernfix` -> triggers `apply_modernfix_memory_tuning()` Android LMK off-heap reclaim (`MADV_DONTNEED` + `M_PURGE`), dynamic resources, faster item rendering (`thread_priorities=false`) |
+| **C2ME** | `LIBRE_C2ME_EFFICIENCY_AFFINITY=1` isolates `C2ME`/`WorldGen`/`ChunkIO`/`RegionFile` threads onto Efficiency cores |
+
+### Tier 2 — Renderer-Safe Lighting &amp; Network
+- **ScalableLux**: Multithreaded Starlight-derived lighting engine
+- **Krypton**: Faster Netty networking for multiplayer servers
+
+### Tier 3 — Minimal Loader &amp; Mobile UI
+- **Fabric API**, **Reese's Sodium Options**, **Mod Menu**, **Text Placeholder API**
 
 ---
 
-## Publishing to Modrinth
+## Intentionally Excluded
+- **Dynamic FPS, Entity Culling, Noisium, More Culling, BadOptimizations** (plus unused **Cloth Config**): removed to prevent FPS regressions on MobileGlues and other mobile renderers.
+- **Sodium Extra**: triggers `FBO_BLIT_MULTISAMPLE_FALLBACK` in `compat/list.txt`, disabling `MESA_NO_ERROR=1`.
+- **Enhanced Block Entities (EBE)**: no official `1.21.11`–`26.3` builds yet.
+- **VulkanMod / Flashback / ReplayMod / Iris / Distant Horizons / Voxy / Exordium**: excluded from pure max-FPS base.
 
-1. Run `python3 build_mrpack.py` to build `dist/Libre-Optimized-1.0.0-mc1.21.4.mrpack`.
-2. Create a new **Modpack** project on [Modrinth](https://modrinth.com/dashboard/projects).
-3. Copy the title, summary, categories, tags, and description verbatim from [MODRINTH_DESCRIPTION.md](MODRINTH_DESCRIPTION.md).
-4. Upload `dist/Libre-Optimized-1.0.0-mc1.21.4.mrpack` as version `1.0.0` for Minecraft `1.21.4` (`Fabric`).
+---
+
+## Publishing to Modrinth &amp; CurseForge
+
+### Modrinth (Automated API Upload)
+1. Create project **Libre Optimized for Libre Launcher** on [Modrinth Dashboard](https://modrinth.com/dashboard/projects) using [MODRINTH_DESCRIPTION.md](MODRINTH_DESCRIPTION.md).
+2. Create a Personal Access Token with `CREATE_VERSION` scope, then run:
+   ```bash
+   export MODRINTH_TOKEN="mrp_..."
+   export MODRINTH_PROJECT_ID="<your_project_id>"
+   python3 upload_modrinth.py
+   ```
+
+### CurseForge (Manifest Export + Upload)
+1. CurseForge `.zip` modpacks require numeric CurseForge `projectID`/`fileID` pairs (queried via CurseForge API key).
+2. Run:
+   ```bash
+   export CURSEFORGE_API_KEY="$2a$10$..."
+   python3 export_curseforge.py --all
+   ```
+3. Upload the generated `dist/*-curseforge.zip` files to [CurseForge Authors Console](https://authors.curseforge.com/) using the description in [MODRINTH_DESCRIPTION.md](MODRINTH_DESCRIPTION.md).

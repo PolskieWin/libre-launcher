@@ -23,7 +23,7 @@
 
 ## Download (Recommended)
 
-- **Recommended — [Download Lite APK (27.4 MB)](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — 4.2x smaller than Copper Launcher's 115.9 MB APK and 6.4x smaller than PojavLauncher's 176 MB APK)*
+- **Recommended — [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — significantly smaller than Copper Launcher's 115.9 MB APK and PojavLauncher's 176 MB APK)*
 - **Automatic Updates — [Install via Obtainium (1-Tap)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.libre.launcher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPolskieWin%2Flibre-launcher%22%2C%22author%22%3A%22PolskieWin%22%2C%22name%22%3A%22Libre%20Launcher%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22stripped%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%7D%22%7D)**
 
 <details>
@@ -31,10 +31,10 @@
 
 | Build | Size | Best For | Download |
 |---|---:|---|---|
-| **Lite (`stripped`)** | **27.4 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-stripped-release.apk) |
-| **Full (`full`)** | **97.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-full-release.apk) |
-| **No-Runtime (`noruntime`)** | **27.2 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/LibreLauncher-3.90-noruntime-release.apk) |
-| **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v3.90/SHA256SUMS.txt) |
+| **Lite (`stripped`)** | **27.4 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk) |
+| **Full (`full`)** | **97.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-full-release.apk) |
+| **No-Runtime (`noruntime`)** | **27.2 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-noruntime-release.apk) |
+| **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/SHA256SUMS.txt) |
 
 </details>
 
@@ -75,14 +75,18 @@
   - Zero-heap-allocation native touch engine with 1:1 surface-to-framebuffer coordinate scaling, touch event isolation (no phantom canvas clicks), diagonal-to-cardinal sprint debounce, and EMA aim smoothing.
 - **Native Pre-Boot Mod Compatibility Scanner**:
   - Scans `fabric.mod.json`, `quilt.mod.json`, Forge/NeoForge TOML manifests, and bundled ELF native libraries before JVM launch — catching duplicate mod IDs, missing dependencies, x86-only `.so` binaries, and renderer mismatches (Sodium on GL4ES, VulkanMod without Turnip) with one-tap fixes.
-- **LibreMobile Compatibility Layers &amp; Custom Turnip Drivers**:
-  - Decoupled C++ capability bitmask + declarative `compat/list.txt` mod profiles, Sodium 0.6.x–0.9.x Beta support on Adreno Turnip, hot-swappable Mesa Turnip/Freedreno drivers, MobileGlues v2.0.1, Zink, OpenLTW, ANGLE, and GL4ES.
-- **Unlocked 120Hz+ Frame Hook &amp; Thermal Hibernate AFK**:
-  - Native `eglSwapBuffers` frame counting (`CLOCK_MONOTONIC`) with automatic 120Hz/144Hz display mode selection, real-time SoC/battery thermal scaling, pure AMOLED black 5 FPS AFK Hibernate, and real SoC detection (Snapdragon, Dimensity, Tensor, Exynos) in F3.
-- **Android 16 (API 36) &amp; Minecraft 26.3 / 26.4 Ready**:
-  - Solves Android 16 `clns-9` linker namespace isolation for OpenJDK 18/21/25, supports 2026 calendar versions (`26.1`–`26.4`, `26w...` snapshots), and fixes NeoForge 4-part (`26.x.y.z`) version parsing.
+- **Rust Parallel Downloader &amp; Extractor (`liblibre_downloader.so` / `liblibre_extractor.so`)**:
+  - Tokio + Reqwest + Rustls keep-alive download pool with streaming SHA-1 verification (up to 3.5x–5x faster) plus Rayon parallel `.mrpack` / `.librepack` extraction with strict Zip-Slip and zip-bomb guards.
+- **Live Stretch Resolution &amp; Zero-Watermark 60 FPS Recorder**:
+  - Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) with accurate stretched touch mapping, plus hardware MediaProjection + MediaCodec (AVC 60 FPS / 8 Mbps) video recording directly to `Movies/LibreLauncher/`.
+- **LibreMobile v4.00 Compatibility Layers &amp; Custom Turnip Drivers**:
+  - Decoupled C++ capability bitmask + declarative `compat/list.txt` mod profiles, Sodium 0.6.x–0.9.x Beta support on Adreno Turnip, MediaTek (Mali/Immortalis) &amp; Snapdragon (Adreno) GPU auto-detection, hot-swappable Mesa 26.3 Turnip/Freedreno drivers + Khronos Timeline Semaphore layer, MobileGlues v2.0.1.1, Zink, OpenLTW, ANGLE, and SFPEW.
+- **Uncapped 120Hz+ F3 Telemetry &amp; Thermal Hibernate AFK**:
+  - Native `glfwSwapBuffers` / `SDL_GL_SwapWindow` / `eglSwapBuffers` / `vkQueuePresentKHR` frame counting (`CLOCK_MONOTONIC`) for true uncapped F3 FPS and 1% low, automatic 120Hz/144Hz display mode selection, real-time SoC/battery thermal scaling, pure AMOLED black 5 FPS AFK Hibernate, and real SoC detection (Snapdragon, Dimensity, Tensor, Exynos) in F3.
+- **Android 16 (API 36) &amp; Minecraft 26.3 / 26.4.1 Ready**:
+  - Solves Android 16 `clns-9` linker namespace isolation for OpenJDK 18/21/25, strips `-mojang` on Maven Central `.aar` JNA 5.19.1 native URLs, supports 2026 calendar versions (`26.1`–`26.4.1`, `26w...` snapshots), and fixes NeoForge 4-part (`26.x.y.z`) version parsing.
 - **Pure Material Design 3 Interface &amp; `.librepack` Sharing**:
-  - Unified Material Design 3 UI with custom pixel-art iconography, Material You home-screen widgets, pinned instance shortcuts, Modrinth mod/shader browsing, and atomic `.librepack` instance exports.
+  - Unified Material Design 3 UI with custom pixel-art iconography, Basalt, Lapis, Obsidian, Emerald, Amethyst, and Redstone light/dark themes, Material You home-screen widgets, pinned instance shortcuts, Modrinth mod/shader browsing, and atomic `.librepack` instance exports.
 - **100% F-Droid Source Compliance**:
   - All native dependencies (including `libfreetype.so`, `liblibre_controls.so`, and `shaderc`) build directly from source submodules — see [FDROID_INCLUSION.md](FDROID_INCLUSION.md).
 

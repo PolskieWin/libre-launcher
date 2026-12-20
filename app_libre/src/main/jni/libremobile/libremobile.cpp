@@ -20,7 +20,7 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define LIBREMOBILE_BRAND_VERSION "3.90"
+#define LIBREMOBILE_BRAND_VERSION "4.00"
 
 #define GL_VENDOR                   0x1F00u
 #define GL_RENDERER                 0x1F01u
@@ -574,12 +574,38 @@ void libre_adpf_report_swap() {
 
     int32_t tid = (int32_t)gettid();
 
+    static int32_t s_adpf_candidate_tid = 0;
+    static int s_adpf_candidate_swaps = 0;
     pthread_mutex_lock(&s_adpf_mutex);
     if (s_pfn_createSession && s_adpf_manager) {
         if (!s_adpf_session_attempted) {
             s_adpf_session_attempted = true;
             s_adpf_session_tid = tid;
+            s_adpf_candidate_tid = 0;
+            s_adpf_candidate_swaps = 0;
             s_adpf_session = s_pfn_createSession(s_adpf_manager, &tid, 1, s_adpf_target_duration_ns);
+        } else if (tid != s_adpf_session_tid && s_pfn_closeSession) {
+            if (tid == s_adpf_candidate_tid) {
+                s_adpf_candidate_swaps++;
+            } else {
+                s_adpf_candidate_tid = tid;
+                s_adpf_candidate_swaps = 1;
+            }
+            if (s_adpf_candidate_swaps >= 10) {
+                if (s_adpf_session) {
+                    s_pfn_closeSession(s_adpf_session);
+                    s_adpf_session = NULL;
+                }
+                s_adpf_session_tid = tid;
+                s_adpf_candidate_tid = 0;
+                s_adpf_candidate_swaps = 0;
+                s_adpf_session = s_pfn_createSession(s_adpf_manager, &tid, 1, s_adpf_target_duration_ns);
+                s_last_swap_time.tv_sec = 0;
+                s_last_swap_time.tv_nsec = 0;
+            }
+        } else {
+            s_adpf_candidate_tid = 0;
+            s_adpf_candidate_swaps = 0;
         }
     }
 
@@ -588,7 +614,13 @@ void libre_adpf_report_swap() {
                       (int64_t)(now.tv_nsec - s_last_swap_time.tv_nsec);
         if (dur > 1000000LL && dur < 100000000LL) {
             int64_t new_target = s_adpf_target_duration_ns;
-            if (dur <= 9000000LL) {
+            if (dur <= 4200000LL) {
+                new_target = 4166666LL; // 240 FPS / uncapped
+            } else if (dur <= 6200000LL) {
+                new_target = 6060606LL; // 165 FPS
+            } else if (dur <= 7200000LL) {
+                new_target = 6944444LL; // 144 FPS
+            } else if (dur <= 9000000LL) {
                 new_target = 8333333LL; // 120 FPS
             } else if (dur <= 18000000LL) {
                 new_target = 16666667LL; // 60 FPS
@@ -672,6 +704,22 @@ static void apply_common_mobile_optimizations() {
     make_big_core_affine();
     setpriority(PRIO_PROCESS, 0, -10);
 
+    // Raise open-file limit and trim allocator arenas to prevent stutter on 4-8GB MediaTek & Snapdragon devices
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_NOFILE, &rl) == 0) {
+        rlim_t target = (rl.rlim_max == RLIM_INFINITY || rl.rlim_max > 65536) ? 65536 : rl.rlim_max;
+        if (rl.rlim_cur < target) {
+            rl.rlim_cur = target;
+            setrlimit(RLIMIT_NOFILE, &rl);
+        }
+    }
+    setenv("MALLOC_ARENA_MAX", "2", 0);
+    typedef int (*mallopt_fn_t)(int, int);
+    mallopt_fn_t p_mallopt = (mallopt_fn_t)dlsym(RTLD_DEFAULT, "mallopt");
+    if (p_mallopt) {
+        p_mallopt(-100 /* M_DECAY_TIME */, 1);
+    }
+
     setenv("LIBRE_MOBILE_ACTIVE", "1", 1);
     s_libre_mobile_active = true;
     uint64_t caps = LibreMobile_InitCapabilitiesFromEnv();
@@ -687,8 +735,12 @@ static void apply_common_mobile_optimizations() {
         setenv("LIBGL_NOERROR", "1", 0);
     }
     setenv("glsl_zero_init", "false", 0);
-    setenv("mesa_glthread", "false", 0);
+    const char* glthread_opt = getenv("LIBRE_GLTHREAD");
+    setenv("mesa_glthread", (glthread_opt && (strcmp(glthread_opt, "1") == 0 || strcasecmp(glthread_opt, "true") == 0)) ? "true" : "false", 0);
+    setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", 0);
+    setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
     setenv("vblank_mode", "0", 0);
+    setenv("LIBRE_UNCAPPED_FPS", "1", 0);
     setenv("ZINK_DESCRIPTORS", "auto", 0);
 
     setenv("MESA_EXTENSION_OVERRIDE",
@@ -736,41 +788,38 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
     uint64_t active_caps = LibreMobile_InitCapabilitiesFromEnv();
     LOGI("LibreMobile Layer 1 active capability mask: 0x%llx", (unsigned long long)active_caps);
 
+    const char* force_vsync = getenv("FORCE_VSYNC");
+    bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
+    const char* present_mode = vsync_forced ? "fifo" : "mailbox";
+
     if (isAdreno) {
         bool isFlagship = detect_is_flagship_adreno();
         bool is7xx8xx = detect_is_adreno_7xx_8xx();
 
-        if (isFlagship) {
-            LOGI("Configuring Flagship Tuned Turnip profile (7xx/8xx=%d)", is7xx8xx);
-            setenv("MESA_VK_WSI_PRESENT_MODE", "mailbox", 1);
-            unsetenv("FD_DEV_FEATURES");
-            const char* existing_tu = getenv("TU_DEBUG");
-            if (!existing_tu || existing_tu[0] == '\0') {
-                unsetenv("TU_DEBUG");
-            }
-        } else {
-            LOGI("Configuring Mid-Range Standard Turnip profile");
-            unsetenv("FD_DEV_FEATURES");
-            const char* existing_tu = getenv("TU_DEBUG");
-            if (!existing_tu || existing_tu[0] == '\0') {
-                unsetenv("TU_DEBUG");
-            }
-            unsetenv("MESA_VK_WSI_PRESENT_MODE");
+        LOGI("Configuring %s Snapdragon Turnip profile (7xx/8xx=%d, present=%s)",
+             isFlagship ? "Flagship" : "Mid-Range", is7xx8xx, present_mode);
+        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        unsetenv("FD_DEV_FEATURES");
+        const char* existing_tu = getenv("TU_DEBUG");
+        if (!existing_tu || existing_tu[0] == '\0') {
+            unsetenv("TU_DEBUG");
         }
     } else if (isMali) {
-        LOGI("Configuring ARM Mali / Immortalis profile");
+        LOGI("Configuring MediaTek / ARM Mali-Immortalis profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        setenv("ZINK_DEBUG", "compact", 1);
-        setenv("PAN_MESA_DEBUG", "gl3", 0);
+        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        setenv("ZINK_DEBUG", "compact", 0);
     } else if (isXclipse) {
-        LOGI("Configuring Samsung Xclipse profile");
+        LOGI("Configuring Samsung Xclipse profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
+        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         setenv("RADV_DEBUG", "nocompact", 0);
     } else {
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
+        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
     }
 
     return JNI_TRUE;

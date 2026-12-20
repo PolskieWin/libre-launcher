@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
-import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -21,7 +20,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : LinearLayout(context, attrs, defStyleAttr), Choreographer.FrameCallback {
+) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val tvDragHandle: TextView
     private val tvMetrics: TextView
@@ -30,7 +29,6 @@ class TelemetryOverlayView @JvmOverloads constructor(
     var onHibernateToggle: (() -> Unit)? = null
 
     private var isRunning = false
-    private var lastFrameTimeNanos: Long = 0
 
     // Touch Dragging state
     private var dX = 0f
@@ -43,7 +41,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
         override fun run() {
             if (!isRunning) return
             updateMetrics()
-            postDelayed(this, 500) // Poll every 500ms
+            postDelayed(this, 250) // Poll uncapped native swap-buffer F3 FPS every 250ms
         }
     }
 
@@ -82,7 +80,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
             textSize = 11f
             setTypeface(monoTypeface, Typeface.BOLD)
             setTextColor(Color.parseColor("#F7E2D3"))
-            text = "--.- FPS | 1% --.- | --- MB | --"
+            text = "-- FPS | 1% -- | --- MB | --"
         }
 
         // One-tap Hibernate toggle button
@@ -154,31 +152,16 @@ class TelemetryOverlayView @JvmOverloads constructor(
         }
     }
 
-    override fun doFrame(frameTimeNanos: Long) {
-        if (!isRunning) return
-        if (lastFrameTimeNanos > 0) {
-            val deltaMs = (frameTimeNanos - lastFrameTimeNanos) / 1_000_000f
-            if (deltaMs in 0.1f..1000f) {
-                LibreTelemetry.nativeRecordFrame(deltaMs)
-            }
-        }
-        lastFrameTimeNanos = frameTimeNanos
-        Choreographer.getInstance().postFrameCallback(this)
-    }
-
     fun start() {
         if (isRunning) return
         isRunning = true
         visibility = View.VISIBLE
-        lastFrameTimeNanos = 0
-        Choreographer.getInstance().postFrameCallback(this)
         post(pollRunnable)
     }
 
     fun stop() {
         isRunning = false
         visibility = View.GONE
-        Choreographer.getInstance().removeFrameCallback(this)
         removeCallbacks(pollRunnable)
     }
 
@@ -212,9 +195,9 @@ class TelemetryOverlayView @JvmOverloads constructor(
         }
 
         val fpsText = if (snap.fps > 0f) {
-            String.format(Locale.ROOT, "%.1f FPS | 1%% %.1f", snap.fps, snap.onePercentLow)
+            String.format(Locale.ROOT, "%d FPS | 1%% %d", Math.round(snap.fps), Math.round(snap.onePercentLow))
         } else {
-            "--.- FPS | 1% --.-"
+            "-- FPS | 1% --"
         }
         val ramText = "${snap.ramUsedMb}MB"
 

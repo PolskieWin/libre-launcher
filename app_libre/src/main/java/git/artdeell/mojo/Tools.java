@@ -515,13 +515,27 @@ public final class Tools {
                 .show();
     }
 
+    private static int parseVersionComponent(String part) {
+        if (part == null || part.isEmpty()) return 0;
+        int end = 0;
+        while (end < part.length() && Character.isDigit(part.charAt(end))) end++;
+        if (end == 0) return 0;
+        try {
+            return Integer.parseInt(part.substring(0, end));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public static void preProcessLibrary(DependentLibrary libItem) {
         MavenName libName = libItem.name;
         String[] version = libName.version.split("\\.");
         if (libName.module.equals("jna") && libName.provider.equals("net.java.dev.jna")) {
             // Special handling for LabyMod 1.8.9, Forge 1.12.2(?) and oshi
             // we have libjnidispatch 5.13.0 in jniLibs directory
-            if (Integer.parseInt(version[0]) >= 5 && Integer.parseInt(version[1]) >= 13)
+            int major = version.length > 0 ? parseVersionComponent(version[0]) : 0;
+            int minor = version.length > 1 ? parseVersionComponent(version[1]) : 0;
+            if (major > 5 || (major == 5 && minor >= 13))
                 return;
             Log.d(APP_NAME, "Library " + libItem.name + " has been changed to version 5.13.0");
             createLibraryInfo(libItem);
@@ -535,7 +549,9 @@ public final class Tools {
             //if (Integer.parseInt(version[0]) >= 6 && Integer.parseInt(version[1]) >= 3) return;
             // FIXME: ensure compatibility
 
-            if (Integer.parseInt(version[0]) != 6 || Integer.parseInt(version[1]) != 2)
+            int major = version.length > 0 ? parseVersionComponent(version[0]) : 0;
+            int minor = version.length > 1 ? parseVersionComponent(version[1]) : 0;
+            if (major != 6 || minor != 2)
                 return;
             Log.d(APP_NAME, "Library " + libItem.name + " has been changed to version 6.3.0");
             createLibraryInfo(libItem);

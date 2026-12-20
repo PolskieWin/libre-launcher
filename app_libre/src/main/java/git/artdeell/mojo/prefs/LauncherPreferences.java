@@ -30,7 +30,7 @@ public class LauncherPreferences {
     public static final String PREF_KEY_SKIP_NOTIFICATION_CHECK = "skipNotificationPermissionCheck";
 
     public static SharedPreferences DEFAULT_PREF;
-    public static String PREF_RENDERER = "opengles2";
+    public static String PREF_RENDERER = git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
 
     public static boolean isStrippedMode() {
         return BuildConfig.STRIPPED_MODE;
@@ -107,14 +107,28 @@ public class LauncherPreferences {
 
         PREF_DISABLE_CURSEFORGE_API = DEFAULT_PREF.getBoolean("disableCurseforgeApi", false);
         PREF_CURSEFORGE_API_KEY_OVERRIDE = DEFAULT_PREF.getString("curseforgeApiKeyOverride", "");
-        PREF_RENDERER = DEFAULT_PREF.getString("renderer", isStrippedMode() ? git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER : "opengles2");
+        if (!DEFAULT_PREF.contains("renderer")) {
+            String autoRenderer = org.libre.launcher.GpuRendererPicker.pickBestDefault();
+            if (!isStrippedMode() && git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER.equals(autoRenderer)
+                    && GpuUtils.getGlInfo().glesMajorVersion < 3) {
+                autoRenderer = git.artdeell.mojo.game.renderer.def.Renderers.GL4ES_RENDERER;
+            }
+            PREF_RENDERER = autoRenderer;
+            DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();
+        } else {
+            PREF_RENDERER = DEFAULT_PREF.getString("renderer", org.libre.launcher.GpuRendererPicker.pickBestDefault());
+        }
         if (isStrippedMode()) {
-            if (!git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER.equals(PREF_RENDERER)
-                    && !git.artdeell.mojo.game.renderer.def.Renderers.GL4ES_RENDERER.equals(PREF_RENDERER)
+            if (org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(PREF_RENDERER)) {
+                PREF_RENDERER = git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
+                DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();
+            } else if (!git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER.equals(PREF_RENDERER)
+                    && !git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER.equals(PREF_RENDERER)
                     && !git.artdeell.mojo.game.renderer.def.Renderers.MOBILEGLUES_RENDERER.equals(PREF_RENDERER)) {
-                PREF_RENDERER = git.artdeell.mojo.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER;
+                PREF_RENDERER = org.libre.launcher.GpuRendererPicker.pickBestDefault();
                 DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();
             }
+            migrateGl4esProfilesToLtw();
         }
         PREF_BUTTONSIZE = DEFAULT_PREF.getInt("buttonscale", 100);
         PREF_MOUSESCALE = DEFAULT_PREF.getInt("mousescale", 100)/100f;
@@ -181,6 +195,23 @@ public class LauncherPreferences {
             }
             PREF_DEFAULT_RUNTIME = MultiRTUtils.getRuntimes().get(0).name;
             LauncherPreferences.DEFAULT_PREF.edit().putString("defaultRuntime",LauncherPreferences.PREF_DEFAULT_RUNTIME).apply();
+        }
+    }
+
+    private static void migrateGl4esProfilesToLtw() {
+        if (DEFAULT_PREF == null || DEFAULT_PREF.getBoolean("v400_gl4es_profile_migrated", false)) return;
+        try {
+            java.util.List<git.artdeell.mojo.instances.Instance> all = git.artdeell.mojo.instances.Instances.loadAllInstances();
+            for (git.artdeell.mojo.instances.Instance inst : all) {
+                if (org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(inst.renderer)) {
+                    inst.renderer = git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
+                    inst.maybeWrite();
+                    Log.i("LauncherPreferences", "Migrated instance '" + inst.name + "' renderer from GL4ES to LTW");
+                }
+            }
+            DEFAULT_PREF.edit().putBoolean("v400_gl4es_profile_migrated", true).apply();
+        } catch (Throwable t) {
+            Log.w("LauncherPreferences", "Failed to migrate GL4ES profiles to LTW", t);
         }
     }
 

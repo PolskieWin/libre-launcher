@@ -1333,4 +1333,76 @@
         <item name="colorSurfaceContainerHigh">#EDE3F4</item>
         <item name="colorSurfaceContainerHighest">#E7DCF0</item>
     </style>
+    <style name="ThemeOverlay.Libre.Basalt" parent="">
+        <item name="colorPrimary">#464E56</item>
+        <item name="colorOnPrimary">#F7F9FB</item>
+        <item name="colorPrimaryContainer">#D7DFE7</item>
+        <item name="colorOnPrimaryContainer">#1C2228</item>
+        <item name="colorSecondary">#5B6168</item>
+        <item name="colorOnSecondary">#F7F9FB</item>
+        <item name="colorSecondaryContainer">#E0E4E8</item>
+        <item name="colorOnSecondaryContainer">#2A2E33</item>
+        <item name="colorTertiary">#8A5A3C</item>
+        <item name="colorOnTertiary">#FFF8F4</item>
+        <item name="colorTertiaryContainer">#FADBC8</item>
+        <item name="colorOnTertiaryContainer">#4A2814</item>
+        <item name="colorError">#A83836</item>
+        <item name="colorOnError">#FFF7F6</item>
+        <item name="colorErrorContainer">#FFDAD8</item>
+        <item name="colorOnErrorContainer">#6E0A12</item>
+        <item name="android:colorBackground">#F7F8FA</item>
+        <item name="colorOnBackground">#1D2024</item>
+        <item name="colorSurface">#F7F8FA</item>
+        <item name="colorOnSurface">#1D2024</item>
+        <item name="colorSurfaceVariant">#E1E4E8</item>
+        <item name="colorOnSurfaceVariant">#4D535A</item>
+        <item name="colorOutline">#6F767E</item>
+        <item name="colorOutlineVariant">#BFC5CC</item>
+        <item name="colorSurfaceInverse">#141619</item>
+        <item name="colorOnSurfaceInverse">#E6E8EC</item>
+        <item name="colorPrimaryInverse">#BCC7D4</item>
+        <item name="colorSurfaceDim">#D8DCE1</item>
+        <item name="colorSurfaceBright">#F7F8FA</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#F1F3F6</item>
+        <item name="colorSurfaceContainer">#EBEEF2</item>
+        <item name="colorSurfaceContainerHigh">#E5E8ED</item>
+        <item name="colorSurfaceContainerHighest">#DFE3E8</item>
+    </style>
+    <style name="ThemeOverlay.Libre.Lapis" parent="">
+        <item name="colorPrimary">#2554B8</item>
+        <item name="colorOnPrimary">#F7FAFF</item>
+        <item name="colorPrimaryContainer">#D7E3FF</item>
+        <item name="colorOnPrimaryContainer">#072B73</item>
+        <item name="colorSecondary">#4E5E82</item>
+        <item name="colorOnSecondary">#F7FAFF</item>
+        <item name="colorSecondaryContainer">#DCE4F9</item>
+        <item name="colorOnSecondaryContainer">#233252</item>
+        <item name="colorTertiary">#7A5D1B</item>
+        <item name="colorOnTertiary">#FFF9EC</item>
+        <item name="colorTertiaryContainer">#FCE3A4</item>
+        <item name="colorOnTertiaryContainer">#443104</item>
+        <item name="colorError">#A8364B</item>
+        <item name="colorOnError">#FFF7F7</item>
+        <item name="colorErrorContainer">#FFDAD9</item>
+        <item name="colorOnErrorContainer">#6E0523</item>
+        <item name="android:colorBackground">#F7F9FF</item>
+        <item name="colorOnBackground">#1B2233</item>
+        <item name="colorSurface">#F7F9FF</item>
+        <item name="colorOnSurface">#1B2233</item>
+        <item name="colorSurfaceVariant">#DDE3F2</item>
+        <item name="colorOnSurfaceVariant">#4C556B</item>
+        <item name="colorOutline">#6F7891</item>
+        <item name="colorOutlineVariant">#B9C2D9</item>
+        <item name="colorSurfaceInverse">#0E1422</item>
+        <item name="colorOnSurfaceInverse">#E3E9F8</item>
+        <item name="colorPrimaryInverse">#A9C4FF</item>
+        <item name="colorSurfaceDim">#D5DCEE</item>
+        <item name="colorSurfaceBright">#F7F9FF</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#F0F4FD</item>
+        <item name="colorSurfaceContainer">#E9EFFB</item>
+        <item name="colorSurfaceContainerHigh">#E2E9F7</item>
+        <item name="colorSurfaceContainerHighest">#DBE3F3</item>
+    </style>
 </resources>

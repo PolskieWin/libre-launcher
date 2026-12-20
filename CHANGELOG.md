@@ -6,6 +6,26 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 
 ---
 
+## [v4.00](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.00) — 2026-12-20
+
+### Added
+- **Rust Multi-Threaded Downloader (`liblibre_downloader.so`)**: Built a native Tokio + Reqwest + Rustls keep-alive HTTP/2 pool with streaming SHA-1 verification and atomic `.part` renames (up to 3.5x–5x faster asset & library downloads, with automatic Java fallback for offline source builds).
+- **Rust Parallel Archive Extractor (`liblibre_extractor.so`)**: Built a native Rayon + zip extractor with strict Zip-Slip, symlink, and 2 GiB zip-bomb protection for `.mrpack` and `.librepack` archives.
+- **Live Custom Resolution & Stretch**: Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) saved per profile with accurate stretched touch coordinate mapping.
+- **Zero-Watermark 60 FPS Video Recorder**: Hardware MediaProjection + MediaCodec (AVC, 60 FPS / 8 Mbps) screen recording saving directly to `Movies/LibreLauncher/` via Android MediaStore.
+- **Uncapped Minecraft F3 Telemetry**: Native swap-buffer hooks across `glfwSwapBuffers`, `SDL_GL_SwapWindow`, `eglSwapBuffers`, and `vkQueuePresentKHR` with `glfwSwapInterval(0)` override for true uncapped F3 FPS and 1% low readouts.
+- **Basalt & Lapis Material 3 Themes**: Two new curated light/dark Material 3 theme overlays alongside Obsidian, Emerald, Amethyst, and Redstone.
+- **Auto GPU Detection (`GpuRendererPicker`)**: Automatically detects MediaTek/Mali, Exynos/Xclipse, and PowerVR GPUs and defaults them cleanly to OpenLTW instead of Adreno-oriented defaults.
+- **Updated Bundled Renderers**: Upgraded MobileGlues to **v2.0.1.1**, bundled latest OpenLTW, Mesa 26.3 / Zink / Turnip + Khronos Timeline Semaphore layer, ANGLE, SFPEW, and **LibreMobile v4.00** tuned for both MediaTek (Mali/Immortalis) and Snapdragon (Adreno) with 1+3+4 / 2+6 / 4+4 big+prime core affinity, debounced ADPF render-thread handoff, `RLIMIT_NOFILE` + allocator arena tuning, and `MESA_DISK_CACHE_SINGLE_FILE=1`.
+
+### Fixed
+- **Minecraft 26.4.1 JNA 404 Fix**: Strips `-mojang` on Maven Central `.aar` native URLs (`jna-5.19.1.aar`) while keeping Mojang `.jar` artifacts untouched.
+- **Stripped APK LTW Swap & Profile Migration**: Replaced legacy GL4ES and SFPEW in `stripped` builds with OpenLTW and automatically migrated v3.90 `gl4es` profiles cleanly.
+- **Native EGL Loader Null-Check Guard**: Verifies plugin EGL entrypoints before handoff and falls back safely to LTW instead of crashing with SIGSEGV `pc=0x0`.
+- **Libre Optimized Modpack Refresh**: Updated `modpacks/libre-optimized` to Minecraft 26.3 Fabric with `export_curseforge.py`, `upload_modrinth.py`, and pre-tuned `immediatelyfast.json` / `modernfix-mixins.properties`.
+
+---
+
 ## [v3.90](https://github.com/PolskieWin/libre-launcher/releases/tag/v3.90) — 2026-12-13
 
 ### Added

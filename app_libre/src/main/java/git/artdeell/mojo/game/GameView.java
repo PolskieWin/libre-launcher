@@ -67,6 +67,9 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     private static int sCurrentViewHeight = 0;
     private int mLastWidth = 0;
     private int mLastHeight = 0;
+    private int mCustomWidth = 0;
+    private int mCustomHeight = 0;
+    private boolean mForceSurfaceUpdate = false;
     double cursorRatioX = 0;
     double cursorRatioY = 0;
 
@@ -288,39 +291,88 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         refreshSize(false);
     }
 
+    /** Apply a live custom render resolution without restarting the game. */
+    public void setCustomResolution(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            clearCustomResolution();
+            return;
+        }
+        mCustomWidth = width;
+        mCustomHeight = height;
+        mForceSurfaceUpdate = true;
+        refreshSize(true);
+        if (PLATFORM != null) {
+            PLATFORM.surfaceUpdated();
+        }
+    }
+
+    /** Restore native/scaler resolution live without restarting the game. */
+    public void clearCustomResolution() {
+        mCustomWidth = 0;
+        mCustomHeight = 0;
+        mForceSurfaceUpdate = true;
+        refreshSize(true);
+        if (PLATFORM != null) {
+            PLATFORM.surfaceUpdated();
+        }
+    }
+
+    public boolean hasCustomResolution() {
+        return mCustomWidth > 0 && mCustomHeight > 0;
+    }
+
     /** Same as refreshSize, but allows you to force an immediate size update **/
     public void refreshSize(boolean immediate) {
         if(isInLayout() && !immediate) {
             post(this::refreshSize);
             return;
         }
-        // Use the width and height of the View instead of display dimensions to avoid
-        // getting squiched/stretched due to inconsistencies between the layout and
-        // screen dimensions.
-        int newWidth = Tools.getDisplayFriendlyRes(getWidth(), LauncherPreferences.PREF_SCALE_FACTOR);
-        int newHeight = Tools.getDisplayFriendlyRes(getHeight(), LauncherPreferences.PREF_SCALE_FACTOR);
+        int viewW = getWidth();
+        int viewH = getHeight();
+        if (viewW < 1 || viewH < 1) {
+            return;
+        }
+        int newWidth;
+        int newHeight;
+        if (mCustomWidth > 0 && mCustomHeight > 0) {
+            newWidth = Math.max(320, Math.min(mCustomWidth, viewW * 2));
+            newHeight = Math.max(240, Math.min(mCustomHeight, viewH * 2));
+        } else {
+            // Use the width and height of the View instead of display dimensions to avoid
+            // getting squiched/stretched due to inconsistencies between the layout and
+            // screen dimensions.
+            newWidth = Tools.getDisplayFriendlyRes(viewW, LauncherPreferences.PREF_SCALE_FACTOR);
+            newHeight = Tools.getDisplayFriendlyRes(viewH, LauncherPreferences.PREF_SCALE_FACTOR);
+        }
         if (newHeight < 1 || newWidth < 1) {
             Log.e("MGLSurface", String.format("Impossible resolution : %dx%d", newWidth, newHeight));
             return;
         }
+        boolean sizeChanged = (newWidth != windowWidth || newHeight != windowHeight);
         windowWidth = newWidth;
         windowHeight = newHeight;
 
-        sCurrentViewWidth = getWidth();
-        sCurrentViewHeight = getHeight();
+        sCurrentViewWidth = viewW;
+        sCurrentViewHeight = viewH;
 
-        // Update cursor ratio values
+        // Update cursor ratio values and stretched touch scale state
         // Mouse events are sent in the full view coordinate space, the game accepts them only in the window space
-        this.cursorRatioX = (double) getWidth() / windowWidth;
-        this.cursorRatioY = (double) getHeight() / windowHeight;
+        this.cursorRatioX = (double) viewW / windowWidth;
+        this.cursorRatioY = (double) viewH / windowHeight;
+        org.libre.launcher.TouchScaleState.update(windowWidth, windowHeight, viewW, viewH);
 
         if(mSurface == null){
             Log.w("MGLSurface", "Attempt to refresh size on null surface");
             return;
         }
-        windowRate = mSurface.getDisplay().getRefreshRate();
+        if (mSurface.getDisplay() != null) {
+            windowRate = mSurface.getDisplay().getRefreshRate();
+        }
         MojoExec.setDisplayParams(windowWidth, windowHeight, windowRate);
-        mSurfaceProvider.updateSize();
+        if (sizeChanged || mForceSurfaceUpdate) {
+            mForceSurfaceUpdate = false;
+            mSurfaceProvider.updateSize();
+        }
     }
 
     @Override

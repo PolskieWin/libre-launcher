@@ -1,0 +1,7 @@
+{
+  "font_atlas_resizing": true,
+  "map_atlas_generation": true,
+  "hud_batching": true,
+  "experimental_sign_text_buffering": false,
+  "experimental_screen_batching": false
+}

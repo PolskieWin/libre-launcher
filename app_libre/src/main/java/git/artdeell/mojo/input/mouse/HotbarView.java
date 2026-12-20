@@ -87,8 +87,8 @@ public class HotbarView extends View implements MCOptionUtils.MCOptionListener, 
         ViewGroup parent = (ViewGroup) getParent();
         ViewGroup.MarginLayoutParams marginLayoutParams = (ViewGroup.MarginLayoutParams) layoutParams;
         int height;
-        marginLayoutParams.width = mWidth = mcScale(180);
-        marginLayoutParams.height = height = mcScale(20);
+        marginLayoutParams.width = mWidth = mcScaleX(180);
+        marginLayoutParams.height = height = mcScaleY(20);
         marginLayoutParams.leftMargin = (parent.getWidth() / 2) - (mWidth / 2);
         marginLayoutParams.topMargin = parent.getHeight() - height;
         setLayoutParams(marginLayoutParams);
@@ -134,8 +134,16 @@ public class HotbarView extends View implements MCOptionUtils.MCOptionListener, 
         return actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_CANCEL;
     }
 
-    private int mcScale(int input) {
-        return (int)((mGuiScale * input) / LauncherPreferences.PREF_SCALE_FACTOR);
+    private int mcScaleX(int input) {
+        float sx = org.libre.launcher.TouchScaleState.scaleX;
+        if (sx <= 0f || Float.isNaN(sx)) sx = LauncherPreferences.PREF_SCALE_FACTOR;
+        return (int)((mGuiScale * input) / sx);
+    }
+
+    private int mcScaleY(int input) {
+        float sy = org.libre.launcher.TouchScaleState.scaleY;
+        if (sy <= 0f || Float.isNaN(sy)) sy = LauncherPreferences.PREF_SCALE_FACTOR;
+        return (int)((mGuiScale * input) / sy);
     }
 
     /** Forces the view to reposition itself. */

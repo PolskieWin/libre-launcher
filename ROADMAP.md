@@ -134,11 +134,17 @@ Architecture and feature roadmap for Libre Launcher.
 - **Added 32 Monochrome Pixel-Art Icons**: Unified every remaining non-pixel and iconless screen across Home (Discord, dropdown chevron), Video Settings (MobileGlues renderer, Sustained Performance, Alternate Surface, 120Hz Refresh, Telemetry Overlay, Vulkan Driver, VSync, System ANGLE), Experimental Settings (Shader Dumping, Big Core, Disable CurseForge, CurseForge API Key, Sysmem, UBWC), MobileGlues MultiDraw per-function exceptions (all 5 `glMultiDraw*` rows), and Controls Settings (Buttons Transparency, Gyroscope + 5 Gyro sub-settings, Controller Bindings, Reset Mapping, Joystick Deadzone, Keyboard Panning).
 - **Asset Cleanup**: Removed legacy non-pixel `ic_mg_renderer.png` (92 KB) and `ic_discord.xml`; synced `versionCode 390` (`v3.90`) and `LibreMobile-3.90` branding.
 
+### v4.00 — Native Rust Downloader/Extractor, Live Stretch, 60 FPS Recorder & MediaTek/Adreno Engine
+- **Native Rust I/O Pipeline**: Added `liblibre_downloader.so` (Tokio + Reqwest + Rustls keep-alive pool with streaming SHA-1 verification) and `liblibre_extractor.so` (Rayon + zip parallel extractor with Zip-Slip & zip-bomb guards).
+- **In-Game Stretch Resolution & 60 FPS Recorder**: Instant live resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) with stretched touch mapping, plus hardware zero-watermark 60 FPS / 8 Mbps MediaProjection + MediaCodec recording directly to `Movies/LibreLauncher/`.
+- **Renderer Stack & Uncapped F3 Telemetry**: Upgraded to MobileGlues v2.0.1.1, latest LTW, Mesa 26.3 + Khronos Timeline Semaphore layer, ANGLE, SFPEW, and LibreMobile v4.00 (MediaTek Mali/Immortalis + Snapdragon Adreno big+prime affinity & debounced ADPF), native GL/Vulkan swap-buffer hooks for uncapped F3 FPS/1% low, EGL null-check fallback guard, GPU auto-detection, and stripped LTW swap with v3.90 `gl4es` migration.
+- **Minecraft 26.4.1 & Themes**: Fixed Maven Central JNA `.aar` 404 (`-mojang` strip) and added Basalt & Lapis Material 3 light/dark themes.
+
 ---
 
 ## Upcoming Milestones
 
-### v4.00 — F-Droid Official Inclusion & Source-Built Renderer Parity
+### v4.10 — F-Droid Official Inclusion & Source-Built Renderer Parity
 - **F-Droid Official Repository Inclusion**: Sync `metadata/org.libre.launcher.yml` to `fdroid/fdroiddata!58168` and integrate source-built OpenGL renderer submodule(s) + `alsoft` source build so `noruntime` ships self-contained out of the box on F-Droid.
 - **Iris Shaderpacks & Compute Sync**: Mature compute dispatch and shadow pass synchronization for full Iris shaderpack stability across Adreno Turnip and Mali GPUs.
 - **Layer 3 Desktop Bridge Expansion**: Companion Mixin/IPC bridge for Android Storage Access Framework (`ACTION_OPEN_DOCUMENT` / `ACTION_OPEN_DOCUMENT_TREE`) file pickers.

@@ -50,13 +50,44 @@ import git.artdeell.mojoexec.MojoExec;
  */
 public class GameRenderer {
     private final static String TAG = "Renderer";
-    private final static String FALLBACK_RENDERER = GL4ES_RENDERER;
     private RenderSpec currentRenderer;
     private Map<String, String> environment = new HashMap<>();
+    private Context mEnvContext;
+
+    private static native String nativeFindMissingEglSymbol(String libPath);
+
+    private static String getFallbackRendererTag() {
+        if (LauncherPreferences.isStrippedMode()) {
+            return LTW_RENDERER;
+        }
+        if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libltw.so").exists()) {
+            return LTW_RENDERER;
+        }
+        return GL4ES_RENDERER;
+    }
+
+    /**
+     * Verifies required EGL symbols exist in the given shared library before GLFW/SDL calls them.
+     * Returns null when valid (or if guard native bridge unavailable), otherwise the missing symbol name.
+     */
+    public static String findMissingEglSymbol(String libPath) {
+        if (libPath == null || libPath.isEmpty()) return null;
+        try {
+            return nativeFindMissingEglSymbol(libPath);
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "nativeFindMissingEglSymbol unavailable, skipping pre-check");
+            return null;
+        }
+    }
 
     public GameRenderer(String currentRenderer) {
+        if (LauncherPreferences.isStrippedMode()
+                && org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(currentRenderer)) {
+            Log.i(TAG, "Migrating removed GL4ES renderer '" + currentRenderer + "' to LTW");
+            currentRenderer = LTW_RENDERER;
+        }
         this.currentRenderer = getKnownRenderer(currentRenderer);
-        if(this.currentRenderer == null) this.currentRenderer = getKnownRenderer(GL4ES_RENDERER);
+        if(this.currentRenderer == null) this.currentRenderer = getKnownRenderer(getFallbackRendererTag());
         if(this.currentRenderer == null) throw new IllegalStateException("Failed to create the current renderer!");
         // Setting it up here so SDL/GLFW can take it later
         try {
@@ -75,17 +106,26 @@ public class GameRenderer {
     public static RenderSpec getKnownRenderer(String renderer) {
         if (renderer == null) return null;
         switch (renderer) {
+            case "libremobile":
             case LIBRE_MOBILE_RENDERER: return new git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec();
-            // For compatibility
+            // For compatibility & v3.90 -> v4.00 migration
             case "opengles2_4":
             case "opengles2_5":
-            case GL4ES_RENDERER: return new GLESRenderSpec.GL4ESRenderSpec();
+            case "gl4es":
+            case "holy_gl4es":
+            case GL4ES_RENDERER:
+                if (LauncherPreferences.isStrippedMode()) {
+                    return new GLESRenderSpec.LTWRenderSpec();
+                }
+                return new GLESRenderSpec.GL4ESRenderSpec();
+            case "ltw":
             case LTW_RENDERER: return new GLESRenderSpec.LTWRenderSpec();
             case ZINK_RENDERER: return new MesaRenderSpec.ZinkRenderSpec();
             case FREEDRENO_RENDERER: return new MesaRenderSpec.FreedrenoRenderSpec();
             case MESA_RENDERER: return new MesaRenderSpec();
             case MESA_RENDERER_EXT: return new MesaRenderSpec.ExtMesaRenderSpec();
             case LEGACYZINK_RENDERER: return new MesaRenderSpec.LegacyZinkRenderSpec();
+            case "mobileglues":
             case MOBILEGLUES_RENDERER: return new GLESRenderSpec.MgRenderSpec();
             case SFPEW_RENDERER: return new GLESRenderSpec.SFPEWRenderSpec();
             default:
@@ -117,6 +157,7 @@ public class GameRenderer {
      * @throws ErrnoException if underlying Os#setenv call threw an exception
      */
     public void setupEnvironment(Context context) throws ErrnoException {
+        mEnvContext = context != null ? context.getApplicationContext() : null;
         if(environment == null) {
             Log.w(TAG, "Tried to call setupEnvironment in already initialized environment");
             return;
@@ -161,17 +202,58 @@ public class GameRenderer {
         this.setCurrentRenderer(spec);
     }
 
+    private static void clearStaleRendererEnv() {
+        String[] keys = new String[] {
+                "LIBGL_EGL",
+                "LIBGL_GLES",
+                "LIBRE_MOBILE_ACTIVE",
+                "MESA_LOADER_DRIVER_OVERRIDE",
+                "MESA_GL_VERSION_OVERRIDE",
+                "MESA_GLSL_VERSION_OVERRIDE",
+                "SFPEW_EGL",
+                "POJAV_RENDERER"
+        };
+        for (String key : keys) {
+            try {
+                Os.unsetenv(key);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     /**
-     * Set up the current renderer or fallback to {@link GameRenderer#FALLBACK_RENDERER} if failed
+     * Set up the current renderer or fallback safely to LTW (or GL4ES on legacy GLES2 builds) if
+     * symbol verification or EGL preparation fails.
      *
      * @return whether the renderer setup was successful
      */
     public boolean maybeSetupRenderer() {
         setRendererLibraryPath(Tools.NATIVE_LIB_DIR, currentRenderer.librarySearchPath());
-        if (!currentRenderer.setupRenderer()) {
-            Log.e(TAG, "Failed to setup renderer " + currentRenderer.name() + ", falling back to " + FALLBACK_RENDERER);
-            // Hopefully (yes, it's going to be fun if it returns null for the fallback renderer. Shouldn't happen though)
-            return getKnownRenderer(FALLBACK_RENDERER).setupRenderer();
+        boolean ok = currentRenderer.setupRenderer();
+        if (!ok) {
+            String fallbackTag = getFallbackRendererTag();
+            String msg = "Failed to setup renderer " + currentRenderer.name() + ", falling back to " + fallbackTag;
+            Log.e(TAG, msg);
+            Logger.appendToLog("Error: " + msg);
+            if (fallbackTag.equals(currentRenderer.tag())) {
+                return false;
+            }
+            RenderSpec fallback = getKnownRenderer(fallbackTag);
+            if (fallback == null) return false;
+            currentRenderer = fallback;
+            setRendererLibraryPath(Tools.NATIVE_LIB_DIR, fallback.librarySearchPath());
+            clearStaleRendererEnv();
+            if (mEnvContext != null) {
+                try {
+                    Map<String, String> fbEnv = new HashMap<>();
+                    fallback.setupEnvironment(mEnvContext, fbEnv);
+                    for (Map.Entry<String, String> e : fbEnv.entrySet()) {
+                        Os.setenv(e.getKey(), e.getValue(), true);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "Failed to apply fallback renderer environment", t);
+                }
+            }
+            return fallback.setupRenderer();
         }
         return true;
     }

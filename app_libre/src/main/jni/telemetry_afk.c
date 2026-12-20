@@ -26,6 +26,11 @@ static int s_count = 0;
 static uint64_t s_total_frames = 0;
 static uint64_t s_last_frame_time_ns = 0;
 static uint64_t s_last_native_present_ns = 0;
+// Exact 1-second uncapped swap-buffer FPS counter matching Minecraft F3 / Zalith calculateFPS()
+static uint64_t s_fps_window_start_ns = 0;
+static uint32_t s_fps_window_frames = 0;
+static float s_f3_measured_fps = 0.0f;
+static _Thread_local int t_swap_hook_depth = 0;
 static pthread_mutex_t s_telemetry_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static volatile bool s_is_afk = false;
@@ -53,8 +58,20 @@ static uint64_t get_current_time_ms() {
 }
 
 __attribute__((visibility("default")))
+void libre_swap_scope_enter(void) {
+    t_swap_hook_depth++;
+}
+
+__attribute__((visibility("default")))
+void libre_swap_scope_exit(void) {
+    if (t_swap_hook_depth > 0) t_swap_hook_depth--;
+}
+
+__attribute__((visibility("default")))
 void libre_on_present_swap(void) {
     uint64_t now_ns = get_current_time_ns();
+
+    pthread_mutex_lock(&s_telemetry_mutex);
     uint64_t prev_ns = s_last_frame_time_ns;
     s_last_frame_time_ns = now_ns;
     s_last_native_present_ns = now_ns;
@@ -66,20 +83,32 @@ void libre_on_present_swap(void) {
     if (delta_ms <= 0.001f) delta_ms = 0.001f;
     if (delta_ms > 1000.0f) delta_ms = 1000.0f;
 
-    pthread_mutex_lock(&s_telemetry_mutex);
     s_frame_times[s_head] = delta_ms;
     s_head = (s_head + 1) % TELEMETRY_WINDOW;
     if (s_count < TELEMETRY_WINDOW) s_count++;
     s_total_frames++;
+
+    // Uncapped 1-second F3-style frame counter (accurate even at 500-2000+ FPS)
+    if (s_fps_window_start_ns == 0) {
+        s_fps_window_start_ns = now_ns;
+        s_fps_window_frames = 1;
+    } else {
+        s_fps_window_frames++;
+        uint64_t elapsed_ns = now_ns - s_fps_window_start_ns;
+        if (elapsed_ns >= 1000000000ULL) {
+            s_f3_measured_fps = ((float)s_fps_window_frames * 1000000000.0f) / (float)elapsed_ns;
+            s_fps_window_start_ns = now_ns;
+            s_fps_window_frames = 0;
+        }
+    }
     pthread_mutex_unlock(&s_telemetry_mutex);
 
-    // Hibernate pacing on render thread
+    // Hibernate pacing on render thread (keep s_last_frame_time_ns so next delta includes sleep for accurate 1% low)
     if (s_is_afk && s_target_fps > 0) {
         float budget_ms = 1000.0f / (float)s_target_fps;
         if (delta_ms < budget_ms) {
             useconds_t sleep_us = (useconds_t)((budget_ms - delta_ms) * 1000.0f);
             usleep(sleep_us);
-            s_last_frame_time_ns = get_current_time_ns();
         }
     }
 }
@@ -93,9 +122,18 @@ static void* s_cached_egl_handle = NULL;
 static void refresh_real_egl_hooks(void) {
     void* egl_handle = mojoexec_acq_egl_handle();
     if (!egl_handle) {
+        const char* env_egl = getenv("LIBGL_EGL");
+        if (env_egl && env_egl[0] != '\0') {
+            egl_handle = dlopen(env_egl, RTLD_NOLOAD);
+        }
+    }
+    if (!egl_handle) {
         egl_handle = dlopen("libEGL_mesa.so", RTLD_NOLOAD);
     }
-    if (egl_handle == s_cached_egl_handle && s_real_eglSwapBuffers && s_real_eglSwapInterval) {
+    void* cached_handle = __atomic_load_n(&s_cached_egl_handle, __ATOMIC_ACQUIRE);
+    eglSwapBuffers_t cached_swap = __atomic_load_n(&s_real_eglSwapBuffers, __ATOMIC_ACQUIRE);
+    eglSwapInterval_t cached_interval = __atomic_load_n(&s_real_eglSwapInterval, __ATOMIC_ACQUIRE);
+    if (egl_handle == cached_handle && cached_swap && cached_interval) {
         return;
     }
     pthread_mutex_lock(&s_egl_resolve_mutex);
@@ -109,7 +147,11 @@ static void refresh_real_egl_hooks(void) {
             if (interval_fn == (eglSwapInterval_t)&eglSwapInterval) interval_fn = NULL;
         }
         if (!swap_fn || !interval_fn) {
-            void* libegl = dlopen("libEGL.so", RTLD_GLOBAL | RTLD_LAZY);
+            const char* env_egl = getenv("LIBGL_EGL");
+            void* libegl = (env_egl && env_egl[0] != '\0') ? dlopen(env_egl, RTLD_LAZY) : NULL;
+            if (!libegl) {
+                libegl = dlopen("libEGL.so", RTLD_LAZY);
+            }
             if (libegl) {
                 if (!swap_fn) {
                     swap_fn = (eglSwapBuffers_t)dlsym(libegl, "eglSwapBuffers");
@@ -129,9 +171,9 @@ static void refresh_real_egl_hooks(void) {
             interval_fn = (eglSwapInterval_t)dlsym(RTLD_NEXT, "eglSwapInterval");
             if (interval_fn == (eglSwapInterval_t)&eglSwapInterval) interval_fn = NULL;
         }
-        s_real_eglSwapBuffers = swap_fn;
-        s_real_eglSwapInterval = interval_fn;
-        s_cached_egl_handle = egl_handle;
+        __atomic_store_n(&s_real_eglSwapBuffers, swap_fn, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_eglSwapInterval, interval_fn, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_cached_egl_handle, egl_handle, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&s_egl_resolve_mutex);
 }
@@ -140,11 +182,14 @@ __attribute__((visibility("default")))
 EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surf) {
     refresh_real_egl_hooks();
 
-    libre_on_present_swap();
-    libre_adpf_report_swap();
+    if (t_swap_hook_depth == 0) {
+        libre_on_present_swap();
+        libre_adpf_report_swap();
+    }
 
-    if (s_real_eglSwapBuffers) {
-        return s_real_eglSwapBuffers(dpy, surf);
+    eglSwapBuffers_t real_swap = __atomic_load_n(&s_real_eglSwapBuffers, __ATOMIC_ACQUIRE);
+    if (real_swap) {
+        return real_swap(dpy, surf);
     }
     return EGL_TRUE;
 }
@@ -153,8 +198,16 @@ __attribute__((visibility("default")))
 EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval) {
     refresh_real_egl_hooks();
 
-    if (s_real_eglSwapInterval) {
-        return s_real_eglSwapInterval(dpy, interval);
+    const char* uncapped = getenv("LIBRE_UNCAPPED_FPS");
+    const char* force_vsync = getenv("FORCE_VSYNC");
+    bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcmp(force_vsync, "true") == 0);
+    if (!vsync_forced && uncapped && (strcmp(uncapped, "1") == 0 || strcmp(uncapped, "true") == 0)) {
+        interval = 0;
+    }
+
+    eglSwapInterval_t real_interval = __atomic_load_n(&s_real_eglSwapInterval, __ATOMIC_ACQUIRE);
+    if (real_interval) {
+        return real_interval(dpy, interval);
     }
     return EGL_TRUE;
 }
@@ -266,15 +319,17 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeRecordFrame(
     (void)env;
     (void)clazz;
     uint64_t now_ns = get_current_time_ns();
-    // If native present swap was invoked within 250ms, defer to native present to avoid double counting
-    if (s_last_native_present_ns > 0 && (now_ns - s_last_native_present_ns) < 250000000ULL) {
-        return;
-    }
 
     if (delta_ms <= 0.001f) delta_ms = 0.001f;
     if (delta_ms > 1000.0f) delta_ms = 1000.0f;
 
     pthread_mutex_lock(&s_telemetry_mutex);
+    // If native present swap was invoked within 250ms, defer to native present to avoid double counting
+    if (s_last_native_present_ns > 0 && now_ns >= s_last_native_present_ns &&
+        (now_ns - s_last_native_present_ns) < 250000000ULL) {
+        pthread_mutex_unlock(&s_telemetry_mutex);
+        return;
+    }
     s_frame_times[s_head] = delta_ms;
     s_head = (s_head + 1) % TELEMETRY_WINDOW;
     if (s_count < TELEMETRY_WINDOW) s_count++;
@@ -308,17 +363,28 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeComputeTelemetryPacked(
     int count = 0;
     int head = 0;
     uint64_t total_frames = 0;
+    uint64_t last_present_ns = 0;
+    uint64_t win_start_ns = 0;
+    uint32_t win_frames = 0;
+    float measured_f3_fps = 0.0f;
 
     pthread_mutex_lock(&s_telemetry_mutex);
     count = s_count;
     head = s_head;
     total_frames = s_total_frames;
+    last_present_ns = s_last_native_present_ns;
+    win_start_ns = s_fps_window_start_ns;
+    win_frames = s_fps_window_frames;
+    measured_f3_fps = s_f3_measured_fps;
     if (count > 0) {
         memcpy(local_frames, s_frame_times, (size_t)count * sizeof(float));
     }
     pthread_mutex_unlock(&s_telemetry_mutex);
 
-    if (count > 0) {
+    uint64_t now_ns = get_current_time_ns();
+    bool has_live_game_swap = (last_present_ns > 0 && now_ns >= last_present_ns && (now_ns - last_present_ns) < 1500000000ULL);
+
+    if (count > 0 && (has_live_game_swap || last_present_ns == 0)) {
         float sum = 0.0f;
         float min_val = 100000.0f;
         float max_val = 0.0f;
@@ -333,7 +399,20 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeComputeTelemetryPacked(
         }
 
         float avg_delta = sum / (float)count;
-        fps = avg_delta > 0.0f ? (1000.0f / avg_delta) : 0.0f;
+        float avg_fps = avg_delta > 0.0f ? (1000.0f / avg_delta) : 0.0f;
+
+        if (has_live_game_swap) {
+            if (measured_f3_fps > 0.0f) {
+                fps = measured_f3_fps;
+            } else if (win_start_ns > 0 && now_ns > win_start_ns && win_frames > 0) {
+                float elapsed_s = (float)(now_ns - win_start_ns) / 1000000000.0f;
+                fps = elapsed_s >= 0.05f ? ((float)win_frames / elapsed_s) : avg_fps;
+            } else {
+                fps = avg_fps;
+            }
+        } else {
+            fps = avg_fps;
+        }
 
         // Frame Jitter calculation (Mean Absolute Deviation in ms)
         float jitter_sum = 0.0f;

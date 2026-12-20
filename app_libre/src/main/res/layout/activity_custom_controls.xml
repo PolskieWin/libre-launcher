@@ -27,12 +27,14 @@
 		<TextView
 			android:layout_width="wrap_content"
 			android:layout_height="wrap_content"
-			android:layout_alignParentRight="true"
+			android:layout_marginTop="12dp"
 			android:padding="8dp"
 			android:textAppearance="?attr/textAppearanceBodySmall"
 			android:textColor="?attr/colorOnSurfaceVariant"
 			android:text="@string/hint_control_mapping"
+			app:layout_constraintStart_toStartOf="parent"
 			app:layout_constraintEnd_toEndOf="parent"
+			app:layout_constraintHorizontal_bias="0.38"
 			app:layout_constraintTop_toBottomOf="@id/drawer_button" />
 
 		<git.artdeell.mojo.input.ControlLayout

@@ -1,6 +1,7 @@
 package git.artdeell.mojo.utils;
 
 import org.apache.commons.io.IOUtils;
+import org.libre.launcher.RustExtractor;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -14,6 +15,32 @@ import java.util.zip.ZipOutputStream;
 import java.util.zip.ZipInputStream;
 
 public class ZipUtils {
+    private static final long MAX_EXTRACTED_BYTES = 2L * 1024L * 1024L * 1024L;
+    private static final int RUST_ERR_UNSAFE_PATH = -10;
+    private static final int RUST_ERR_ZIP_BOMB = -11;
+
+    private static long copyBounded(InputStream input, OutputStream output, long remainingBudget) throws IOException {
+        byte[] buf = new byte[64 * 1024];
+        long total = 0;
+        int n;
+        while ((n = input.read(buf)) != -1) {
+            total += n;
+            if (total > remainingBudget) {
+                throw new IOException("Archive exceeds extraction byte budget");
+            }
+            output.write(buf, 0, n);
+        }
+        return total;
+    }
+
+    private static String normalizeDirPrefix(String dirName) {
+        if (dirName == null) return "";
+        String p = dirName.replace('\\', '/');
+        while (p.startsWith("/")) p = p.substring(1);
+        while (p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        return p.isEmpty() ? "" : p + "/";
+    }
+
     /**
      * Gets an InputStream for a given ZIP entry, throwing an IOException if the ZIP entry does not
      * exist.
@@ -39,18 +66,44 @@ public class ZipUtils {
      * @throws IOException if it was not possible to create a directory or file extraction failed
      */
     public static void zipExtract(ZipFile zipFile, String dirName, File destination) throws IOException {
-        Enumeration<? extends ZipEntry> zipEntries = zipFile.entries();
+        String normalizedPrefix = normalizeDirPrefix(dirName);
+        if (RustExtractor.isAvailable()) {
+            String zipPath = zipFile.getName();
+            if (zipPath != null && !zipPath.isEmpty()) {
+                int rc = normalizedPrefix.isEmpty()
+                        ? RustExtractor.extractZip(zipPath, destination.getAbsolutePath())
+                        : RustExtractor.extractSubdir(zipPath, normalizedPrefix, destination.getAbsolutePath());
+                if (rc == 0) return;
+                if (rc == RUST_ERR_UNSAFE_PATH) {
+                    throw new IOException("Blocked unsafe ZIP entry path or symlink in " + zipPath);
+                }
+                if (rc == RUST_ERR_ZIP_BOMB) {
+                    throw new IOException("Archive exceeds extraction byte budget: " + zipPath);
+                }
+            }
+        }
+        FileUtils.ensureDirectory(destination);
+        String canonicalDest = destination.getCanonicalPath();
+        String canonicalPrefix = canonicalDest.endsWith(File.separator)
+                ? canonicalDest : canonicalDest + File.separator;
 
-        int dirNameLen = dirName.length();
+        long remainingBudget = MAX_EXTRACTED_BYTES;
+        Enumeration<? extends ZipEntry> zipEntries = zipFile.entries();
+        int dirNameLen = normalizedPrefix.length();
         while(zipEntries.hasMoreElements()) {
             ZipEntry zipEntry = zipEntries.nextElement();
-            String entryName = zipEntry.getName();
-            if(!entryName.startsWith(dirName) || zipEntry.isDirectory()) continue;
-            File zipDestination = new File(destination, entryName.substring(dirNameLen));
+            String entryName = zipEntry.getName().replace('\\', '/');
+            if(!entryName.startsWith(normalizedPrefix) || zipEntry.isDirectory()) continue;
+            String relative = entryName.substring(dirNameLen);
+            if (relative.isEmpty()) continue;
+            File zipDestination = new File(destination, relative);
+            if (!zipDestination.getCanonicalPath().startsWith(canonicalPrefix)) {
+                throw new IOException("Blocked unsafe ZIP entry path: " + entryName);
+            }
             FileUtils.ensureParentDirectory(zipDestination);
             try (InputStream inputStream = zipFile.getInputStream(zipEntry);
                  OutputStream outputStream = new FileOutputStream(zipDestination)) {
-                IOUtils.copy(inputStream, outputStream);
+                remainingBudget -= copyBounded(inputStream, outputStream, remainingBudget);
             }
         }
     }
@@ -62,14 +115,26 @@ public class ZipUtils {
      * @throws IOException if file extraction failed
      */
     public static void zipStreamExtract(ZipInputStream inputStream, File destination) throws IOException {
+        FileUtils.ensureDirectory(destination);
+        String canonicalDest = destination.getCanonicalPath();
+        String canonicalPrefix = canonicalDest.endsWith(File.separator)
+                ? canonicalDest : canonicalDest + File.separator;
+
+        long remainingBudget = MAX_EXTRACTED_BYTES;
         ZipEntry entry;
         while((entry = inputStream.getNextEntry()) != null) {
+            File target = new File(destination, entry.getName().replace('\\', '/'));
+            String canonicalTarget = target.getCanonicalPath();
+            if (!canonicalTarget.equals(canonicalDest) && !canonicalTarget.startsWith(canonicalPrefix)) {
+                throw new IOException("Blocked unsafe ZIP entry path: " + entry.getName());
+            }
             if(entry.isDirectory()) {
-                FileUtils.ensureDirectory(new File(destination, entry.getName()));
+                FileUtils.ensureDirectory(target);
                 continue;
             }
-            try(FileOutputStream fs = new FileOutputStream(new File(destination, entry.getName()))) {
-                IOUtils.copy(inputStream, fs);
+            FileUtils.ensureParentDirectory(target);
+            try(FileOutputStream fs = new FileOutputStream(target)) {
+                remainingBudget -= copyBounded(inputStream, fs, remainingBudget);
             }
         }
     }
