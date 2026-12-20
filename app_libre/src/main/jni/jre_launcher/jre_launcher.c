@@ -13,6 +13,7 @@
 #include "utils.h"
 #include "load_stages.h"
 #include "elf_hinter.h"
+#include <mojoexec.h>
 
 #define TAG __FILE_NAME__
 #include "log.h"
@@ -274,9 +275,21 @@ Java_git_artdeell_mojo_utils_jre_JavaRunner_nativeLoadJVM(JNIEnv *env, jclass cl
 
     hookExec(vm_env);
 
-    // Promote libmojort.so to RTLD_GLOBAL before main() so Java 25 FFM SymbolLookup.defaultLookup()
-    // resolves setutxent/getutxent/endutxent even if OSHI runs before liblwjgl.so is loaded.
+    // Promote libmojort.so and libutxent_shim.so to RTLD_GLOBAL (in both app and mojoexec
+    // linker namespaces) before main() so Java 25 FFM SymbolLookup.defaultLookup() resolves
+    // setutxent/getutxent/endutxent even if OSHI runs before liblwjgl.so is loaded.
     dlopen("libmojort.so", RTLD_NOLOAD | RTLD_GLOBAL);
+    const char* libDir = mojo_get_native_lib_dir();
+    if (libDir != NULL && libDir[0] != '\0') {
+        char mojortPath[512];
+        snprintf(mojortPath, sizeof(mojortPath), "%s/libmojort.so", libDir);
+        dlopen(mojortPath, RTLD_NOLOAD | RTLD_GLOBAL);
+        mojoexec_dlopen(mojortPath, RTLD_NOW | RTLD_GLOBAL);
+        char shimPath[512];
+        snprintf(shimPath, sizeof(shimPath), "%s/libutxent_shim.so", libDir);
+        dlopen(shimPath, RTLD_NOW | RTLD_GLOBAL);
+        mojoexec_dlopen(shimPath, RTLD_NOW | RTLD_GLOBAL);
+    }
 
     jobjectArray vm_appArgs = hstr_to_jni(vm_env, appArgs, true);
 

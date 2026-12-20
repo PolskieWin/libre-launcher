@@ -514,7 +514,7 @@ public class GameRunner {
         javaArgList.add("-Djna.boot.library.path=" + fullLibraryPath);
         javaArgList.add("-Djna.tmpdir=" + jnaTmpDir.getAbsolutePath());
         javaArgList.add("-Dio.netty.native.workdir=" + nettyWorkDir.getAbsolutePath());
-        javaArgList.add("-Dorg.lwjgl.librarypath=" + versionSpecificNativesDir.getAbsolutePath());
+        javaArgList.add("-Dorg.lwjgl.librarypath=" + fullLibraryPath);
         javaArgList.add("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + lwjglExtractDir.getAbsolutePath());
 
         if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
