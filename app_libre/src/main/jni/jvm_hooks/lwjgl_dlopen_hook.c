@@ -276,7 +276,7 @@ typedef struct {
     uint8_t conformanceVersion[4];
 } LibreVkPhysicalDeviceDriverProperties;
 
-static const char* const kLibreVulkanBrandingPrefix = "LibreMobile-4.00 | ";
+static const char* const kLibreVulkanBrandingPrefix = "LibreMobile-4.30 | ";
 
 static PFN_vkGetInstanceProcAddr s_orig_vkGetInstanceProcAddr = NULL;
 static PFN_vkGetDeviceProcAddr s_orig_vkGetDeviceProcAddr = NULL;

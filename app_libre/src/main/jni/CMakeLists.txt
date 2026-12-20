@@ -85,9 +85,16 @@ add_library(mojort SHARED
         libre_controls_jni.c
         preboot_scanner.c
         libremobile/libremobile.cpp
+        libremobile/glsl_patcher.cpp
+        libremobile/shader_cache_prewarm.cpp
 )
 
-set_source_files_properties(libremobile/libremobile.cpp PROPERTIES COMPILE_FLAGS "-Oz -flto -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti -fno-exceptions")
+set_source_files_properties(
+        libremobile/libremobile.cpp
+        libremobile/glsl_patcher.cpp
+        libremobile/shader_cache_prewarm.cpp
+        PROPERTIES COMPILE_FLAGS "-Oz -flto -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti -fno-exceptions"
+)
 
 target_include_directories(mojort PRIVATE . mojoexec/include mojoexec)
 target_compile_options(mojort PRIVATE -fdata-sections -ffunction-sections)

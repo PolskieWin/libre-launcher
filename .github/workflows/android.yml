@@ -358,6 +358,7 @@ jobs:
             - **Auto-Stop on Low Storage**: Safely stops direct recording at `<250 MB` free space (saving the MP4 intact) and blocks replay saves below `<150 MB`.
             - **Upgraded Mod Conflict Checker (`PrebootScanner`)**: Detects explicit `breaks`/`conflicts`/Forge `type = "incompatible"`, wrong mod loaders, Minecraft version mismatches (Fabric SemVer, Maven ranges, and `26.x` calendar versions), corrupt/truncated JARs, expanded hard-conflict pairs, and nested Forge/NeoForge `META-INF/jarjar/*.jar` manifests.
             - **Dynamic Material 3 Warning Dialog**: Replaced hardcoded Copper dialog theme with active Material 3 colors plus `[CONFLICT]` / `[ERROR]` labels and issue count.
+            - **LibreMobile v4.30 Integrated**: Async single-file shader cache pre-warming (`512M` default / `1G` for Distant Horizons & Voxy), `CAP_AUTO_GLSL_PRECISION` single-pass `glShaderSource` rewriter (FNV-1a skip cache + 4 × 64 KB cell pool), expanded `compat/list.txt` (`RULE_V1`), and Mali/Immortalis TBDR `glFinish`→`glFlush` + `glInvalidateFramebuffer` discard.
 
             Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
             Commit: ${{ github.sha }}

@@ -1,4 +1,6 @@
 #include "libremobile.h"
+#include "glsl_patcher.h"
+#include "shader_cache_prewarm.h"
 
 #include <android/log.h>
 #include <sys/resource.h>
@@ -20,7 +22,7 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
-#define LIBREMOBILE_BRAND_VERSION "4.00"
+#define LIBREMOBILE_BRAND_VERSION "4.30"
 
 #define GL_VENDOR                   0x1F00u
 #define GL_RENDERER                 0x1F01u
@@ -37,6 +39,12 @@
 #define GL_SHADER_IMAGE_ACCESS_BARRIER_BIT  0x00000020u
 #define GL_BUFFER_UPDATE_BARRIER_BIT        0x00000200u
 #define GL_SHADER_STORAGE_BARRIER_BIT       0x00002000u
+#define GL_SHADER_TYPE                      0x8B4Fu
+#define GL_FRAGMENT_SHADER                  0x8B30u
+#define GL_FRAMEBUFFER                      0x8D40u
+#define GL_DRAW_FRAMEBUFFER_BINDING         0x8CA6u
+#define GL_DEPTH                            0x1801u
+#define GL_STENCIL                          0x1802u
 
 typedef unsigned char GLubyte;
 typedef unsigned int GLenum;
@@ -53,6 +61,12 @@ typedef void (*PFNGLMEMORYBARRIERPROC)(GLbitfield);
 typedef void (*PFNGLBLITFRAMEBUFFERPROC)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 typedef void (*PFNGLLINEWIDTHPROC)(GLfloat);
 typedef void (*PFNGLPOLYGONOFFSETPROC)(GLfloat, GLfloat);
+typedef void (*PFNGLSHADERSOURCEPROC)(GLuint, GLsizei, const char* const*, const GLint*);
+typedef void (*PFNGLGETSHADERIVPROC)(GLuint, GLenum, GLint*);
+typedef void (*PFNGLGETINTEGERVPROC)(GLenum, GLint*);
+typedef void (*PFNGLINVALIDATEFRAMEBUFFERPROC)(GLenum, GLsizei, const GLenum*);
+typedef void (*PFNGLFLUSHPROC)(void);
+typedef void (*PFNGLFINISHPROC)(void);
 
 // ADPF function prototypes from libandroid.so (API 33+)
 struct APerformanceHintManager;
@@ -90,6 +104,13 @@ static PFNGLMEMORYBARRIERPROC s_real_glMemoryBarrier = NULL;
 static PFNGLBLITFRAMEBUFFERPROC s_real_glBlitFramebuffer = NULL;
 static PFNGLLINEWIDTHPROC s_real_glLineWidth = NULL;
 static PFNGLPOLYGONOFFSETPROC s_real_glPolygonOffset = NULL;
+static PFNGLSHADERSOURCEPROC s_real_glShaderSource = NULL;
+static PFNGLGETSHADERIVPROC s_real_glGetShaderiv = NULL;
+static PFNGLGETINTEGERVPROC s_real_glGetIntegerv = NULL;
+static PFNGLINVALIDATEFRAMEBUFFERPROC s_real_glInvalidateFramebuffer = NULL;
+static PFNGLFLUSHPROC s_real_glFlush = NULL;
+static PFNGLFINISHPROC s_real_glFinish = NULL;
+static std::atomic<bool> s_is_mali_gpu{false};
 
 extern "C" __attribute__((visibility("default")))
 void LibreMobile_SetCapabilityMask(uint64_t mask) {
@@ -284,6 +305,12 @@ static void refresh_egl_handles() {
         s_real_glBlitFramebuffer = NULL;
         s_real_glLineWidth = NULL;
         s_real_glPolygonOffset = NULL;
+        s_real_glShaderSource = NULL;
+        s_real_glGetShaderiv = NULL;
+        s_real_glGetIntegerv = NULL;
+        s_real_glInvalidateFramebuffer = NULL;
+        s_real_glFlush = NULL;
+        s_real_glFinish = NULL;
         PFNEGLGETPROCADDRESSPROC egpa = (PFNEGLGETPROCADDRESSPROC)dlsym(handle, "eglGetProcAddress");
         if (egpa && egpa != (PFNEGLGETPROCADDRESSPROC)&eglGetProcAddress && egpa != (PFNEGLGETPROCADDRESSPROC)&libre_eglGetProcAddress) {
             s_real_eglGetProcAddress = egpa;
@@ -408,10 +435,83 @@ static void libre_cap_glPolygonOffset(GLfloat factor, GLfloat units) {
     s_real_glPolygonOffset(factor, units);
 }
 
+static void libre_cap_glShaderSource(GLuint shader, GLsizei count, const char* const* string, const GLint* length) {
+    if (!s_real_glShaderSource) {
+        void* fn = resolve_real_gl_symbol("glShaderSource");
+        if (fn && fn != (void*)&libre_cap_glShaderSource) {
+            s_real_glShaderSource = (PFNGLSHADERSOURCEPROC)fn;
+        }
+    }
+    if (!s_real_glShaderSource) return;
+
+    uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
+    if ((caps & CAP_AUTO_GLSL_PRECISION) == 0 || count <= 0 || !string) {
+        s_real_glShaderSource(shader, count, string, length);
+        return;
+    }
+
+    if (!s_real_glGetShaderiv) {
+        s_real_glGetShaderiv = (PFNGLGETSHADERIVPROC)resolve_real_gl_symbol("glGetShaderiv");
+    }
+    GLint shader_type = 0;
+    if (s_real_glGetShaderiv) {
+        s_real_glGetShaderiv(shader, GL_SHADER_TYPE, &shader_type);
+    }
+    bool is_fragment = (shader_type == (GLint)GL_FRAGMENT_SHADER);
+    bool is_mali = s_is_mali_gpu.load(std::memory_order_acquire);
+    bool force_core_330 = (caps & CAP_FORCE_CORE_PROFILE_330) != 0;
+
+    libre::PatchedShader patched{};
+    if (libre::maybe_patch_glsl_source(count, string, length, is_fragment, is_mali, force_core_330, &patched)) {
+        const char* patched_ptr = patched.data;
+        GLint patched_len = patched.length;
+        s_real_glShaderSource(shader, 1, &patched_ptr, &patched_len);
+        libre::release_patched_shader(&patched);
+        return;
+    }
+    s_real_glShaderSource(shader, count, string, length);
+}
+
+static void libre_cap_glFinish(void) {
+    if (!s_real_glFinish) {
+        void* fn = resolve_real_gl_symbol("glFinish");
+        if (fn && fn != (void*)&libre_cap_glFinish) s_real_glFinish = (PFNGLFINISHPROC)fn;
+    }
+    if (!s_real_glFlush) {
+        void* fn = resolve_real_gl_symbol("glFlush");
+        if (fn && fn != (void*)&libre_cap_glFlush) s_real_glFlush = (PFNGLFLUSHPROC)fn;
+    }
+    const char* allow_finish = getenv("LIBRE_ALLOW_GLFINISH");
+    bool finish_allowed = allow_finish && (strcmp(allow_finish, "1") == 0 || strcasecmp(allow_finish, "true") == 0);
+    if (s_is_mali_gpu.load(std::memory_order_acquire) && !finish_allowed) {
+        if (s_real_glFlush) s_real_glFlush();
+        return;
+    }
+    if (s_real_glFinish) s_real_glFinish();
+}
+
+static void tbdr_invalidate_default_depth_stencil(void) {
+    if (!s_is_mali_gpu.load(std::memory_order_acquire)) return;
+    if (!s_real_glInvalidateFramebuffer) {
+        s_real_glInvalidateFramebuffer = (PFNGLINVALIDATEFRAMEBUFFERPROC)resolve_real_gl_symbol("glInvalidateFramebuffer");
+    }
+    if (!s_real_glGetIntegerv) {
+        s_real_glGetIntegerv = (PFNGLGETINTEGERVPROC)resolve_real_gl_symbol("glGetIntegerv");
+    }
+    if (!s_real_glInvalidateFramebuffer || !s_real_glGetIntegerv) return;
+    GLint draw_fbo = -1;
+    s_real_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fbo);
+    if (draw_fbo == 0) {
+        static const GLenum kDiscardAttachments[2] = { GL_DEPTH, GL_STENCIL };
+        s_real_glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, kDiscardAttachments);
+    }
+}
+
 static void init_libremobile_pointers_internal() {
     const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
     s_libre_mobile_active = (lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0));
     LibreMobile_InitCapabilitiesFromEnv();
+    libre::start_shader_cache_prewarm();
 
     refresh_egl_handles();
 
@@ -501,6 +601,9 @@ const unsigned char* libre_glGetString(unsigned int name) {
         pthread_mutex_lock(&s_branding_mutex);
         const char* raw_c = (const char*)raw;
         if (raw_c && raw_c[0] != '\0') {
+            if (strcasestr(raw_c, "Mali") != NULL || strcasestr(raw_c, "Immortalis") != NULL || strcasestr(raw_c, "ARM") != NULL) {
+                s_is_mali_gpu.store(true, std::memory_order_release);
+            }
             if (strstr(raw_c, "LibreMobile-") != NULL) {
                 snprintf(s_branded_renderer, sizeof(s_branded_renderer), "%s", raw_c);
             } else {
@@ -568,6 +671,7 @@ const unsigned char* glGetString(unsigned int name) {
 extern "C" __attribute__((visibility("default")))
 void libre_adpf_report_swap() {
     ensure_initialized();
+    tbdr_invalidate_default_depth_stencil();
 
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -686,6 +790,20 @@ void* libre_eglGetProcAddress(const char* procname) {
                 return (void*)&libre_cap_glPolygonOffset;
             }
         }
+        if ((caps & CAP_AUTO_GLSL_PRECISION) && strcmp(procname, "glShaderSource") == 0) {
+            void* real_fn = resolve_real_gl_symbol(procname);
+            if (real_fn && real_fn != (void*)&libre_cap_glShaderSource) {
+                s_real_glShaderSource = (PFNGLSHADERSOURCEPROC)real_fn;
+                return (void*)&libre_cap_glShaderSource;
+            }
+        }
+    }
+    if (s_is_mali_gpu.load(std::memory_order_acquire) && strcmp(procname, "glFinish") == 0) {
+        void* real_fn = resolve_real_gl_symbol(procname);
+        if (real_fn && real_fn != (void*)&libre_cap_glFinish) {
+            s_real_glFinish = (PFNGLFINISHPROC)real_fn;
+            return (void*)&libre_cap_glFinish;
+        }
     }
 
     void* ptr = resolve_real_gl_symbol(procname);
@@ -738,7 +856,10 @@ static void apply_common_mobile_optimizations() {
     const char* glthread_opt = getenv("LIBRE_GLTHREAD");
     setenv("mesa_glthread", (glthread_opt && (strcmp(glthread_opt, "1") == 0 || strcasecmp(glthread_opt, "true") == 0)) ? "true" : "false", 0);
     setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", 0);
+    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
+    setenv("MESA_GLSL_CACHE_MAX_SIZE", "512M", 0);
     setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
+    libre::start_shader_cache_prewarm();
     setenv("vblank_mode", "0", 0);
     setenv("LIBRE_UNCAPPED_FPS", "1", 0);
     setenv("ZINK_DESCRIPTORS", "auto", 0);
@@ -805,6 +926,7 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
             unsetenv("TU_DEBUG");
         }
     } else if (isMali) {
+        s_is_mali_gpu.store(true, std::memory_order_release);
         LOGI("Configuring MediaTek / ARM Mali-Immortalis profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
@@ -850,4 +972,9 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeGetActiveC
     (void)env;
     (void)clazz;
     return (jlong)LibreMobile_GetActiveCapabilities();
+}
+
+__attribute__((destructor))
+static void libre_mobile_on_unload() {
+    libre::stop_shader_cache_prewarm();
 }

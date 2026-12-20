@@ -128,15 +128,15 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
         }
 
-        // 2GB High-Performance Persistent Shader Cache
+        // 512M High-Performance Single-File Persistent Shader Cache (compat/list.txt overrides to 1G for DH/Voxy)
         File cacheDir = Tools.DIR_CACHE;
         if (cacheDir != null) {
             File shaderDir = new File(cacheDir, "libre_shaders");
             if (!shaderDir.exists()) shaderDir.mkdirs();
             envMap.put("MESA_GLSL_CACHE_DIR", shaderDir.getAbsolutePath());
             envMap.put("MESA_SHADER_CACHE_DIR", shaderDir.getAbsolutePath());
-            envMap.put("MESA_SHADER_CACHE_MAX_SIZE", "2048M");
-            envMap.put("MESA_GLSL_CACHE_MAX_SIZE", "2048M");
+            envMap.put("MESA_SHADER_CACHE_MAX_SIZE", "512M");
+            envMap.put("MESA_GLSL_CACHE_MAX_SIZE", "512M");
         }
 
         // Apply Layer 2 compat manifest env overrides last so they are not clobbered by defaults

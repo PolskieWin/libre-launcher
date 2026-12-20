@@ -1,6 +1,6 @@
 Release v4.20:
+- LibreMobile v4.30: async shader pre-warm (512M/1G), GLSL patcher, TBDR optimizations & expanded compat/list.txt
 - Per-instance resolution presets & custom WxH in Instance Editor
-- OpenSL ES / AAudio audio tee default (no screenshare prompt) + optional Android Built-in button (fewer bugs, lower delay)
-- Custom recorder Resolution, FPS (30-120) & Bitrate (1-50 Mbps) + dynamic Replay RAM hint
-- Auto-stop recording on low storage (<250 MB) & safe replay save guard (<150 MB)
-- Upgraded mod conflict checker (breaks/conflicts, loader & MC mismatch, corrupt JARs, Jar-in-Jar)
+- OpenSL audio tee default + optional Android Built-in button (fewer bugs, lower delay)
+- Custom recorder Res/FPS/Bitrate + low-storage auto-stop (<250 MB)
+- Upgraded mod conflict checker (breaks, loader/MC mismatch, corrupt JARs, Jar-in-Jar)

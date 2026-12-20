@@ -30,6 +30,7 @@ object LibreMobileCompatibilityManager {
     const val MASK_POLYGON_OFFSET    = 0x00000008L
     const val MASK_CORE_PROFILE_330  = 0x00000010L
     const val MASK_IGNORE_DSA        = 0x00000020L
+    const val MASK_AUTO_GLSL_PRECISION = 0x00000040L
 
     // Strict allowlist of graphics/compatibility environment keys accepted from list.txt
     private val ALLOWED_ENV_PREFIXES = listOf(
@@ -270,6 +271,7 @@ object LibreMobileCompatibilityManager {
         "POLYGON_OFFSET_FIX" -> MASK_POLYGON_OFFSET
         "FORCE_CORE_PROFILE_330" -> MASK_CORE_PROFILE_330
         "IGNORE_UNSUPPORTED_DSA" -> MASK_IGNORE_DSA
+        "AUTO_GLSL_PRECISION" -> MASK_AUTO_GLSL_PRECISION
         else -> 0L
     }
 
