@@ -2,13 +2,13 @@
 
 <p align="center">
   <img src="./app_libre/src/main/ic_launcher-playstore.png" width="128" height="128" alt="Libre Launcher (Android) logo"><br>
-  <b>27.4 MB Open-Source Minecraft: Java Edition Launcher for Android</b><br>
+  <b>33.7 MB Open-Source Minecraft: Java Edition Launcher for Android</b><br>
   <i>Pure Rust native controls &bull; Official Microsoft OAuth &bull; Zero telemetry &bull; 100% built from source</i>
 </p>
 
 <p align="center">
   <a href="https://github.com/PolskieWin/libre-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/PolskieWin/libre-launcher?label=Release&color=blue" alt="GitHub Release"></a>
-  <a href="https://github.com/PolskieWin/libre-launcher/releases/latest"><img src="https://img.shields.io/badge/Lite%20APK-27.4%20MB-brightgreen?logo=android" alt="Lite APK 27.4 MB"></a>
+  <a href="https://github.com/PolskieWin/libre-launcher/releases/latest"><img src="https://img.shields.io/badge/Lite%20APK-33.7%20MB-brightgreen?logo=android" alt="Lite APK 33.7 MB"></a>
   <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/58168"><img src="https://img.shields.io/badge/F--Droid-MR%20!58168-blue?logo=f-droid" alt="F-Droid MR"></a>
   <a href="https://discord.gg/KJpCVzRzRy"><img src="https://img.shields.io/badge/Discord-Join%20Community-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
   <img src="https://img.shields.io/badge/License-LGPLv3-blue" alt="License: LGPLv3">
@@ -23,17 +23,17 @@
 
 ## Download (Recommended)
 
-- **Recommended — [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — significantly smaller than Copper Launcher's 115.9 MB APK and PojavLauncher's 176 MB APK)*
+- **Recommended — [Download Lite APK (33.7 MB)](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — 3.4x smaller than Copper Launcher's 115.9 MB APK and 5.2x smaller than PojavLauncher's 176 MB APK)*
 - **Automatic Updates — [Install via Obtainium (1-Tap)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.libre.launcher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPolskieWin%2Flibre-launcher%22%2C%22author%22%3A%22PolskieWin%22%2C%22name%22%3A%22Libre%20Launcher%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22stripped%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%7D%22%7D)**
 
 <details>
-<summary>Other APK Builds &amp; Channels (Full 97.1 MB &bull; No-Runtime 27.2 MB &bull; F-Droid)</summary>
+<summary>Other APK Builds &amp; Channels (Full 118.1 MB &bull; No-Runtime 33.4 MB &bull; F-Droid)</summary>
 
 | Build | Size | Best For | Download |
 |---|---:|---|---|
-| **Lite (`stripped`)** | **27.4 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk) |
-| **Full (`full`)** | **97.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-full-release.apk) |
-| **No-Runtime (`noruntime`)** | **27.2 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-noruntime-release.apk) |
+| **Lite (`stripped`)** | **33.7 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk) |
+| **Full (`full`)** | **118.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-full-release.apk) |
+| **No-Runtime (`noruntime`)** | **33.4 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-noruntime-release.apk) |
 | **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/SHA256SUMS.txt) |
 
 </details>
@@ -46,7 +46,7 @@
 
 | Capability | Libre Launcher | Typical Android Forks |
 |---|---|---|
-| **Base Download** | **27.4 MB Lite** / 97.1 MB Full | 115–176+ MB monolithic APK |
+| **Base Download** | **33.7 MB Lite** / 118.1 MB Full | 115–176+ MB monolithic APK |
 | **Account Safety** | **Official Microsoft OAuth only** (zero token-stealing risk, zero telemetry) | Often mixes unofficial/offline auth paths |
 | **Touch Pipeline** | **Native Rust (`libre_controls`)**, <2 ms latency, sprint debounce, EMA aim | Legacy Java touch dispatch |
 | **Crash Prevention** | **Native Pre-Boot Mod &amp; Renderer Scanner** catches crashes before JVM boot | Crashes after full JVM startup |
