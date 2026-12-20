@@ -479,7 +479,7 @@ static void libre_cap_glFinish(void) {
     }
     if (!s_real_glFlush) {
         void* fn = resolve_real_gl_symbol("glFlush");
-        if (fn && fn != (void*)&libre_cap_glFlush) s_real_glFlush = (PFNGLFLUSHPROC)fn;
+        if (fn) s_real_glFlush = (PFNGLFLUSHPROC)fn;
     }
     const char* allow_finish = getenv("LIBRE_ALLOW_GLFINISH");
     bool finish_allowed = allow_finish && (strcmp(allow_finish, "1") == 0 || strcasecmp(allow_finish, "true") == 0);
