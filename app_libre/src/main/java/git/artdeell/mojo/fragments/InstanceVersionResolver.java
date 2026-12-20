@@ -5,6 +5,8 @@ import git.artdeell.mojo.Tools;
 import git.artdeell.mojo.instances.Instance;
 import git.artdeell.mojo.instances.Instances;
 import git.artdeell.mojo.modding.forge.ForgelikeUtils;
+import org.libre.launcher.RustManifestParser;
+import com.google.gson.JsonObject;
 
 /**
  * Infers an instance's plain Minecraft version (e.g. "1.20.1") and mod loader
@@ -75,6 +77,16 @@ final class InstanceVersionResolver {
         // The version JSON of every mod loader install here names the vanilla version it is built on.
         // Read it without resolving the parent: the vanilla version may not be downloaded yet,
         // which made the full resolution fail and left the version undetected.
+        try {
+            if (RustManifestParser.isAvailable()) {
+                String jsonPath = Tools.DIR_HOME_VERSION + "/" + versionId + "/" + versionId + ".json";
+                JsonObject summary = RustManifestParser.parseVersionSummary(jsonPath);
+                String inheritsFrom = RustManifestParser.getStringOrNull(summary, "inheritsFrom");
+                if (inheritsFrom != null && !inheritsFrom.isEmpty()) {
+                    return inheritsFrom;
+                }
+            }
+        } catch (Exception ignored) {}
         try {
             JVersionList.Version info = Tools.getVersionInfo(versionId, true);
             if (info != null && info.inheritsFrom != null && !info.inheritsFrom.isEmpty()) {

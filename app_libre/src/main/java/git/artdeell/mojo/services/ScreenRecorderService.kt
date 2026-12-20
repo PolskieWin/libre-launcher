@@ -1,5 +1,8 @@
 package git.artdeell.mojo.services
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -7,14 +10,21 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaScannerConnection
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -32,6 +42,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.DisplayMetrics
@@ -51,6 +62,7 @@ import git.artdeell.mojo.Tools
 import git.artdeell.mojo.game.GameActivity
 import git.artdeell.mojo.game.GameView
 import git.artdeell.mojo.utils.NotificationUtils
+import org.libre.launcher.RustReplayBuffer
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -67,13 +79,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Pure game-surface hardware video recorder and opt-in H.264 Replay Buffer.
- *
- * Captures ONLY the Minecraft SurfaceView/TextureView layer (zero touch controls, telemetry pill,
- * toasts, or context menu drawer) into a hardware MediaCodec (video/avc, 60 FPS / 8 Mbps with
- * 30fps / 720p30 fallbacks) via a dedicated EGL14/GLES20 InputSurface, preserving live stretched
- * aspect ratios. Supports simultaneous direct MP4 recording and an opt-in 15s/30s/60s rolling
- * encoded H.264 ring buffer muxed directly via MediaMuxer on a background thread.
+ * Pure game-surface hardware video recorder with internal game audio (AAC-LC via
+ * AudioPlaybackCapture, zero microphone) and an off-heap Rust Replay Buffer ring buffer
+ * (with JVM fallback for builds without liblibre_replay.so).
  */
 class ScreenRecorderService : Service() {
 
@@ -93,18 +101,23 @@ class ScreenRecorderService : Service() {
         val legacyFile: File?
     )
 
+    private class CaptureBitmap(val bitmap: Bitmap, val epoch: Int)
+
     private class EncodedPacket(
+        val trackType: Int,
         val data: ByteArray,
         val presentationTimeUs: Long,
         val flags: Int
     ) {
         val isKeyFrame: Boolean
-            get() = (flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+            get() = trackType == RustReplayBuffer.TRACK_VIDEO &&
+                (flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
     }
 
     /**
-     * Dedicated EGL14 + GLES20 renderer bound to MediaCodec's InputSurface so captured game frames
-     * are uploaded on an isolated GL context with explicit monotonic eglPresentationTimeANDROID.
+     * Dedicated EGL14 + GLES20 renderer bound to MediaCodec's InputSurface.
+     * Always fills the full encoder viewport (0, 0, width, height) with full-screen UVs so live
+     * Stretch Resolution changes bake cleanly into the MP4 without restarting MediaCodec/MediaMuxer.
      */
     private class EglInputSurface(
         private val surface: Surface,
@@ -268,6 +281,8 @@ class ScreenRecorderService : Service() {
             lastPtsNs = safePtsNs
 
             GLES20.glViewport(0, 0, width, height)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             GLES20.glUseProgram(programId)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
@@ -371,8 +386,10 @@ class ScreenRecorderService : Service() {
     private var lastStartId: Int = -1
     @Volatile
     private var isForeground: Boolean = false
+    @Volatile
+    private var foregroundIncludesProjection: Boolean = false
 
-    // Shared encoder + surface capture pipeline state (mutated on controlExecutor)
+    // Shared video + internal audio capture pipeline state (mutated on controlExecutor)
     private var pipelineRunning: Boolean = false
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -382,6 +399,17 @@ class ScreenRecorderService : Service() {
     private var encHeight: Int = 0
     private var encFps: Int = VIDEO_FPS
 
+    // Internal game audio capture state (API 29+, AudioPlaybackCapture, ZERO microphone)
+    private var mediaProjection: MediaProjection? = null
+    private var mediaProjectionCallback: MediaProjection.Callback? = null
+    private var audioRecord: AudioRecord? = null
+    private var audioCodec: MediaCodec? = null
+    private var audioInThread: Thread? = null
+    private var audioOutThread: Thread? = null
+    private val audioRunning = AtomicBoolean(false)
+    @Volatile
+    private var audioPipelineActive: Boolean = false
+
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var glThread: HandlerThread? = null
@@ -390,26 +418,37 @@ class ScreenRecorderService : Service() {
 
     private val captureActive = AtomicBoolean(false)
     private val draining = AtomicBoolean(false)
-    private var allocatedBitmaps: List<Bitmap> = emptyList()
-    private val freeBitmaps = ArrayBlockingQueue<Bitmap>(2)
+    private val bitmapEpoch = AtomicInteger(0)
+    private var currentCapWidth: Int = 0
+    private var currentCapHeight: Int = 0
+    private val freeBitmaps = ArrayBlockingQueue<CaptureBitmap>(2)
     private var nextCaptureTickNs: Long = 0L
 
-    // Direct clip recording state
+    // Direct clip recording state (guarded by directLock)
     private val directLock = Any()
     private var directTarget: OutputTarget? = null
     private var directMuxerStarted: Boolean = false
-    private var directTrackIndex: Int = -1
+    private var directAudioExpected: Boolean = false
+    private var directStartWaitMs: Long = 0L
+    private var directVideoTrackIndex: Int = -1
+    private var directAudioTrackIndex: Int = -1
     private var directWaitingForKeyFrame: Boolean = true
     private var directBasePtsUs: Long = -1L
-    private var directLastPtsUs: Long = -1L
+    private var directLastVideoPtsUs: Long = -1L
+    private var directLastAudioPtsUs: Long = -1L
     private var directWroteAnyFrame: Boolean = false
 
-    // Rolling H.264 replay ring buffer state
+    // Replay ring buffer state (Rust off-heap ring primary, JVM fallback if .so absent)
     private val ringLock = Any()
     @Volatile
     private var encoderOutputFormat: MediaFormat? = null
-    private val ringBuffer = ArrayDeque<EncodedPacket>()
-    private var ringBufferBytes: Long = 0L
+    @Volatile
+    private var audioOutputFormat: MediaFormat? = null
+    private var usingRustRing: Boolean = false
+    private val fallbackVideoRing = ArrayDeque<EncodedPacket>()
+    private val fallbackAudioRing = ArrayDeque<EncodedPacket>()
+    private var fallbackVideoBytes: Long = 0L
+    private var fallbackAudioBytes: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -423,19 +462,31 @@ class ScreenRecorderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
         val action = intent?.action
+        val projResultCode = intent?.getIntExtra(EXTRA_PROJECTION_RESULT_CODE, Activity.RESULT_CANCELED)
+            ?: Activity.RESULT_CANCELED
+        val projData: Intent? = if (intent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_PROJECTION_DATA)
+        }
+        val hasProjectionToken = projResultCode == Activity.RESULT_OK && projData != null
+
         when (action) {
             ACTION_START_RECORDING -> {
-                if (!enterForeground()) {
+                if (!enterForeground(withProjection = hasProjectionToken)) {
                     stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
-                controlExecutor.execute { handleStartDirectRecording() }
+                controlExecutor.execute {
+                    handleStartDirectRecording(projResultCode, projData)
+                }
             }
             ACTION_STOP_RECORDING -> {
                 controlExecutor.execute { handleStopDirectRecording() }
             }
             ACTION_START_REPLAY -> {
-                if (!enterForeground()) {
+                if (!enterForeground(withProjection = hasProjectionToken)) {
                     stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
@@ -443,7 +494,9 @@ class ScreenRecorderService : Service() {
                     intent.getIntExtra(EXTRA_REPLAY_DURATION_SEC, sReplayDurationSec.get())
                 )
                 sReplayDurationSec.set(duration)
-                controlExecutor.execute { handleStartReplayBuffer() }
+                controlExecutor.execute {
+                    handleStartReplayBuffer(projResultCode, projData)
+                }
             }
             ACTION_STOP_REPLAY -> {
                 controlExecutor.execute { handleStopReplayBuffer() }
@@ -459,6 +512,7 @@ class ScreenRecorderService : Service() {
                 trimRingBufferNow()
                 updateNotificationIfForeground()
                 notifyUiState()
+                shutdownServiceIfIdle()
             }
             ACTION_STOP_ALL -> {
                 controlExecutor.execute { handleStopAll() }
@@ -548,25 +602,33 @@ class ScreenRecorderService : Service() {
         return builder.build()
     }
 
-    private fun enterForeground(): Boolean {
+    private fun enterForeground(withProjection: Boolean): Boolean {
+        val wantProjection = withProjection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        if (isForeground && (foregroundIncludesProjection || !wantProjection)) {
+            return true
+        }
         return try {
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER,
-                    notification,
+                val fgsType = if (wantProjection) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                } else {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
+                }
+                startForeground(NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER, notification, fgsType)
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
-                )
+                val fgsType = if (wantProjection) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                } else {
+                    0
+                }
+                startForeground(NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER, notification, fgsType)
             } else {
                 startForeground(NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER, notification)
             }
             isForeground = true
+            foregroundIncludesProjection = wantProjection
             true
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to enter screen recorder foreground service", t)
@@ -607,18 +669,48 @@ class ScreenRecorderService : Service() {
         w = w.coerceAtLeast(320)
         h = h.coerceAtLeast(240)
 
-        // Cap max side to 1920 so hardware AVC encoders reliably accept 60 FPS / 8 Mbps
-        // while preserving the stretched GameView aspect ratio.
+        // Cap max side to 1920 while preserving the on-screen stretched aspect ratio.
         val maxSide = maxOf(w, h)
         if (maxSide > 1920) {
             val scale = 1920.0 / maxSide.toDouble()
             w = (w * scale).toInt()
             h = (h * scale).toInt()
         }
-        // Align to 16px macroblock boundaries for broad Mali/Adreno MediaCodec compatibility
         w = ((w / 16) * 16).coerceAtLeast(320)
         h = ((h / 16) * 16).coerceAtLeast(240)
         return Pair(w, h)
+    }
+
+    private fun desiredBitmapSize(): Pair<Int, Int> {
+        return Pair(encWidth.coerceAtLeast(320), encHeight.coerceAtLeast(240))
+    }
+
+    private fun reallocateCaptureBitmapsLocked(capW: Int, capH: Int) {
+        val newEpoch = bitmapEpoch.incrementAndGet()
+        while (true) {
+            val old = freeBitmaps.poll() ?: break
+            try {
+                if (!old.bitmap.isRecycled) old.bitmap.recycle()
+            } catch (_: Throwable) {}
+        }
+        val bmpA = Bitmap.createBitmap(capW, capH, Bitmap.Config.ARGB_8888)
+        val bmpB = Bitmap.createBitmap(capW, capH, Bitmap.Config.ARGB_8888)
+        freeBitmaps.offer(CaptureBitmap(bmpA, newEpoch))
+        freeBitmaps.offer(CaptureBitmap(bmpB, newEpoch))
+        currentCapWidth = capW
+        currentCapHeight = capH
+    }
+
+    private fun returnOrRecycleBitmap(slot: CaptureBitmap) {
+        if (slot.epoch == bitmapEpoch.get() && captureActive.get() && !slot.bitmap.isRecycled) {
+            if (!freeBitmaps.offer(slot)) {
+                try { slot.bitmap.recycle() } catch (_: Throwable) {}
+            }
+        } else {
+            try {
+                if (!slot.bitmap.isRecycled) slot.bitmap.recycle()
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun createConfiguredEncoder(baseW: Int, baseH: Int): EncoderConfig {
@@ -701,13 +793,8 @@ class ScreenRecorderService : Service() {
         } catch (t: Throwable) {
             Log.w(TAG, "MediaMuxer stop failed for ${target.fileName}", t)
         }
-        try {
-            target.muxer.release()
-        } catch (_: Throwable) {}
-
-        try {
-            target.pfd?.close()
-        } catch (_: Throwable) {}
+        try { target.muxer.release() } catch (_: Throwable) {}
+        try { target.pfd?.close() } catch (_: Throwable) {}
 
         if (target.uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -738,7 +825,293 @@ class ScreenRecorderService : Service() {
         }
     }
 
-    private fun ensurePipelineStarted(): Boolean {
+    @SuppressLint("MissingPermission")
+    private fun startInternalAudioPipeline(projResultCode: Int, projData: Intent?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        if (projResultCode != Activity.RESULT_OK || projData == null) return false
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        var localProjection: MediaProjection? = null
+        var localRecord: AudioRecord? = null
+        var localAudioCodec: MediaCodec? = null
+        return try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            localProjection = mpm.getMediaProjection(projResultCode, projData)
+                ?: return false
+            val projectionCallback = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    if (audioRunning.get() || audioPipelineActive) {
+                        Log.w(TAG, "MediaProjection stopped by system, tearing down audio capture")
+                        controlExecutor.execute { stopInternalAudioPipeline() }
+                    }
+                }
+            }
+            localProjection.registerCallback(projectionCallback, mainHandler)
+
+            val captureConfig = AudioPlaybackCaptureConfiguration.Builder(localProjection)
+                .addMatchingUid(Process.myUid())
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+
+            val audioFormat = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(AUDIO_SAMPLE_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                .build()
+
+            val minBuf = AudioRecord.getMinBufferSize(
+                AUDIO_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(AUDIO_CHUNK_BYTES * 2)
+
+            localRecord = AudioRecord.Builder()
+                .setAudioFormat(audioFormat)
+                .setBufferSizeInBytes(minBuf * 2)
+                .setAudioPlaybackCaptureConfig(captureConfig)
+                .build()
+
+            if (localRecord.state != AudioRecord.STATE_INITIALIZED) {
+                throw IllegalStateException("AudioRecord playback capture failed to initialize")
+            }
+
+            val aacFormat = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_AAC,
+                AUDIO_SAMPLE_RATE,
+                AUDIO_CHANNELS
+            ).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AUDIO_CHUNK_BYTES * 2)
+            }
+            localAudioCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            localAudioCodec.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            localAudioCodec.start()
+            localRecord.startRecording()
+
+            mediaProjection = localProjection
+            mediaProjectionCallback = projectionCallback
+            audioRecord = localRecord
+            audioCodec = localAudioCodec
+            audioOutputFormat = null
+            audioPipelineActive = true
+            audioRunning.set(true)
+
+            audioOutThread = Thread({ drainAudioEncoderLoop(localAudioCodec) }, "LibreRecorderAudioOut").apply {
+                start()
+            }
+            audioInThread = Thread({ feedAudioEncoderLoop(localRecord, localAudioCodec) }, "LibreRecorderAudioIn").apply {
+                start()
+            }
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Internal game audio capture unavailable, continuing video-only", t)
+            audioRunning.set(false)
+            audioPipelineActive = false
+            try { localRecord?.stop() } catch (_: Throwable) {}
+            try { localRecord?.release() } catch (_: Throwable) {}
+            try { localAudioCodec?.stop() } catch (_: Throwable) {}
+            try { localAudioCodec?.release() } catch (_: Throwable) {}
+            try { localProjection?.stop() } catch (_: Throwable) {}
+            audioRecord = null
+            audioCodec = null
+            mediaProjection = null
+            audioOutputFormat = null
+            false
+        }
+    }
+
+    private fun stopInternalAudioPipeline() {
+        audioRunning.set(false)
+        audioPipelineActive = false
+
+        try { audioRecord?.stop() } catch (_: Throwable) {}
+        val inThread = audioInThread
+        audioInThread = null
+        if (inThread != null && inThread !== Thread.currentThread()) {
+            try { inThread.join(1200L) } catch (_: InterruptedException) {}
+        }
+
+        val outThread = audioOutThread
+        audioOutThread = null
+        if (outThread != null && outThread !== Thread.currentThread()) {
+            try { outThread.join(1500L) } catch (_: InterruptedException) {}
+        }
+
+        try { audioRecord?.release() } catch (_: Throwable) {}
+        audioRecord = null
+
+        try { audioCodec?.stop() } catch (_: Throwable) {}
+        try { audioCodec?.release() } catch (_: Throwable) {}
+        audioCodec = null
+
+        val oldCallback = mediaProjectionCallback
+        mediaProjectionCallback = null
+        val oldProj = mediaProjection
+        mediaProjection = null
+        if (oldProj != null) {
+            if (oldCallback != null) {
+                try { oldProj.unregisterCallback(oldCallback) } catch (_: Throwable) {}
+            }
+            try { oldProj.stop() } catch (_: Throwable) {}
+        }
+
+        synchronized(ringLock) {
+            audioOutputFormat = null
+        }
+    }
+
+    private fun feedAudioEncoderLoop(record: AudioRecord, encoder: MediaCodec) {
+        val pcmBuf = ByteArray(AUDIO_CHUNK_BYTES)
+        var nextPtsUs = System.nanoTime() / 1000L
+        val bytesPerFrame = AUDIO_CHANNELS * 2 // 16-bit PCM stereo = 4 bytes/frame
+        try {
+            while (audioRunning.get()) {
+                val read = record.read(pcmBuf, 0, pcmBuf.size)
+                if (read <= 0) {
+                    if (read < 0) Thread.sleep(5)
+                    continue
+                }
+                val nowUs = System.nanoTime() / 1000L
+                // Soft drift correction against the shared monotonic clock used by video EGL PTS.
+                if (kotlin.math.abs(nowUs - nextPtsUs) > 100_000L) {
+                    nextPtsUs = nowUs
+                }
+                val inIdx = encoder.dequeueInputBuffer(10_000L)
+                if (inIdx >= 0) {
+                    val inBuf = encoder.getInputBuffer(inIdx)
+                    if (inBuf != null) {
+                        inBuf.clear()
+                        val toCopy = read.coerceAtMost(inBuf.remaining())
+                        inBuf.put(pcmBuf, 0, toCopy)
+                        encoder.queueInputBuffer(inIdx, 0, toCopy, nextPtsUs, 0)
+                        val frames = toCopy / bytesPerFrame
+                        nextPtsUs += (frames * 1_000_000L) / AUDIO_SAMPLE_RATE
+                    } else {
+                        encoder.queueInputBuffer(inIdx, 0, 0, nextPtsUs, 0)
+                    }
+                }
+            }
+            // Retry briefly so tail audio EOS is queued cleanly even when buffers are momentarily full.
+            val eosDeadlineMs = SystemClock.elapsedRealtime() + 100L
+            while (SystemClock.elapsedRealtime() < eosDeadlineMs) {
+                val eosIdx = encoder.dequeueInputBuffer(10_000L)
+                if (eosIdx >= 0) {
+                    encoder.queueInputBuffer(
+                        eosIdx,
+                        0,
+                        0,
+                        nextPtsUs,
+                        MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                    )
+                    break
+                }
+            }
+        } catch (t: Throwable) {
+            if (audioRunning.get()) {
+                Log.w(TAG, "Audio capture loop terminated", t)
+            }
+        }
+    }
+
+    private fun drainAudioEncoderLoop(encoder: MediaCodec) {
+        val info = MediaCodec.BufferInfo()
+        val directInfo = MediaCodec.BufferInfo()
+        var eosDeadlineMs = 0L
+        try {
+            while (true) {
+                if (!audioRunning.get() && eosDeadlineMs == 0L) {
+                    eosDeadlineMs = SystemClock.elapsedRealtime() + 1000L
+                }
+                val index = encoder.dequeueOutputBuffer(info, 10_000L)
+                when {
+                    index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        if (!audioRunning.get() && eosDeadlineMs > 0L && SystemClock.elapsedRealtime() >= eosDeadlineMs) {
+                            break
+                        }
+                    }
+                    index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val fmt = encoder.outputFormat
+                        synchronized(ringLock) {
+                            audioOutputFormat = fmt
+                        }
+                        synchronized(directLock) {
+                            tryStartDirectMuxerLocked()
+                        }
+                    }
+                    index >= 0 -> {
+                        val outBuf = encoder.getOutputBuffer(index)
+                        val isCodecConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                        val isEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        if (outBuf != null && !isCodecConfig && info.size > 0) {
+                            val ptsUs = info.presentationTimeUs
+                            if (sReplayActive.get()) {
+                                pushPacketToRing(
+                                    RustReplayBuffer.TRACK_AUDIO,
+                                    outBuf,
+                                    info.offset,
+                                    info.size,
+                                    ptsUs,
+                                    0
+                                )
+                            }
+                            synchronized(directLock) {
+                                val target = directTarget
+                                if (sRecording.get() && target != null) {
+                                    tryStartDirectMuxerLocked()
+                                    if (directMuxerStarted && directAudioTrackIndex >= 0 && !directWaitingForKeyFrame) {
+                                        if (ptsUs >= directBasePtsUs) {
+                                            var relPts = ptsUs - directBasePtsUs
+                                            if (relPts <= directLastAudioPtsUs) {
+                                                relPts = directLastAudioPtsUs + 1L
+                                            }
+                                            directLastAudioPtsUs = relPts
+                                            outBuf.position(info.offset)
+                                            outBuf.limit(info.offset + info.size)
+                                            directInfo.set(info.offset, info.size, relPts, 0)
+                                            target.muxer.writeSampleData(directAudioTrackIndex, outBuf, directInfo)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        encoder.releaseOutputBuffer(index, false)
+                        if (isEos) break
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            if (audioRunning.get()) {
+                Log.w(TAG, "Audio encoder drain error", t)
+            }
+        }
+    }
+
+    private fun tryStartDirectMuxerLocked() {
+        val target = directTarget ?: return
+        if (directMuxerStarted || !sRecording.get()) return
+        val vFmt = encoderOutputFormat ?: return
+        val aFmt = audioOutputFormat
+        val waitedEnough = directStartWaitMs > 0L && (SystemClock.elapsedRealtime() - directStartWaitMs) >= 3000L
+        if (directAudioExpected && audioPipelineActive && aFmt == null && !waitedEnough) {
+            return
+        }
+        if (directAudioExpected && aFmt == null) {
+            Log.w(TAG, "Audio encoder format unavailable, starting video-only MP4")
+        }
+        directVideoTrackIndex = target.muxer.addTrack(vFmt)
+        directAudioTrackIndex = if (aFmt != null) target.muxer.addTrack(aFmt) else -1
+        target.muxer.start()
+        directMuxerStarted = true
+    }
+
+    private fun ensurePipelineStarted(projResultCode: Int, projData: Intent?): Boolean {
         if (pipelineRunning) return true
 
         val targetView = sGameViewRef?.get()?.gameSurfaceView
@@ -764,7 +1137,10 @@ class ScreenRecorderService : Service() {
             encWidth = cfg.width
             encHeight = cfg.height
             encFps = cfg.fps
-            encoderOutputFormat = null
+            synchronized(ringLock) {
+                encoderOutputFormat = null
+                audioOutputFormat = null
+            }
             useCanvasFallback = false
 
             val localGlThread = HandlerThread("LibreRecorderGL").apply { start() }
@@ -786,12 +1162,14 @@ class ScreenRecorderService : Service() {
             }
             eglInitLatch.await(2000L, TimeUnit.MILLISECONDS)
 
-            freeBitmaps.clear()
-            val bmpA = Bitmap.createBitmap(cfg.width, cfg.height, Bitmap.Config.ARGB_8888)
-            val bmpB = Bitmap.createBitmap(cfg.width, cfg.height, Bitmap.Config.ARGB_8888)
-            allocatedBitmaps = listOf(bmpA, bmpB)
-            freeBitmaps.offer(bmpA)
-            freeBitmaps.offer(bmpB)
+            val (capW, capH) = desiredBitmapSize()
+            reallocateCaptureBitmapsLocked(capW, capH)
+
+            // Start internal game audio capture if consent token is available (API 29+).
+            val audioStarted = startInternalAudioPipeline(projResultCode, projData)
+            synchronized(directLock) {
+                directAudioExpected = audioStarted
+            }
 
             draining.set(true)
             drainThread = Thread({ drainEncoderLoop(cfg.encoder) }, "LibreRecorderDrain").apply {
@@ -808,6 +1186,7 @@ class ScreenRecorderService : Service() {
             localCaptureHandler.post { captureNextFrame() }
 
             pipelineRunning = true
+            sPipelineRunning.set(true)
             return true
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to start game-surface capture pipeline", t)
@@ -819,6 +1198,7 @@ class ScreenRecorderService : Service() {
 
     private fun stopPipelineInternal(signalEos: Boolean) {
         captureActive.set(false)
+        sPipelineRunning.set(false)
 
         val localCapHandler = captureHandler
         val localCapThread = captureThread
@@ -835,21 +1215,16 @@ class ScreenRecorderService : Service() {
         glHandler = null
         glThread = null
         if (localGlHandler != null && localGlThread != null) {
-            val releaseLatch = CountDownLatch(1)
-            localGlHandler.removeCallbacksAndMessages(null)
-            localGlHandler.post {
-                try { eglInputSurface?.release() } catch (_: Throwable) {}
-                eglInputSurface = null
-                releaseLatch.countDown()
-            }
-            try { releaseLatch.await(1500L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {}
-            try { localGlThread.quitSafely() } catch (_: Throwable) {}
-            try { localGlThread.join(1000L) } catch (_: InterruptedException) {}
-        } else {
-            try { eglInputSurface?.release() } catch (_: Throwable) {}
-            eglInputSurface = null
+            // Wait for any already-posted GL frame draws to complete before signaling EOS.
+            val flushLatch = CountDownLatch(1)
+            localGlHandler.post { flushLatch.countDown() }
+            try { flushLatch.await(1000L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {}
         }
 
+        // Stop internal game audio pipeline cleanly alongside video EOS.
+        stopInternalAudioPipeline()
+
+        // Signal video EOS while the EGL InputSurface is still alive (required by some vendor HALs).
         val localCodec = codec
         if (signalEos && localCodec != null && draining.get()) {
             draining.set(false)
@@ -868,6 +1243,22 @@ class ScreenRecorderService : Service() {
             try { localDrain.join(2500L) } catch (_: InterruptedException) {}
         }
 
+        if (localGlHandler != null && localGlThread != null) {
+            val releaseLatch = CountDownLatch(1)
+            localGlHandler.removeCallbacksAndMessages(null)
+            localGlHandler.post {
+                try { eglInputSurface?.release() } catch (_: Throwable) {}
+                eglInputSurface = null
+                releaseLatch.countDown()
+            }
+            try { releaseLatch.await(1500L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {}
+            try { localGlThread.quitSafely() } catch (_: Throwable) {}
+            try { localGlThread.join(1000L) } catch (_: InterruptedException) {}
+        } else {
+            try { eglInputSurface?.release() } catch (_: Throwable) {}
+            eglInputSurface = null
+        }
+
         try { localCodec?.stop() } catch (_: Throwable) {}
         try { localCodec?.release() } catch (_: Throwable) {}
         codec = null
@@ -875,16 +1266,19 @@ class ScreenRecorderService : Service() {
         try { inputSurface?.release() } catch (_: Throwable) {}
         inputSurface = null
 
-        freeBitmaps.clear()
-        for (bmp in allocatedBitmaps) {
+        bitmapEpoch.incrementAndGet()
+        while (true) {
+            val slot = freeBitmaps.poll() ?: break
             try {
-                if (!bmp.isRecycled) bmp.recycle()
+                if (!slot.bitmap.isRecycled) slot.bitmap.recycle()
             } catch (_: Throwable) {}
         }
-        allocatedBitmaps = emptyList()
+        currentCapWidth = 0
+        currentCapHeight = 0
 
         synchronized(ringLock) {
             encoderOutputFormat = null
+            audioOutputFormat = null
         }
         pipelineRunning = false
     }
@@ -906,54 +1300,65 @@ class ScreenRecorderService : Service() {
     private fun captureNextFrame() {
         if (!captureActive.get()) return
         val handler = captureHandler ?: return
-        val bmp = freeBitmaps.poll()
-        if (bmp == null) {
+
+        val (wantW, wantH) = desiredBitmapSize()
+        if (wantW != currentCapWidth || wantH != currentCapHeight) {
+            try {
+                reallocateCaptureBitmapsLocked(wantW, wantH)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to resize capture bitmaps to ${wantW}x${wantH}", t)
+            }
+        }
+
+        val slot = freeBitmaps.poll()
+        if (slot == null) {
             handler.postDelayed({ captureNextFrame() }, 4L)
             return
         }
 
         val targetView = sGameViewRef?.get()?.gameSurfaceView
         if (targetView == null || !targetView.isAttachedToWindow || targetView.width <= 0 || targetView.height <= 0) {
-            freeBitmaps.offer(bmp)
+            returnOrRecycleBitmap(slot)
             scheduleNextCapture()
             return
         }
 
         if (targetView is SurfaceView) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                freeBitmaps.offer(bmp)
+                returnOrRecycleBitmap(slot)
                 return
             }
             val surface = targetView.holder?.surface
             if (surface == null || !surface.isValid) {
-                freeBitmaps.offer(bmp)
+                returnOrRecycleBitmap(slot)
                 scheduleNextCapture()
                 return
             }
             try {
-                PixelCopy.request(targetView, bmp, { copyResult ->
+                PixelCopy.request(targetView, slot.bitmap, { copyResult ->
                     if (copyResult == PixelCopy.SUCCESS && captureActive.get()) {
-                        dispatchFrameToEncoder(bmp, System.nanoTime())
+                        dispatchFrameToEncoder(slot, System.nanoTime())
                     } else {
-                        freeBitmaps.offer(bmp)
+                        returnOrRecycleBitmap(slot)
                     }
                     scheduleNextCapture()
                 }, handler)
             } catch (t: Throwable) {
-                freeBitmaps.offer(bmp)
+                returnOrRecycleBitmap(slot)
                 scheduleNextCapture()
             }
         } else if (targetView is TextureView) {
             mainHandler.post {
-                if (!captureActive.get()) {
-                    freeBitmaps.offer(bmp)
+                if (!captureActive.get() || slot.epoch != bitmapEpoch.get() || slot.bitmap.isRecycled) {
+                    returnOrRecycleBitmap(slot)
+                    scheduleNextCapture()
                     return@post
                 }
                 val ok = try {
                     if (targetView.isAvailable && targetView.isAttachedToWindow &&
                         targetView.width > 0 && targetView.height > 0
                     ) {
-                        targetView.getBitmap(bmp)
+                        targetView.getBitmap(slot.bitmap)
                         true
                     } else {
                         false
@@ -962,41 +1367,41 @@ class ScreenRecorderService : Service() {
                     false
                 }
                 if (ok && captureActive.get()) {
-                    dispatchFrameToEncoder(bmp, System.nanoTime())
+                    dispatchFrameToEncoder(slot, System.nanoTime())
                 } else {
-                    freeBitmaps.offer(bmp)
+                    returnOrRecycleBitmap(slot)
                 }
                 scheduleNextCapture()
             }
         } else {
-            freeBitmaps.offer(bmp)
+            returnOrRecycleBitmap(slot)
             scheduleNextCapture()
         }
     }
 
-    private fun dispatchFrameToEncoder(bmp: Bitmap, framePtsNs: Long) {
+    private fun dispatchFrameToEncoder(slot: CaptureBitmap, framePtsNs: Long) {
         val localGlHandler = glHandler
         if (localGlHandler == null || !captureActive.get()) {
-            freeBitmaps.offer(bmp)
+            returnOrRecycleBitmap(slot)
             return
         }
         val posted = localGlHandler.post {
             try {
-                if (!captureActive.get() || bmp.isRecycled) return@post
+                if (!captureActive.get() || slot.bitmap.isRecycled) return@post
                 val egl = eglInputSurface
                 if (egl != null) {
-                    egl.drawBitmap(bmp, framePtsNs)
+                    egl.drawBitmap(slot.bitmap, framePtsNs)
                 } else if (useCanvasFallback) {
-                    drawBitmapCanvasFallback(bmp)
+                    drawBitmapCanvasFallback(slot.bitmap)
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "Frame upload to encoder surface failed", t)
             } finally {
-                freeBitmaps.offer(bmp)
+                returnOrRecycleBitmap(slot)
             }
         }
         if (!posted) {
-            freeBitmaps.offer(bmp)
+            returnOrRecycleBitmap(slot)
         }
     }
 
@@ -1020,7 +1425,6 @@ class ScreenRecorderService : Service() {
         val info = MediaCodec.BufferInfo()
         val directInfo = MediaCodec.BufferInfo()
         var eosDeadlineMs = 0L
-        var sawFirstEncodedPacket = false
         try {
             while (true) {
                 if (!draining.get() && eosDeadlineMs == 0L) {
@@ -1039,12 +1443,7 @@ class ScreenRecorderService : Service() {
                             encoderOutputFormat = fmt
                         }
                         synchronized(directLock) {
-                            val target = directTarget
-                            if (sRecording.get() && target != null && !directMuxerStarted) {
-                                directTrackIndex = target.muxer.addTrack(fmt)
-                                target.muxer.start()
-                                directMuxerStarted = true
-                            }
+                            tryStartDirectMuxerLocked()
                         }
                     }
                     index >= 0 -> {
@@ -1052,66 +1451,45 @@ class ScreenRecorderService : Service() {
                         val isCodecConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                         val isEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         if (outBuf != null && !isCodecConfig && info.size > 0) {
-                            var cleanFlags = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME
-                            if (!sawFirstEncodedPacket) {
-                                sawFirstEncodedPacket = true
-                                cleanFlags = cleanFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
-                            }
+                            val cleanFlags = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME
                             val ptsUs = info.presentationTimeUs
-                            val needReplay = sReplayActive.get()
-
-                            var copiedBytes: ByteArray? = null
-                            if (needReplay) {
-                                copiedBytes = ByteArray(info.size)
-                                outBuf.position(info.offset)
-                                outBuf.limit(info.offset + info.size)
-                                outBuf.get(copiedBytes)
-                                appendToRingBuffer(EncodedPacket(copiedBytes, ptsUs, cleanFlags))
+                            if (sReplayActive.get()) {
+                                pushPacketToRing(
+                                    RustReplayBuffer.TRACK_VIDEO,
+                                    outBuf,
+                                    info.offset,
+                                    info.size,
+                                    ptsUs,
+                                    cleanFlags
+                                )
                             }
 
                             synchronized(directLock) {
                                 val target = directTarget
                                 if (sRecording.get() && target != null) {
-                                    if (!directMuxerStarted) {
-                                        val fmt = encoderOutputFormat
-                                        if (fmt != null) {
-                                            directTrackIndex = target.muxer.addTrack(fmt)
-                                            target.muxer.start()
-                                            directMuxerStarted = true
-                                        }
-                                    }
-                                    if (directMuxerStarted && directTrackIndex >= 0) {
+                                    tryStartDirectMuxerLocked()
+                                    if (directMuxerStarted && directVideoTrackIndex >= 0) {
                                         val isKey = (cleanFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                        if (directWaitingForKeyFrame) {
-                                            if (isKey) {
-                                                directWaitingForKeyFrame = false
-                                                directBasePtsUs = ptsUs
-                                                directLastPtsUs = -1L
-                                            }
+                                        if (directWaitingForKeyFrame && isKey) {
+                                            directWaitingForKeyFrame = false
+                                            directBasePtsUs = ptsUs
+                                            directLastVideoPtsUs = -1L
+                                            directLastAudioPtsUs = -1L
                                         }
                                         if (!directWaitingForKeyFrame) {
                                             var relPts = (ptsUs - directBasePtsUs).coerceAtLeast(0L)
-                                            if (relPts <= directLastPtsUs) {
-                                                relPts = directLastPtsUs + 1L
+                                            if (relPts <= directLastVideoPtsUs) {
+                                                relPts = directLastVideoPtsUs + 1L
                                             }
-                                            directLastPtsUs = relPts
-                                            if (copiedBytes != null) {
-                                                directInfo.set(0, copiedBytes.size, relPts, cleanFlags)
-                                                target.muxer.writeSampleData(
-                                                    directTrackIndex,
-                                                    ByteBuffer.wrap(copiedBytes),
-                                                    directInfo
-                                                )
-                                            } else {
-                                                outBuf.position(info.offset)
-                                                outBuf.limit(info.offset + info.size)
-                                                directInfo.set(info.offset, info.size, relPts, cleanFlags)
-                                                target.muxer.writeSampleData(
-                                                    directTrackIndex,
-                                                    outBuf,
-                                                    directInfo
-                                                )
-                                            }
+                                            directLastVideoPtsUs = relPts
+                                            outBuf.position(info.offset)
+                                            outBuf.limit(info.offset + info.size)
+                                            directInfo.set(info.offset, info.size, relPts, cleanFlags)
+                                            target.muxer.writeSampleData(
+                                                directVideoTrackIndex,
+                                                outBuf,
+                                                directInfo
+                                            )
                                             directWroteAnyFrame = true
                                         }
                                     }
@@ -1119,9 +1497,7 @@ class ScreenRecorderService : Service() {
                             }
                         }
                         encoder.releaseOutputBuffer(index, false)
-                        if (isEos) {
-                            break
-                        }
+                        if (isEos) break
                     }
                 }
             }
@@ -1133,61 +1509,137 @@ class ScreenRecorderService : Service() {
         }
     }
 
-    private fun appendToRingBuffer(packet: EncodedPacket) {
+    private fun initRingBuffer(durationSec: Int) {
+        val maxBytes = (durationSec.toLong() * 1_600_000L).coerceAtLeast(24_000_000L)
+        synchronized(ringLock) {
+            fallbackVideoRing.clear()
+            fallbackAudioRing.clear()
+            fallbackVideoBytes = 0L
+            fallbackAudioBytes = 0L
+            usingRustRing = RustReplayBuffer.isAvailable() && RustReplayBuffer.init(durationSec, maxBytes)
+        }
+    }
+
+    private fun pushPacketToRing(
+        trackType: Int,
+        src: ByteBuffer,
+        offset: Int,
+        size: Int,
+        ptsUs: Long,
+        flags: Int
+    ) {
+        if (!sReplayActive.get() || size <= 0) return
+        val rustMode: Boolean
+        synchronized(ringLock) {
+            rustMode = usingRustRing
+        }
+        if (rustMode) {
+            val pushed = if (src.isDirect) {
+                RustReplayBuffer.pushDirectBuffer(trackType, src, offset, size, ptsUs, flags)
+            } else {
+                val copy = ByteArray(size)
+                src.position(offset)
+                src.limit(offset + size)
+                src.get(copy)
+                RustReplayBuffer.pushPacket(trackType, copy, 0, size, ptsUs, flags)
+            }
+            if (!pushed) {
+                Log.w(TAG, "RustReplayBuffer dropped packet (track=$trackType, size=$size)")
+            }
+            return
+        }
+
+        // Fallback JVM ring buffer (used only when liblibre_replay.so is absent, e.g. F-Droid build)
+        val copy = ByteArray(size)
+        src.position(offset)
+        src.limit(offset + size)
+        src.get(copy)
+        val pkt = EncodedPacket(trackType, copy, ptsUs, flags)
         synchronized(ringLock) {
             if (!sReplayActive.get()) return
-            ringBuffer.addLast(packet)
-            ringBufferBytes += packet.data.size
-            trimRingBufferLocked(packet.presentationTimeUs)
+            if (trackType == RustReplayBuffer.TRACK_VIDEO) {
+                fallbackVideoRing.addLast(pkt)
+                fallbackVideoBytes += copy.size
+                trimFallbackRingLocked(ptsUs)
+            } else {
+                fallbackAudioRing.addLast(pkt)
+                fallbackAudioBytes += copy.size
+                trimFallbackAudioLocked()
+            }
         }
     }
 
     private fun trimRingBufferNow() {
+        val durationSec = sReplayDurationSec.get()
         synchronized(ringLock) {
-            if (ringBuffer.isNotEmpty()) {
-                trimRingBufferLocked(ringBuffer.last().presentationTimeUs)
+            if (usingRustRing) {
+                RustReplayBuffer.setDuration(durationSec)
+                return
+            }
+            if (fallbackVideoRing.isNotEmpty()) {
+                trimFallbackRingLocked(fallbackVideoRing.last().presentationTimeUs)
             }
         }
     }
 
-    private fun trimRingBufferLocked(latestPtsUs: Long) {
+    private fun trimFallbackRingLocked(latestPtsUs: Long) {
         val durationSec = sReplayDurationSec.get().toLong()
         val windowUs = durationSec * 1_000_000L
         val cutoffUs = latestPtsUs - windowUs
 
-        // Keep the newest keyframe at or before cutoffUs so the entire selected window is decodable.
         var trimBeforeIndex = -1
         var idx = 0
-        for (pkt in ringBuffer) {
+        for (pkt in fallbackVideoRing) {
             if (pkt.presentationTimeUs > cutoffUs) break
-            if (pkt.isKeyFrame) {
-                trimBeforeIndex = idx
-            }
+            if (pkt.isKeyFrame) trimBeforeIndex = idx
             idx++
         }
         if (trimBeforeIndex > 0) {
             repeat(trimBeforeIndex) {
-                val removed = ringBuffer.removeFirst()
-                ringBufferBytes -= removed.data.size
+                val removed = fallbackVideoRing.removeFirst()
+                fallbackVideoBytes -= removed.data.size
             }
         }
 
-        // Safety RAM ceiling (~2 MB/s headroom above 8 Mbps = 1 MB/s) dropping whole GOPs cleanly.
-        val maxBytes = (durationSec * 2_000_000L).coerceAtLeast(32_000_000L)
-        while (ringBufferBytes > maxBytes && ringBuffer.size > 1) {
-            val first = ringBuffer.removeFirst()
-            ringBufferBytes -= first.data.size
-            while (ringBuffer.isNotEmpty() && !ringBuffer.first().isKeyFrame) {
-                val dropped = ringBuffer.removeFirst()
-                ringBufferBytes -= dropped.data.size
+        val maxVideoBytes = (durationSec * 1_600_000L).coerceAtLeast(24_000_000L)
+        while (fallbackVideoBytes > maxVideoBytes && fallbackVideoRing.size > 1) {
+            val first = fallbackVideoRing.removeFirst()
+            fallbackVideoBytes -= first.data.size
+            while (fallbackVideoRing.isNotEmpty() && !fallbackVideoRing.first().isKeyFrame) {
+                val dropped = fallbackVideoRing.removeFirst()
+                fallbackVideoBytes -= dropped.data.size
             }
+        }
+        trimFallbackAudioLocked()
+    }
+
+    private fun trimFallbackAudioLocked() {
+        val minPtsUs = fallbackVideoRing.firstOrNull()?.presentationTimeUs ?: return
+        while (fallbackAudioRing.isNotEmpty() && fallbackAudioRing.first().presentationTimeUs < minPtsUs) {
+            val dropped = fallbackAudioRing.removeFirst()
+            fallbackAudioBytes -= dropped.data.size
+        }
+        val maxAudioBytes = 4_000_000L
+        while (fallbackAudioBytes > maxAudioBytes && fallbackAudioRing.isNotEmpty()) {
+            val dropped = fallbackAudioRing.removeFirst()
+            fallbackAudioBytes -= dropped.data.size
         }
     }
 
-    private fun clearRingBuffer() {
+    private fun clearRingBuffer(releaseRust: Boolean) {
         synchronized(ringLock) {
-            ringBuffer.clear()
-            ringBufferBytes = 0L
+            fallbackVideoRing.clear()
+            fallbackAudioRing.clear()
+            fallbackVideoBytes = 0L
+            fallbackAudioBytes = 0L
+            if (usingRustRing) {
+                if (releaseRust) {
+                    RustReplayBuffer.release()
+                    usingRustRing = false
+                } else {
+                    RustReplayBuffer.clear()
+                }
+            }
         }
     }
 
@@ -1201,7 +1653,7 @@ class ScreenRecorderService : Service() {
         } catch (_: Throwable) {}
     }
 
-    private fun handleStartDirectRecording() {
+    private fun handleStartDirectRecording(projResultCode: Int, projData: Intent?) {
         if (sRecording.get()) {
             updateNotificationIfForeground()
             return
@@ -1220,15 +1672,19 @@ class ScreenRecorderService : Service() {
         synchronized(directLock) {
             directTarget = target
             directMuxerStarted = false
-            directTrackIndex = -1
+            directAudioExpected = audioPipelineActive || (projResultCode == Activity.RESULT_OK && projData != null)
+            directStartWaitMs = SystemClock.elapsedRealtime()
+            directVideoTrackIndex = -1
+            directAudioTrackIndex = -1
             directWaitingForKeyFrame = true
             directBasePtsUs = -1L
-            directLastPtsUs = -1L
+            directLastVideoPtsUs = -1L
+            directLastAudioPtsUs = -1L
             directWroteAnyFrame = false
         }
         sRecording.set(true)
 
-        if (!ensurePipelineStarted()) {
+        if (!ensurePipelineStarted(projResultCode, projData)) {
             val failedTarget: OutputTarget?
             synchronized(directLock) {
                 failedTarget = directTarget
@@ -1244,8 +1700,12 @@ class ScreenRecorderService : Service() {
         }
 
         if (wasPipelineRunning) {
-            requestSyncFrame()
+            synchronized(directLock) {
+                directAudioExpected = audioPipelineActive
+                tryStartDirectMuxerLocked()
+            }
         }
+        requestSyncFrame()
         updateNotificationIfForeground()
         notifyUiState()
     }
@@ -1258,7 +1718,6 @@ class ScreenRecorderService : Service() {
         val replayStaysActive = sReplayActive.get()
 
         if (!replayStaysActive) {
-            // Flush EOS through the encoder before finalizing the direct clip muxer.
             stopPipelineInternal(signalEos = true)
         }
 
@@ -1272,7 +1731,9 @@ class ScreenRecorderService : Service() {
             started = directMuxerStarted
             savedOk = directWroteAnyFrame && directMuxerStarted
             directMuxerStarted = false
-            directTrackIndex = -1
+            directAudioExpected = false
+            directVideoTrackIndex = -1
+            directAudioTrackIndex = -1
             directWroteAnyFrame = false
         }
 
@@ -1291,18 +1752,18 @@ class ScreenRecorderService : Service() {
         }
     }
 
-    private fun handleStartReplayBuffer() {
+    private fun handleStartReplayBuffer(projResultCode: Int, projData: Intent?) {
         if (sReplayActive.get()) {
             trimRingBufferNow()
             updateNotificationIfForeground()
             notifyUiState()
             return
         }
-        clearRingBuffer()
+        initRingBuffer(sReplayDurationSec.get())
         sReplayActive.set(true)
-        if (!ensurePipelineStarted()) {
+        if (!ensurePipelineStarted(projResultCode, projData)) {
             sReplayActive.set(false)
-            clearRingBuffer()
+            clearRingBuffer(releaseRust = true)
             notifyUiState()
             shutdownServiceIfIdle()
             return
@@ -1318,7 +1779,7 @@ class ScreenRecorderService : Service() {
             return
         }
         sReplayActive.set(false)
-        clearRingBuffer()
+        clearRingBuffer(releaseRust = true)
         if (!sRecording.get()) {
             stopPipelineInternal(signalEos = false)
             notifyUiState()
@@ -1339,52 +1800,36 @@ class ScreenRecorderService : Service() {
         }
         notifyUiState()
 
-        val snapshot: List<EncodedPacket>
-        val format: MediaFormat?
-        synchronized(ringLock) {
-            format = encoderOutputFormat
-            if (ringBuffer.isEmpty() || format == null) {
-                snapshot = emptyList()
-            } else {
-                val latestPtsUs = ringBuffer.last().presentationTimeUs
-                val windowUs = sReplayDurationSec.get().toLong() * 1_000_000L
-                val cutoffUs = latestPtsUs - windowUs
+        replaySaveExecutor.execute {
+            val vFormat: MediaFormat?
+            val aFormat: MediaFormat?
+            val rustBlob: ByteArray?
+            val fallbackSnapshot: List<EncodedPacket>?
 
-                var startIdx = -1
-                var firstKeyIdx = -1
-                var idx = 0
-                for (pkt in ringBuffer) {
-                    if (pkt.isKeyFrame) {
-                        if (firstKeyIdx == -1) firstKeyIdx = idx
-                        if (pkt.presentationTimeUs <= cutoffUs) {
-                            startIdx = idx
-                        }
-                    }
-                    idx++
-                }
-                val chosenIdx = if (startIdx >= 0) startIdx else firstKeyIdx
-                snapshot = if (chosenIdx >= 0) {
-                    val out = ArrayList<EncodedPacket>(ringBuffer.size - chosenIdx)
-                    var cur = 0
-                    for (pkt in ringBuffer) {
-                        if (cur >= chosenIdx) out.add(pkt)
-                        cur++
-                    }
-                    out
+            synchronized(ringLock) {
+                vFormat = encoderOutputFormat
+                aFormat = audioOutputFormat
+                if (vFormat == null) {
+                    rustBlob = null
+                    fallbackSnapshot = null
+                } else if (usingRustRing) {
+                    rustBlob = RustReplayBuffer.drainClip()
+                    fallbackSnapshot = null
                 } else {
-                    emptyList()
+                    rustBlob = null
+                    fallbackSnapshot = snapshotFallbackRingLocked()
                 }
             }
-        }
 
-        if (format == null || snapshot.isEmpty()) {
-            sSavingReplay.set(false)
-            notifyUiState()
-            showToast(getString(R.string.replay_warming_up))
-            return
-        }
+            val hasData = (rustBlob != null && rustBlob.size > 4) ||
+                (fallbackSnapshot != null && fallbackSnapshot.isNotEmpty())
+            if (vFormat == null || !hasData) {
+                sSavingReplay.set(false)
+                notifyUiState()
+                showToast(getString(R.string.replay_warming_up))
+                return@execute
+            }
 
-        replaySaveExecutor.execute {
             var target: OutputTarget? = null
             var muxerStarted = false
             var wroteAny = false
@@ -1394,22 +1839,64 @@ class ScreenRecorderService : Service() {
                 val localTarget = createOutputTarget(fileName)
                 target = localTarget
 
-                val trackIndex = localTarget.muxer.addTrack(format)
+                val videoTrack = localTarget.muxer.addTrack(vFormat)
+                val audioTrack = if (aFormat != null) localTarget.muxer.addTrack(aFormat) else -1
                 localTarget.muxer.start()
                 muxerStarted = true
 
-                val basePtsUs = snapshot[0].presentationTimeUs
-                var lastPtsUs = -1L
+                var basePtsUs = -1L
+                var lastVideoPtsUs = -1L
+                var lastAudioPtsUs = -1L
                 val bufInfo = MediaCodec.BufferInfo()
-                for (pkt in snapshot) {
-                    var relPtsUs = (pkt.presentationTimeUs - basePtsUs).coerceAtLeast(0L)
-                    if (relPtsUs <= lastPtsUs) {
-                        relPtsUs = lastPtsUs + 1L
+
+                if (rustBlob != null) {
+                    val blobBuf = ByteBuffer.wrap(rustBlob)
+                    val packets = RustReplayBuffer.decodeDrainedBlob(rustBlob)
+                    for (pkt in packets) {
+                        val isVideo = pkt.trackType == RustReplayBuffer.TRACK_VIDEO
+                        if (basePtsUs < 0L) {
+                            if (!isVideo) continue
+                            basePtsUs = pkt.presentationTimeUs
+                        }
+                        if (isVideo) {
+                            var relPts = (pkt.presentationTimeUs - basePtsUs).coerceAtLeast(0L)
+                            if (relPts <= lastVideoPtsUs) relPts = lastVideoPtsUs + 1L
+                            lastVideoPtsUs = relPts
+                            bufInfo.set(pkt.offset, pkt.size, relPts, pkt.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                            localTarget.muxer.writeSampleData(videoTrack, blobBuf, bufInfo)
+                            wroteAny = true
+                        } else if (audioTrack >= 0) {
+                            if (pkt.presentationTimeUs < basePtsUs) continue
+                            var relPts = pkt.presentationTimeUs - basePtsUs
+                            if (relPts <= lastAudioPtsUs) relPts = lastAudioPtsUs + 1L
+                            lastAudioPtsUs = relPts
+                            bufInfo.set(pkt.offset, pkt.size, relPts, 0)
+                            localTarget.muxer.writeSampleData(audioTrack, blobBuf, bufInfo)
+                        }
                     }
-                    lastPtsUs = relPtsUs
-                    bufInfo.set(0, pkt.data.size, relPtsUs, pkt.flags)
-                    localTarget.muxer.writeSampleData(trackIndex, ByteBuffer.wrap(pkt.data), bufInfo)
-                    wroteAny = true
+                } else if (fallbackSnapshot != null) {
+                    for (pkt in fallbackSnapshot) {
+                        val isVideo = pkt.trackType == RustReplayBuffer.TRACK_VIDEO
+                        if (basePtsUs < 0L) {
+                            if (!isVideo) continue
+                            basePtsUs = pkt.presentationTimeUs
+                        }
+                        if (isVideo) {
+                            var relPts = (pkt.presentationTimeUs - basePtsUs).coerceAtLeast(0L)
+                            if (relPts <= lastVideoPtsUs) relPts = lastVideoPtsUs + 1L
+                            lastVideoPtsUs = relPts
+                            bufInfo.set(0, pkt.data.size, relPts, pkt.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                            localTarget.muxer.writeSampleData(videoTrack, ByteBuffer.wrap(pkt.data), bufInfo)
+                            wroteAny = true
+                        } else if (audioTrack >= 0) {
+                            if (pkt.presentationTimeUs < basePtsUs) continue
+                            var relPts = pkt.presentationTimeUs - basePtsUs
+                            if (relPts <= lastAudioPtsUs) relPts = lastAudioPtsUs + 1L
+                            lastAudioPtsUs = relPts
+                            bufInfo.set(0, pkt.data.size, relPts, 0)
+                            localTarget.muxer.writeSampleData(audioTrack, ByteBuffer.wrap(pkt.data), bufInfo)
+                        }
+                    }
                 }
 
                 finalizeOutputTarget(localTarget, started = true, discardFile = !wroteAny)
@@ -1432,10 +1919,45 @@ class ScreenRecorderService : Service() {
         }
     }
 
+    private fun snapshotFallbackRingLocked(): List<EncodedPacket> {
+        if (fallbackVideoRing.isEmpty()) return emptyList()
+        val latestPtsUs = fallbackVideoRing.last().presentationTimeUs
+        val windowUs = sReplayDurationSec.get().toLong() * 1_000_000L
+        val cutoffUs = latestPtsUs - windowUs
+
+        var startIdx = -1
+        var firstKeyIdx = -1
+        var idx = 0
+        for (pkt in fallbackVideoRing) {
+            if (pkt.isKeyFrame) {
+                if (firstKeyIdx == -1) firstKeyIdx = idx
+                if (pkt.presentationTimeUs <= cutoffUs) startIdx = idx
+            }
+            idx++
+        }
+        val chosenIdx = if (startIdx >= 0) startIdx else firstKeyIdx
+        if (chosenIdx < 0) return emptyList()
+
+        val startPtsUs = fallbackVideoRing.elementAt(chosenIdx).presentationTimeUs
+        val out = ArrayList<EncodedPacket>(fallbackVideoRing.size - chosenIdx + fallbackAudioRing.size)
+        var cur = 0
+        for (pkt in fallbackVideoRing) {
+            if (cur >= chosenIdx) out.add(pkt)
+            cur++
+        }
+        for (pkt in fallbackAudioRing) {
+            if (pkt.presentationTimeUs >= startPtsUs && pkt.presentationTimeUs <= latestPtsUs + 250_000L) {
+                out.add(pkt)
+            }
+        }
+        out.sortWith(compareBy<EncodedPacket> { it.presentationTimeUs }.thenBy { it.trackType })
+        return out
+    }
+
     private fun handleStopAll() {
         val hadDirect = sRecording.get()
         sReplayActive.set(false)
-        clearRingBuffer()
+        clearRingBuffer(releaseRust = true)
 
         if (pipelineRunning) {
             stopPipelineInternal(signalEos = hadDirect)
@@ -1451,7 +1973,9 @@ class ScreenRecorderService : Service() {
             started = directMuxerStarted
             savedOk = directWroteAnyFrame && directMuxerStarted
             directMuxerStarted = false
-            directTrackIndex = -1
+            directAudioExpected = false
+            directVideoTrackIndex = -1
+            directAudioTrackIndex = -1
             directWroteAnyFrame = false
         }
         if (finishedTarget != null) {
@@ -1468,6 +1992,7 @@ class ScreenRecorderService : Service() {
         mainHandler.post {
             if (sRecording.get() || sReplayActive.get()) return@post
             isForeground = false
+            foregroundIncludesProjection = false
             try {
                 ServiceCompat.stopForeground(this@ScreenRecorderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             } catch (_: Throwable) {}
@@ -1488,6 +2013,8 @@ class ScreenRecorderService : Service() {
         }
         controlExecutor.shutdown()
         replaySaveExecutor.shutdown()
+        try { controlExecutor.awaitTermination(3000L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {}
+        try { replaySaveExecutor.awaitTermination(3000L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {}
         super.onDestroy()
     }
 
@@ -1501,6 +2028,10 @@ class ScreenRecorderService : Service() {
         private const val TAG = "ScreenRecorderService"
         private const val VIDEO_FPS = 60
         private const val VIDEO_BITRATE = 8_000_000
+        private const val AUDIO_SAMPLE_RATE = 48_000
+        private const val AUDIO_CHANNELS = 2
+        private const val AUDIO_BITRATE = 160_000
+        private const val AUDIO_CHUNK_BYTES = 4096
 
         private const val PREF_REPLAY_DURATION_SEC = "replay_buffer_duration_sec"
         const val DEFAULT_REPLAY_DURATION_SEC = 30
@@ -1514,10 +2045,13 @@ class ScreenRecorderService : Service() {
         const val ACTION_STOP_ALL = "org.libre.launcher.action.STOP_ALL_CAPTURE"
 
         const val EXTRA_REPLAY_DURATION_SEC = "replay_duration_sec"
+        const val EXTRA_PROJECTION_RESULT_CODE = "projection_result_code"
+        const val EXTRA_PROJECTION_DATA = "projection_data"
 
         private val sRecording = AtomicBoolean(false)
         private val sReplayActive = AtomicBoolean(false)
         private val sSavingReplay = AtomicBoolean(false)
+        private val sPipelineRunning = AtomicBoolean(false)
         private val sReplayDurationSec = AtomicInteger(DEFAULT_REPLAY_DURATION_SEC)
 
         @Volatile
@@ -1535,6 +2069,9 @@ class ScreenRecorderService : Service() {
 
         @JvmStatic
         fun isSavingReplay(): Boolean = sSavingReplay.get()
+
+        @JvmStatic
+        fun isPipelineRunning(): Boolean = sPipelineRunning.get()
 
         @JvmStatic
         fun getReplayDurationSeconds(): Int = sReplayDurationSec.get()
@@ -1576,9 +2113,18 @@ class ScreenRecorderService : Service() {
 
         @JvmStatic
         fun startRecording(context: Context) {
+            startRecordingWithAudio(context, Activity.RESULT_CANCELED, null)
+        }
+
+        @JvmStatic
+        fun startRecordingWithAudio(context: Context, projectionResultCode: Int, projectionData: Intent?) {
             if (sRecording.get()) return
             val intent = Intent(context, ScreenRecorderService::class.java)
                 .setAction(ACTION_START_RECORDING)
+            if (projectionResultCode == Activity.RESULT_OK && projectionData != null) {
+                intent.putExtra(EXTRA_PROJECTION_RESULT_CODE, projectionResultCode)
+                intent.putExtra(EXTRA_PROJECTION_DATA, projectionData)
+            }
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (t: Throwable) {
@@ -1606,11 +2152,25 @@ class ScreenRecorderService : Service() {
 
         @JvmStatic
         fun setReplayBufferEnabled(context: Context, enabled: Boolean) {
+            setReplayBufferEnabledWithAudio(context, enabled, Activity.RESULT_CANCELED, null)
+        }
+
+        @JvmStatic
+        fun setReplayBufferEnabledWithAudio(
+            context: Context,
+            enabled: Boolean,
+            projectionResultCode: Int,
+            projectionData: Intent?
+        ) {
             if (enabled) {
                 if (sReplayActive.get()) return
                 val intent = Intent(context, ScreenRecorderService::class.java)
                     .setAction(ACTION_START_REPLAY)
                     .putExtra(EXTRA_REPLAY_DURATION_SEC, sReplayDurationSec.get())
+                if (projectionResultCode == Activity.RESULT_OK && projectionData != null) {
+                    intent.putExtra(EXTRA_PROJECTION_RESULT_CODE, projectionResultCode)
+                    intent.putExtra(EXTRA_PROJECTION_DATA, projectionData)
+                }
                 try {
                     ContextCompat.startForegroundService(context, intent)
                 } catch (t: Throwable) {

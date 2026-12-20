@@ -75,10 +75,10 @@
   - Zero-heap-allocation native touch engine with 1:1 surface-to-framebuffer coordinate scaling, touch event isolation (no phantom canvas clicks), diagonal-to-cardinal sprint debounce, and EMA aim smoothing.
 - **Native Pre-Boot Mod Compatibility Scanner**:
   - Scans `fabric.mod.json`, `quilt.mod.json`, Forge/NeoForge TOML manifests, and bundled ELF native libraries before JVM launch — catching duplicate mod IDs, missing dependencies, x86-only `.so` binaries, and renderer mismatches (Sodium on GL4ES, VulkanMod without Turnip) with one-tap fixes.
-- **Rust Parallel Downloader &amp; Extractor (`liblibre_downloader.so` / `liblibre_extractor.so`)**:
-  - Tokio + Reqwest + Rustls keep-alive download pool with streaming SHA-1 verification (up to 3.5x–5x faster) plus Rayon parallel `.mrpack` / `.librepack` extraction with strict Zip-Slip and zip-bomb guards.
-- **Live Stretch Resolution, Pure Game-Surface 60 FPS Recorder &amp; Opt-In Replay Buffer**:
-  - Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) with accurate stretched touch mapping, plus pure game-surface EGL/MediaCodec (AVC 60 FPS / 8 Mbps) video recording (zero controls, telemetry, toast, or menu overlays) and an opt-in 15s / 30s / 60s rolling H.264 Replay Buffer saving directly to `Movies/LibreLauncher/`.
+- **Rust Parallel Downloader, Verifier, Manifest Parser &amp; Extractor (`liblibre_downloader.so` / `liblibre_extractor.so`)**:
+  - Tokio + Reqwest + Rustls keep-alive download pool, Rayon-parallel SHA-1/SHA-256/SHA-512 batch verifier, Zip-Slip-safe serde `.mrpack`/`manifest.json`/`version.json` parser, and Rayon parallel archive extractor (with automatic Java fallback for offline source builds).
+- **Live Stretch Resolution, Internal-Audio 60 FPS Recorder &amp; Rust Replay Buffer (`liblibre_replay.so`)**:
+  - Unified in-game `Recorder` panel with pure game-surface EGL/MediaCodec video (zero overlays), internal AAC-LC game audio (`AudioPlaybackCapture`, zero mic), live full-viewport stretch capture, and an off-heap pre-allocated `15s / 30s / 60s` keyframe-aligned Replay Buffer saving to `Movies/LibreLauncher/`.
 - **LibreMobile v4.00 Compatibility Layers &amp; Custom Turnip Drivers**:
   - Decoupled C++ capability bitmask + declarative `compat/list.txt` mod profiles, Sodium 0.6.x–0.9.x Beta support on Adreno Turnip, MediaTek (Mali/Immortalis) &amp; Snapdragon (Adreno) GPU auto-detection, hot-swappable Mesa 26.3 Turnip/Freedreno drivers + Khronos Timeline Semaphore layer, MobileGlues v2.0.1.1, Zink, OpenLTW, ANGLE, and SFPEW.
 - **Uncapped 120Hz+ F3 Telemetry &amp; Thermal Hibernate AFK**:

@@ -1,0 +1,639 @@
+use jni::objects::{JClass, JString};
+use jni::sys::jstring;
+use jni::JNIEnv;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Read;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Component, Path};
+use zip::ZipArchive;
+
+const ERR_UNSAFE_PATH: &str = "unsafe_path";
+
+pub fn validate_safe_rel_path(path: &str) -> bool {
+    if path.is_empty() || path.contains('\0') {
+        return false;
+    }
+    if path.starts_with('/') || path.starts_with('\\') {
+        return false;
+    }
+    let normalized = path.replace('\\', "/");
+    // Reject Windows drive-letter prefixes such as "C:/foo" or "C:foo"
+    let bytes = normalized.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return false;
+    }
+    let mut has_normal = false;
+    for comp in Path::new(&normalized).components() {
+        match comp {
+            Component::Normal(_) => has_normal = true,
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    has_normal
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawMrpack {
+    #[serde(default)]
+    format_version: i32,
+    #[serde(default)]
+    game: String,
+    #[serde(default)]
+    version_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    files: Vec<RawMrpackFile>,
+    #[serde(default)]
+    dependencies: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawMrpackFile {
+    path: String,
+    #[serde(default)]
+    downloads: Vec<String>,
+    #[serde(default)]
+    file_size: i64,
+    #[serde(default)]
+    hashes: Option<RawMrpackHashes>,
+    #[serde(default)]
+    env: Option<RawMrpackEnv>,
+}
+
+#[derive(Deserialize)]
+struct RawMrpackHashes {
+    #[serde(default)]
+    sha1: Option<String>,
+    #[serde(default)]
+    sha512: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawMrpackEnv {
+    #[serde(default)]
+    client: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompactMrpack {
+    format_version: i32,
+    game: String,
+    version_id: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    dependencies: BTreeMap<String, String>,
+    files: Vec<CompactMrpackFile>,
+}
+
+#[derive(Serialize)]
+struct CompactMrpackFile {
+    path: String,
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sha1: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sha512: Option<String>,
+    size: i64,
+}
+
+pub fn parse_mrpack_json(raw: &str) -> Result<String, String> {
+    let parsed: RawMrpack = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let mut files = Vec::with_capacity(parsed.files.len());
+    for entry in parsed.files {
+        if !validate_safe_rel_path(&entry.path) {
+            return Err(ERR_UNSAFE_PATH.to_string());
+        }
+        if let Some(ref env) = entry.env {
+            if let Some(ref client) = env.client {
+                if client.eq_ignore_ascii_case("unsupported") {
+                    continue;
+                }
+            }
+        }
+        let url = entry.downloads.into_iter().next().unwrap_or_default();
+        let (sha1, sha512) = match entry.hashes {
+            Some(h) => (h.sha1, h.sha512),
+            None => (None, None),
+        };
+        files.push(CompactMrpackFile {
+            path: entry.path,
+            url,
+            sha1,
+            sha512,
+            size: entry.file_size,
+        });
+    }
+    let out = CompactMrpack {
+        format_version: parsed.format_version,
+        game: parsed.game,
+        version_id: parsed.version_id,
+        name: parsed.name,
+        summary: parsed.summary,
+        dependencies: parsed.dependencies,
+        files,
+    };
+    serde_json::to_string(&out).map_err(|e| e.to_string())
+}
+
+fn read_zip_entry_string(zip_path: &str, entry_name: &str) -> Result<String, String> {
+    let file = File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut entry = archive.by_name(entry_name).map_err(|e| e.to_string())?;
+    // Guard against absurd manifest bombs (16 MiB limit)
+    if entry.size() > 16 * 1024 * 1024 {
+        return Err("manifest_too_large".to_string());
+    }
+    let mut content = String::new();
+    entry
+        .by_ref()
+        .take(16 * 1024 * 1024 + 1)
+        .read_to_string(&mut content)
+        .map_err(|e| e.to_string())?;
+    if content.len() > 16 * 1024 * 1024 {
+        return Err("manifest_too_large".to_string());
+    }
+    Ok(content)
+}
+
+pub fn parse_mrpack_zip(zip_path: &str) -> Result<String, String> {
+    let raw = read_zip_entry_string(zip_path, "modrinth.index.json")?;
+    parse_mrpack_json(&raw)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCurseManifest {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    manifest_type: String,
+    #[serde(default)]
+    manifest_version: i32,
+    #[serde(default)]
+    overrides: Option<String>,
+    #[serde(default)]
+    minecraft: Option<RawCurseMinecraft>,
+    #[serde(default)]
+    files: Vec<RawCurseFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCurseMinecraft {
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    mod_loaders: Vec<RawCurseModLoader>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct RawCurseModLoader {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    primary: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCurseFile {
+    #[serde(rename = "projectID")]
+    project_id: i64,
+    #[serde(rename = "fileID")]
+    file_id: i64,
+    #[serde(default = "default_true")]
+    required: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompactCurseManifest {
+    name: String,
+    version: String,
+    author: String,
+    manifest_type: String,
+    manifest_version: i32,
+    overrides: String,
+    mc_version: String,
+    mod_loaders: Vec<RawCurseModLoader>,
+    files: Vec<RawCurseFile>,
+}
+
+pub fn parse_curseforge_json(raw: &str) -> Result<String, String> {
+    let parsed: RawCurseManifest = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let overrides = match parsed.overrides {
+        Some(ref ov) if !ov.trim().is_empty() => {
+            if !validate_safe_rel_path(ov.trim()) {
+                return Err(ERR_UNSAFE_PATH.to_string());
+            }
+            ov.trim().to_string()
+        }
+        _ => "overrides".to_string(),
+    };
+    let (mc_version, mod_loaders) = match parsed.minecraft {
+        Some(mc) => (mc.version, mc.mod_loaders),
+        None => (String::new(), Vec::new()),
+    };
+    let out = CompactCurseManifest {
+        name: parsed.name,
+        version: parsed.version,
+        author: parsed.author,
+        manifest_type: parsed.manifest_type,
+        manifest_version: parsed.manifest_version,
+        overrides,
+        mc_version,
+        mod_loaders,
+        files: parsed.files,
+    };
+    serde_json::to_string(&out).map_err(|e| e.to_string())
+}
+
+pub fn parse_curseforge_zip(zip_path: &str) -> Result<String, String> {
+    let raw = read_zip_entry_string(zip_path, "manifest.json")?;
+    parse_curseforge_json(&raw)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompactArtifact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sha1: Option<String>,
+    size: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompactVersionSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inherits_from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    main_class: Option<String>,
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    ver_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assets: Option<String>,
+    java_major_version: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asset_index: Option<CompactArtifact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client: Option<CompactArtifact>,
+    libraries_count: usize,
+}
+
+pub fn parse_version_json_str(raw: &str) -> Result<String, String> {
+    let v: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let obj = v.as_object().ok_or_else(|| "not_object".to_string())?;
+
+    let mut libraries_count = 0usize;
+    if let Some(libs) = obj.get("libraries").and_then(|x| x.as_array()) {
+        libraries_count = libs.len();
+        for lib in libs {
+            if let Some(downloads) = lib.get("downloads").and_then(|x| x.as_object()) {
+                if let Some(path) = downloads
+                    .get("artifact")
+                    .and_then(|a| a.get("path"))
+                    .and_then(|p| p.as_str())
+                {
+                    if !validate_safe_rel_path(path) {
+                        return Err(ERR_UNSAFE_PATH.to_string());
+                    }
+                }
+                if let Some(classifiers) = downloads.get("classifiers").and_then(|x| x.as_object())
+                {
+                    for clf in classifiers.values() {
+                        if let Some(path) = clf.get("path").and_then(|p| p.as_str()) {
+                            if !validate_safe_rel_path(path) {
+                                return Err(ERR_UNSAFE_PATH.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let asset_index = obj.get("assetIndex").and_then(|ai| {
+        let url = ai.get("url").and_then(|u| u.as_str())?;
+        let id = ai.get("id").and_then(|s| s.as_str()).map(|s| s.to_string());
+        Some(CompactArtifact {
+            id,
+            url: url.to_string(),
+            sha1: ai
+                .get("sha1")
+                .and_then(|s| s.as_str())
+                .map(|s| s.to_string()),
+            size: ai.get("size").and_then(|n| n.as_i64()).unwrap_or(-1),
+        })
+    });
+    if let Some(ref ai) = asset_index {
+        if let Some(ref id) = ai.id {
+            if !validate_safe_rel_path(id) {
+                return Err(ERR_UNSAFE_PATH.to_string());
+            }
+        }
+    }
+    if let Some(log_id) = obj
+        .get("logging")
+        .and_then(|l| l.get("client"))
+        .and_then(|c| c.get("file"))
+        .and_then(|f| f.get("id"))
+        .and_then(|s| s.as_str())
+    {
+        if !validate_safe_rel_path(log_id) {
+            return Err(ERR_UNSAFE_PATH.to_string());
+        }
+    }
+
+    let client = obj
+        .get("downloads")
+        .and_then(|d| d.get("client"))
+        .and_then(|c| {
+            let url = c.get("url").and_then(|u| u.as_str())?;
+            Some(CompactArtifact {
+                id: None,
+                url: url.to_string(),
+                sha1: c.get("sha1").and_then(|s| s.as_str()).map(|s| s.to_string()),
+                size: c.get("size").and_then(|n| n.as_i64()).unwrap_or(-1),
+            })
+        });
+
+    let java_major_version = obj
+        .get("javaVersion")
+        .and_then(|jv| {
+            jv.get("majorVersion")
+                .or_else(|| jv.get("version"))
+                .and_then(|n| n.as_i64())
+        })
+        .unwrap_or(0) as i32;
+
+    let summary = CompactVersionSummary {
+        id: obj
+            .get("id")
+            .and_then(|s| s.as_str())
+            .map(|s| s.to_string()),
+        inherits_from: obj
+            .get("inheritsFrom")
+            .and_then(|s| s.as_str())
+            .map(|s| s.to_string()),
+        main_class: obj
+            .get("mainClass")
+            .and_then(|s| s.as_str())
+            .map(|s| s.to_string()),
+        ver_type: obj
+            .get("type")
+            .and_then(|s| s.as_str())
+            .map(|s| s.to_string()),
+        assets: obj
+            .get("assets")
+            .and_then(|s| s.as_str())
+            .map(|s| s.to_string()),
+        java_major_version,
+        asset_index,
+        client,
+        libraries_count,
+    };
+    serde_json::to_string(&summary).map_err(|e| e.to_string())
+}
+
+pub fn parse_version_json_file(path: &str) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > 16 * 1024 * 1024 {
+        return Err("manifest_too_large".to_string());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    parse_version_json_str(&raw)
+}
+
+fn result_to_jstring(env: &mut JNIEnv, res: Result<String, String>) -> jstring {
+    let s = match res {
+        Ok(ok) => ok,
+        Err(err) if err == ERR_UNSAFE_PATH => r#"{"error":"unsafe_path"}"#.to_string(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    env.new_string(s)
+        .map(|js| js.into_raw())
+        .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseMrpackFromZip(
+    mut env: JNIEnv,
+    _class: JClass,
+    zip_path: JString,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(path_str) = env.get_string(&zip_path).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        result_to_jstring(&mut env, parse_mrpack_zip(&path_str))
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseMrpackJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_json: JString,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(raw_str) = env.get_string(&raw_json).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        result_to_jstring(&mut env, parse_mrpack_json(&raw_str))
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseCurseforgeFromZip(
+    mut env: JNIEnv,
+    _class: JClass,
+    zip_path: JString,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(path_str) = env.get_string(&zip_path).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        result_to_jstring(&mut env, parse_curseforge_zip(&path_str))
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseCurseforgeJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_json: JString,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(raw_str) = env.get_string(&raw_json).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        result_to_jstring(&mut env, parse_curseforge_json(&raw_str))
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseVersionJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    path_or_json: JString,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(input) = env.get_string(&path_or_json).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        let res = if input.trim_start().starts_with('{') {
+            parse_version_json_str(&input)
+        } else {
+            parse_version_json_file(&input)
+        };
+        result_to_jstring(&mut env, res)
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_safe_paths() {
+        assert!(validate_safe_rel_path("mods/sodium.jar"));
+        assert!(validate_safe_rel_path("config/sub/test.json"));
+        assert!(validate_safe_rel_path("overrides"));
+        assert!(!validate_safe_rel_path(""));
+        assert!(!validate_safe_rel_path("../evil.jar"));
+        assert!(!validate_safe_rel_path("mods/../../evil.jar"));
+        assert!(!validate_safe_rel_path("/etc/passwd"));
+        assert!(!validate_safe_rel_path("..\\evil.jar"));
+        assert!(!validate_safe_rel_path("C:\\evil.jar"));
+        assert!(!validate_safe_rel_path("mods/a\0b.jar"));
+    }
+
+    #[test]
+    fn parses_mrpack_and_rejects_traversal() {
+        let ok = r#"{
+            "formatVersion": 1,
+            "game": "minecraft",
+            "versionId": "1.0.0",
+            "name": "Libre Pack",
+            "dependencies": {"minecraft": "1.21.4", "fabric-loader": "0.16.10"},
+            "files": [
+                {
+                    "path": "mods/sodium.jar",
+                    "downloads": ["https://cdn.modrinth.com/sodium.jar"],
+                    "fileSize": 12345,
+                    "hashes": {"sha1": "aaa", "sha512": "bbb"},
+                    "env": {"client": "required", "server": "unsupported"}
+                },
+                {
+                    "path": "mods/server-only.jar",
+                    "downloads": ["https://cdn.modrinth.com/server.jar"],
+                    "fileSize": 500,
+                    "env": {"client": "unsupported", "server": "required"}
+                }
+            ]
+        }"#;
+        let out: Value = serde_json::from_str(&parse_mrpack_json(ok).unwrap()).unwrap();
+        assert_eq!(out["name"], "Libre Pack");
+        assert_eq!(out["dependencies"]["minecraft"], "1.21.4");
+        assert_eq!(out["files"].as_array().unwrap().len(), 1);
+        assert_eq!(out["files"][0]["path"], "mods/sodium.jar");
+
+        let bad = r#"{
+            "formatVersion": 1,
+            "game": "minecraft",
+            "versionId": "1.0.0",
+            "name": "Evil Pack",
+            "dependencies": {},
+            "files": [{"path": "../escape.jar", "downloads": ["https://x/y"], "fileSize": 1}]
+        }"#;
+        assert_eq!(parse_mrpack_json(bad).unwrap_err(), ERR_UNSAFE_PATH);
+    }
+
+    #[test]
+    fn parses_curseforge_and_rejects_bad_overrides() {
+        let ok = r#"{
+            "name": "CF Pack",
+            "version": "2.0",
+            "author": "PolskieWin",
+            "manifestType": "minecraftModpack",
+            "manifestVersion": 1,
+            "overrides": "overrides",
+            "minecraft": {
+                "version": "1.20.1",
+                "modLoaders": [{"id": "fabric-0.15.11", "primary": true}]
+            },
+            "files": [{"projectID": 394468, "fileID": 12345, "required": true}]
+        }"#;
+        let out: Value = serde_json::from_str(&parse_curseforge_json(ok).unwrap()).unwrap();
+        assert_eq!(out["mcVersion"], "1.20.1");
+        assert_eq!(out["modLoaders"][0]["id"], "fabric-0.15.11");
+        assert_eq!(out["files"].as_array().unwrap().len(), 1);
+
+        let bad = r#"{
+            "name": "Evil CF",
+            "overrides": "../../root",
+            "minecraft": {"version": "1.20.1", "modLoaders": []},
+            "files": []
+        }"#;
+        assert_eq!(parse_curseforge_json(bad).unwrap_err(), ERR_UNSAFE_PATH);
+    }
+
+    #[test]
+    fn parses_version_json_and_blocks_unsafe_library_path() {
+        let ok = r#"{
+            "id": "fabric-loader-0.16.10-1.21.4",
+            "inheritsFrom": "1.21.4",
+            "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "type": "release",
+            "assets": "19",
+            "javaVersion": {"majorVersion": 21},
+            "assetIndex": {"id": "19", "url": "https://piston-meta/19.json", "sha1": "abc", "size": 42},
+            "downloads": {"client": {"url": "https://piston-data/client.jar", "sha1": "def", "size": 99}},
+            "libraries": [
+                {"name": "org.ow2.asm:asm:9.7", "downloads": {"artifact": {"path": "org/ow2/asm/asm/9.7/asm-9.7.jar"}}}
+            ]
+        }"#;
+        let out: Value = serde_json::from_str(&parse_version_json_str(ok).unwrap()).unwrap();
+        assert_eq!(out["inheritsFrom"], "1.21.4");
+        assert_eq!(out["javaMajorVersion"], 21);
+        assert_eq!(out["librariesCount"], 1);
+        assert_eq!(out["client"]["sha1"], "def");
+
+        let bad = r#"{
+            "id": "evil",
+            "libraries": [
+                {"downloads": {"artifact": {"path": "../pwn.jar"}}}
+            ]
+        }"#;
+        assert_eq!(parse_version_json_str(bad).unwrap_err(), ERR_UNSAFE_PATH);
+    }
+}

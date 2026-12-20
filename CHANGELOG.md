@@ -9,13 +9,21 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 ## [v4.10](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.10) — 2026-12-20
 
 ### Added
-- **Pure Game-Surface 60 FPS Video Recorder**: Replaced full-screen MediaProjection capture with direct game `SurfaceView`/`TextureView` capture into a dedicated EGL14/GLES20 `MediaCodec` `InputSurface` (`video/avc`, 60 FPS / 8 Mbps with 30fps and 720p30 fallbacks), excluding touch controls, Performance Overlay pill, toasts, and the right-side context menu drawer while preserving live stretched aspect ratios and Android 12–16 `specialUse` FGS compliance.
-- **Opt-In Replay Buffer (15s / 30s / 60s)**: Added a Replay Buffer toggle (default OFF for low-RAM devices), compact `15s / 30s / 60s` duration picker pill (default 30s), rolling in-memory H.264 packet ring buffer preserving keyframe boundaries, drawer "Save Clip" button, notification action, and draggable quick-action pill muxing directly via background `MediaMuxer` (no re-encoding) to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
+- **Internal Game Audio (AAC-LC) & Pure Game-Surface 60 FPS Recorder**: Captures internal Minecraft audio only (`AudioPlaybackCapture`, AAC-LC `audio/mp4a-latm`, 48 kHz stereo, 160 kbps — zero microphone) alongside pure `SurfaceView`/`TextureView` EGL14/GLES20 video into hardware `MediaCodec` (`video/avc`, 60 FPS / 8 Mbps with 30fps and 720p30 fallbacks), excluding touch controls, telemetry pill, toasts, and side drawer UI, muxed with shared monotonic presentation timestamps.
+- **Off-Heap Rust Replay Buffer (`liblibre_replay.so`)**: Pre-allocated fixed circular video + audio ring buffer outside the JVM heap (zero GC pauses) with `15s / 30s / 60s` presets, strict keyframe-boundary GOP eviction, and timestamp-ordered A/V `MediaMuxer` draining to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
+- **Rust Parallel Integrity Verifier (`liblibre_extractor.so`)**: Rayon-parallel SHA-1 / SHA-256 / SHA-512 batch file verifier wired into pre-download and post-download checks (with automatic Java fallback for offline source builds).
+- **Rust Manifest Parser (`liblibre_extractor.so`)**: Strict Zip-Slip-safe `serde`/`serde_json` parser for Modrinth `.mrpack` (`modrinth.index.json`), CurseForge (`manifest.json`), and Minecraft `version.json` metadata.
+
+### Changed
+- **Unified `Recorder` Panel**: Renamed the side drawer entry to `Recorder` opening a single Material 3 panel containing Normal Recording (Start/Stop) and Replay Buffer (ON/OFF toggle, `15s`/`30s`/`60s` picker, RAM estimate, `Save Clip`); removed the standalone Replay Buffer card from the drawer.
+- **Clean Static Telemetry Pill**: Removed the `AFK` button, `WARN`/`HIGH` labels, and recorder color changes from the top-left overlay so it stays a clean static `FPS | 1% | RAM MB | RAM %` readout.
+- **3-APK CI Build Pipeline**: Fixed GitHub Actions & Gradle to build only the 3 release APKs (`stripped`, `full`, `noruntime`) with `arm64-v8a` / `armeabi-v7a` ABI filtering and minimal Rust binaries (`opt-level = "z"`, `lto = true`, stripped).
 
 ### Fixed
-- **Material 3 Telemetry & AFK Theme Sync**: Replaced hardcoded Copper colors in `TelemetryOverlayView` and `HibernateAfkManager` with dynamic `ThemeColors` roles so the Performance Overlay and Hibernate AFK screen match Copper, Amethyst, Basalt, Lapis, Material You Dynamic Color, and custom hue palettes in both light and dark modes.
-- **Minecraft 26.4.1 LWJGL & Java 25 FFM Launch Fix**: Excluded desktop `natives-linux` (x64) LWJGL JARs on Android arm64, mapped and extracted Android arm64 LWJGL 3.4.3 natives, guaranteed writable `SharedLibraryExtractPath` / `jna.tmpdir` / `netty_work` directories, and promoted `libmojort.so` with `RTLD_GLOBAL` so Java 25 FFM OSHI resolves `setutxent` shims cleanly.
-- **Clean Recording UX**: Removed the `"Recording started (60 FPS)"` toast overlay while recording/buffering is active so nothing burns into clip starts.
+- **Live Stretch Resolution Recording**: Full-viewport encoder quad (`glViewport(0, 0, encW, encH)` with full-screen UVs) dynamically bakes Stretch Resolution toggles cleanly into the MP4 without restarting `MediaCodec` or `MediaMuxer`.
+- **Material 3 Telemetry & AFK Theme Sync**: Replaced hardcoded Copper colors in `TelemetryOverlayView` and `HibernateAfkManager` with dynamic `ThemeColors` roles matching Copper, Amethyst, Basalt, Lapis, Material You Dynamic Color, and custom hue palettes in light and dark modes.
+- **Minecraft 26.4.1 LWJGL & Java 25 FFM Launch Fix**: Excluded desktop `natives-linux` (x64) LWJGL JARs on Android arm64, mapped and extracted Android arm64 LWJGL 3.4.3 natives, guaranteed writable `SharedLibraryExtractPath` / `jna.tmpdir` / `netty_work` directories, and promoted `libmojort.so` with `RTLD_GLOBAL` for Java 25 FFM OSHI symbols.
+- **Clean Recording UX**: Removed the `"Recording started (60 FPS)"` toast overlay while recording/buffering is active and registered `MediaProjection.Callback` for safe Android 14+ teardown.
 
 ---
 

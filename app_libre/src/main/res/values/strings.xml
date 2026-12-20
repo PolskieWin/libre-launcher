@@ -240,6 +240,8 @@
     <string name="menu_perf_overlay">Performance Overlay</string>
     <string name="menu_hibernate_afk">Hibernate / AFK Mode</string>
     <string name="menu_live_resolution">Resolution &amp; Stretch</string>
+    <string name="menu_recorder">Recorder</string>
+    <string name="recorder_section_normal">Normal Recording</string>
     <string name="menu_start_recording">Start Recording</string>
     <string name="menu_stop_recording">Stop Recording</string>
     <string name="live_res_dialog_title">Live Resolution (%s)</string>

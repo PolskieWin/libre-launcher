@@ -30,6 +30,7 @@ import git.artdeell.mojo.utils.DownloadUtils;
 import git.artdeell.mojo.utils.FileUtils;
 import git.artdeell.mojo.utils.JSONUtils;
 import git.artdeell.mojo.utils.PresentableException;
+import org.libre.launcher.RustManifestParser;
 import git.artdeell.mojo.utils.jre.RuntimeSelectionException;
 import git.artdeell.mojo.utils.maven.MavenName;
 import git.artdeell.mojo.value.DependentLibrary;
@@ -303,6 +304,10 @@ public class MoJsonDownloader extends Downloader {
         else versionJsonFile = createGameJsonPath(versionName);
 
         if(!versionJsonFile.canRead()) metadataAccessException();
+        if (RustManifestParser.isAvailable()) {
+            // Validates version.json paths against traversal before loading full metadata graph.
+            RustManifestParser.parseVersionSummary(versionJsonFile.getAbsolutePath());
+        }
         verInfo = checkedParseJson(versionJsonFile, JVersionList.Version.class);
 
         try {

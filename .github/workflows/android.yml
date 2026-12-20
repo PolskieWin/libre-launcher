@@ -180,6 +180,7 @@ jobs:
             libre_controls -> target
             libre-downloader -> target
             libre-extractor -> target
+            libre-replay -> target
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -193,7 +194,7 @@ jobs:
           path: |
             /usr/local/lib/android/sdk/ndk/*/sources/third_party/shaderc/libs
             /usr/local/lib/android/sdk/ndk/*/sources/third_party/shaderc/obj
-          key: shaderc-ndk-v1-${{ runner.os }}-${{ hashFiles('app_libre/src/main/jni/CMakeLists.txt') }}
+          key: shaderc-ndk-v2-${{ runner.os }}-${{ hashFiles('app_libre/src/main/jni/CMakeLists.txt') }}
 
       - name: Pre-build Shaderc Static Libraries
         if: steps.cache-shaderc.outputs.cache-hit != 'true'
@@ -208,14 +209,18 @@ jobs:
               NDK_PROJECT_PATH=. \
               APP_BUILD_SCRIPT=Android.mk \
               APP_STL:=c++_static \
-              APP_ABI="arm64-v8a armeabi-v7a x86 x86_64" \
+              APP_ABI="arm64-v8a armeabi-v7a" \
               APP_PLATFORM=android-23 \
               libshaderc_combined -j$(nproc)
           fi
 
-      - name: Build Rust native libraries (libre_controls, libre_downloader, libre_extractor)
+      - name: Test & build Rust native libraries (libre_controls, libre_downloader, libre_extractor, libre_replay)
         run: |
           set -euo pipefail
+          for test_dir in libre-downloader libre-extractor libre-replay; do
+            echo "Running cargo test in $test_dir"
+            (cd "$test_dir" && cargo test)
+          done
           NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
           if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
             NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
@@ -236,7 +241,7 @@ jobs:
             cargo build --release --offline --target aarch64-linux-android
           )
           cp libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
-          for crate_dir in libre-downloader libre-extractor; do
+          for crate_dir in libre-downloader libre-extractor libre-replay; do
             lib_name="lib$(echo "$crate_dir" | tr '-' '_').so"
             (
               cd "$crate_dir"
@@ -255,19 +260,9 @@ jobs:
             echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app_libre/libre_release_next.jks
           fi
 
-      # The Google Play upload key is only needed where the .aab is published
-      - name: Decode upload keystore
-        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && (github.ref == 'refs/heads/v3_openjdk' || startsWith(github.ref, 'refs/tags/v'))
-        run: |
-          if [ -n "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > app_libre/libre_upload_next.jks
-          fi
-
-      - name: Build all variants
+      - name: Build 3 release APKs (full, noruntime, stripped)
         run: |
           mkdir -p out
-
-          TASKS=":app_libre:assembleFullDebug :app_libre:assembleNoruntimeDebug :app_libre:assembleStrippedDebug"
 
           IS_OWNER="false"
           if [ "${{ github.repository_owner }}" = "PolskieWin" ] || [ "${{ github.repository_owner }}" = "CopperLauncher" ]; then
@@ -275,15 +270,12 @@ jobs:
           fi
 
           if [ "$IS_OWNER" = "true" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
-            TASKS="$TASKS :app_libre:assembleFullPubRelease :app_libre:assembleNoruntimePubRelease :app_libre:assembleStrippedPubRelease"
+            TASKS=":app_libre:assembleFullPubRelease :app_libre:assembleNoruntimePubRelease :app_libre:assembleStrippedPubRelease"
+          else
+            TASKS=":app_libre:assembleFullRelease :app_libre:assembleNoruntimeRelease :app_libre:assembleStrippedRelease"
           fi
 
-          if [ "${{ github.repository_owner }}" = "CopperLauncher" ]; then
-            if [ "${{ github.ref }}" = "refs/heads/v3_openjdk" ] || [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-              TASKS="$TASKS :app_libre:bundleFullGplay"
-            fi
-          fi
-
+          echo "Building tasks: $TASKS"
           ./gradlew $TASKS --parallel --build-cache
 
       - name: Collect outputs
@@ -294,19 +286,17 @@ jobs:
 
           pick_apk() {
             local dir="$1"
+            [ -d "$dir" ] || return 0
             find "$dir" -maxdepth 1 -type f -name '*.apk' | head -n 1
           }
-
-          FULL_DBG=$(pick_apk app_libre/build/outputs/apk/full/debug || true)
-          NORUN_DBG=$(pick_apk app_libre/build/outputs/apk/noruntime/debug || true)
-          STRIP_DBG=$(pick_apk app_libre/build/outputs/apk/stripped/debug || true)
-          if [ -n "$FULL_DBG" ]; then cp "$FULL_DBG" out/LibreLauncher-debug-full.apk; fi
-          if [ -n "$NORUN_DBG" ]; then cp "$NORUN_DBG" out/LibreLauncher-debug-noruntime.apk; fi
-          if [ -n "$STRIP_DBG" ]; then cp "$STRIP_DBG" out/LibreLauncher-debug-stripped.apk; fi
 
           FULL_REL=$(pick_apk app_libre/build/outputs/apk/full/pubRelease || true)
           NORUN_REL=$(pick_apk app_libre/build/outputs/apk/noruntime/pubRelease || true)
           STRIP_REL=$(pick_apk app_libre/build/outputs/apk/stripped/pubRelease || true)
+          if [ -z "$FULL_REL" ]; then FULL_REL=$(pick_apk app_libre/build/outputs/apk/full/release || true); fi
+          if [ -z "$NORUN_REL" ]; then NORUN_REL=$(pick_apk app_libre/build/outputs/apk/noruntime/release || true); fi
+          if [ -z "$STRIP_REL" ]; then STRIP_REL=$(pick_apk app_libre/build/outputs/apk/stripped/release || true); fi
+
           if [ -n "$FULL_REL" ]; then
             cp "$FULL_REL" out/LibreLauncher-release.apk
             cp "$FULL_REL" "out-tagged/LibreLauncher-${APP_VER}-full-release.apk"
@@ -320,10 +310,11 @@ jobs:
             cp "$STRIP_REL" "out-tagged/LibreLauncher-${APP_VER}-stripped-release.apk"
           fi
 
-          AAB_FILE=$(find app_libre/build/outputs/bundle/fullGplay -maxdepth 1 -type f -name '*.aab' 2>/dev/null | head -n 1 || true)
-          if [ -n "$AAB_FILE" ]; then cp "$AAB_FILE" out/app-gplay.aab; fi
+          APK_COUNT=$(find out -maxdepth 1 -type f -name '*.apk' | wc -l)
+          echo "Collected $APK_COUNT release APKs:"
+          ls -lh out/*.apk
 
-          (cd out && for f in *.apk *.aab; do if [ -f "$f" ]; then md5sum "$f" > "${f%.*}.md5"; fi; done)
+          (cd out && for f in *.apk; do if [ -f "$f" ]; then md5sum "$f" > "${f%.*}.md5"; fi; done)
           if ls out-tagged/*.apk >/dev/null 2>&1; then
             (cd out-tagged && sha256sum *.apk > SHA256SUMS.txt)
           fi
@@ -343,15 +334,12 @@ jobs:
           prerelease: true
           tag_name: nightly
           body: |
-            Libre Launcher nightly build.
+            Libre Launcher nightly build (3 APKs: full, noruntime, stripped).
             Commit hash: ${{ github.sha }}
           files: |
             out/LibreLauncher-release.apk
             out/LibreLauncher-noruntime-release.apk
             out/LibreLauncher-stripped-release.apk
-            out/LibreLauncher-debug-full.apk
-            out/LibreLauncher-debug-noruntime.apk
-            out/LibreLauncher-debug-stripped.apk
             out/*.md5
 
       - name: Release Tagged APK
@@ -364,10 +352,13 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            - **Pure Game-Surface 60 FPS Recorder (Zero Overlays)**: Direct game `SurfaceView`/`TextureView` capture into a dedicated EGL14/GLES20 `MediaCodec` (`video/avc`, 60 FPS / 8 Mbps with 30fps & 720p30 fallbacks) `InputSurface`, excluding touch controls, Performance Overlay pill, toasts, and the context menu drawer while preserving stretched resolution aspect ratios and Android 12–16 FGS compliance.
-            - **Opt-In Replay Buffer (15s / 30s / 60s)**: Toggleable rolling in-memory H.264 packet ring buffer (default OFF) with compact `15s / 30s / 60s` duration picker pill, context menu "Save Clip" button, notification action, and draggable quick-action pill muxing directly via background `MediaMuxer` (no re-encoding) to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
-            - **Theme-Aware Telemetry & AFK Overlay**: Fixed `TelemetryOverlayView` and `HibernateAfkManager` to follow the active Material 3 theme (Copper, Amethyst, Basalt, Lapis, Dynamic Material You, and custom hues in light/dark modes) instead of hardcoded Copper colors.
-            - **Minecraft 26.4.1 LWJGL & Java 25 FFM Fix**: Excludes desktop `natives-linux` (x64) LWJGL JARs on Android arm64, maps & extracts Android arm64 LWJGL 3.4.3 natives, ensures writable `SharedLibraryExtractPath` / `jna.tmpdir` / `netty_work`, and promotes `libmojort.so` with `RTLD_GLOBAL` for Java 25 FFM OSHI symbols.
+            - **Internal Game Audio (AAC-LC) & Pure Game-Surface 60 FPS Recorder**: Captures internal Minecraft audio only (`AudioPlaybackCapture`, AAC-LC `audio/mp4a-latm`, 48 kHz stereo, 160 kbps — zero microphone) alongside pure `SurfaceView`/`TextureView` EGL14/GLES20 video into hardware `MediaCodec` (`video/avc`, 60 FPS / 8 Mbps with fallbacks), muxed with shared monotonic presentation timestamps.
+            - **Live Stretch Resolution Recording**: Full-viewport encoder quad (`glViewport(0, 0, encW, encH)` with full-screen UVs) dynamically bakes Stretch Resolution toggles cleanly into the MP4 without restarting `MediaCodec` or `MediaMuxer`.
+            - **Off-Heap Rust Replay Buffer (`liblibre_replay.so`)**: Pre-allocated fixed circular ring buffer outside the JVM heap (zero GC pauses) supporting `15s / 30s / 60s` presets, strict keyframe-boundary GOP eviction, and timestamp-ordered video + audio `MediaMuxer` draining to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
+            - **Rust Parallel Verifier & Manifest Parser (`liblibre_extractor.so`)**: Parallel Rayon SHA-1/SHA-256/SHA-512 batch file integrity verifier wired into pre-launch/download checks plus strict Zip-Slip-safe serde parser for `.mrpack` (`modrinth.index.json`), CurseForge (`manifest.json`), and Minecraft `version.json`.
+            - **Unified Recorder Panel & Clean Telemetry Pill**: Renamed drawer entry to `Recorder` opening a single panel with Normal Recording + Replay Buffer controls; removed the standalone drawer card, `AFK` button, `WARN` label, and recorder color shifts from the static `FPS | 1% | RAM MB | RAM %` telemetry pill.
+            - **3-APK CI Build Pipeline**: Fixed Gradle/CI to build only the 3 release APKs (`stripped`, `full`, `noruntime`) with `arm64-v8a` / `armeabi-v7a` ABI filtering and minimal Rust binaries (`opt-level = "z"`, `lto = true`, stripped).
+            - **Minecraft 26.4.1 LWJGL & Java 25 FFM Fix**: Excludes desktop `natives-linux` (x64) LWJGL JARs on Android arm64, extracts Android arm64 LWJGL 3.4.3 natives, ensures writable extract/temp directories, and promotes `libmojort.so` with `RTLD_GLOBAL` for Java 25 FFM OSHI symbols.
 
             Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
             Commit: ${{ github.sha }}
@@ -376,14 +367,3 @@ jobs:
             out-tagged/LibreLauncher-*-noruntime-release.apk
             out-tagged/LibreLauncher-*-stripped-release.apk
             out-tagged/SHA256SUMS.txt
-
-      - name: Upload onto the Google Play testing track
-        continue-on-error: true
-        if: github.repository_owner == 'CopperLauncher' && github.ref == 'refs/heads/v3_openjdk'
-        uses: r0adkll/upload-google-play@v1.1.5
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.SERVICE_JSON }}
-          packageName: org.libre.launcher
-          releaseFiles: out/app-gplay.aab
-          track: internal
-          inAppUpdatePriority: 5

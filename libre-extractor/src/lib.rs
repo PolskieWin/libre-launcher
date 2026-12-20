@@ -1,3 +1,6 @@
+pub mod manifest;
+pub mod verifier;
+
 use jni::objects::{JClass, JString};
 use jni::sys::jint;
 use jni::JNIEnv;

@@ -39,6 +39,7 @@ import git.artdeell.mojo.progresskeeper.ProgressKeeper;
 import git.artdeell.mojo.utils.FileUtils;
 import git.artdeell.mojo.utils.GsonJsonUtils;
 import git.artdeell.mojo.utils.ZipUtils;
+import org.libre.launcher.RustManifestParser;
 
 public class CurseforgeApi implements ModpackApi{
     private static final Pattern sMcVersionPattern = Pattern.compile("([0-9]+)\\.([0-9]+)\\.?([0-9]+)?");
@@ -393,11 +394,59 @@ public class CurseforgeApi implements ModpackApi{
         return index + data.size();
     }
 
+    private CurseManifest parseCurseManifestRust(File zipFile) throws IOException {
+        JsonObject compact = RustManifestParser.parseCurseforge(zipFile.getAbsolutePath());
+        if (compact == null) return null;
+        CurseManifest m = new CurseManifest();
+        m.name = RustManifestParser.getStringOrNull(compact, "name");
+        m.version = RustManifestParser.getStringOrNull(compact, "version");
+        m.author = RustManifestParser.getStringOrNull(compact, "author");
+        m.manifestType = RustManifestParser.getStringOrNull(compact, "manifestType");
+        m.manifestVersion = compact.has("manifestVersion") ? compact.get("manifestVersion").getAsInt() : 0;
+        m.overrides = RustManifestParser.getStringOrNull(compact, "overrides");
+        CurseManifest.CurseMinecraft mc = new CurseManifest.CurseMinecraft();
+        mc.version = RustManifestParser.getStringOrNull(compact, "mcVersion");
+        JsonArray loaders = RustManifestParser.getArrayOrNull(compact, "modLoaders");
+        if (loaders != null) {
+            mc.modLoaders = new CurseManifest.CurseModLoader[loaders.size()];
+            for (int i = 0; i < loaders.size(); i++) {
+                JsonObject lo = loaders.get(i).getAsJsonObject();
+                CurseManifest.CurseModLoader ml = new CurseManifest.CurseModLoader();
+                ml.id = RustManifestParser.getStringOrNull(lo, "id");
+                ml.primary = lo.has("primary") && lo.get("primary").getAsBoolean();
+                mc.modLoaders[i] = ml;
+            }
+        } else {
+            mc.modLoaders = new CurseManifest.CurseModLoader[0];
+        }
+        m.minecraft = mc;
+        JsonArray filesArr = RustManifestParser.getArrayOrNull(compact, "files");
+        if (filesArr != null) {
+            m.files = new CurseManifest.CurseFile[filesArr.size()];
+            for (int i = 0; i < filesArr.size(); i++) {
+                JsonObject fo = filesArr.get(i).getAsJsonObject();
+                CurseManifest.CurseFile cf = new CurseManifest.CurseFile();
+                cf.projectID = fo.has("projectID") ? fo.get("projectID").getAsLong() : 0L;
+                cf.fileID = fo.has("fileID") ? fo.get("fileID").getAsLong() : 0L;
+                cf.required = !fo.has("required") || fo.get("required").getAsBoolean();
+                m.files[i] = cf;
+            }
+        } else {
+            m.files = new CurseManifest.CurseFile[0];
+        }
+        return m;
+    }
+
     private LoaderInstaller installCurseforgeZip(File zipFile, File instanceDestination) throws IOException {
+        CurseManifest curseManifest = RustManifestParser.isAvailable()
+                ? parseCurseManifestRust(zipFile)
+                : null;
         try (ZipFile modpackZipFile = new ZipFile(zipFile)){
-            CurseManifest curseManifest = Tools.GLOBAL_GSON.fromJson(
-                    Tools.read(ZipUtils.getEntryStream(modpackZipFile, "manifest.json")),
-                    CurseManifest.class);
+            if (curseManifest == null) {
+                curseManifest = Tools.GLOBAL_GSON.fromJson(
+                        Tools.read(ZipUtils.getEntryStream(modpackZipFile, "manifest.json")),
+                        CurseManifest.class);
+            }
             if(!verifyManifest(curseManifest)) {
                 Log.i("CurseforgeApi","manifest verification failed");
                 return null;

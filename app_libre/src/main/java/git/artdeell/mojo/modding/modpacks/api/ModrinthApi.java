@@ -35,6 +35,7 @@ import git.artdeell.mojo.progresskeeper.DownloaderProgressWrapper;
 import git.artdeell.mojo.utils.FileUtils;
 import git.artdeell.mojo.utils.GsonJsonUtils;
 import git.artdeell.mojo.utils.ZipUtils;
+import org.libre.launcher.RustManifestParser;
 
 public class ModrinthApi implements ModpackApi{
     private final ApiHandler mApiHandler;
@@ -300,11 +301,56 @@ public class ModrinthApi implements ModpackApi{
         return null;
     }
 
+    private ModrinthIndex parseMrpackIndexRust(File mrpackFile) throws IOException {
+        JsonObject compact = RustManifestParser.parseMrpack(mrpackFile.getAbsolutePath());
+        if (compact == null) return null;
+        ModrinthIndex idx = new ModrinthIndex();
+        idx.formatVersion = compact.has("formatVersion") ? compact.get("formatVersion").getAsInt() : 1;
+        idx.game = RustManifestParser.getStringOrNull(compact, "game");
+        idx.versionId = RustManifestParser.getStringOrNull(compact, "versionId");
+        idx.name = RustManifestParser.getStringOrNull(compact, "name");
+        idx.summary = RustManifestParser.getStringOrNull(compact, "summary");
+        idx.dependencies = new HashMap<>();
+        if (compact.has("dependencies") && compact.get("dependencies").isJsonObject()) {
+            for (Map.Entry<String, JsonElement> e : compact.getAsJsonObject("dependencies").entrySet()) {
+                if (e.getValue().isJsonPrimitive()) {
+                    idx.dependencies.put(e.getKey(), e.getValue().getAsString());
+                }
+            }
+        }
+        JsonArray filesArr = RustManifestParser.getArrayOrNull(compact, "files");
+        if (filesArr != null) {
+            idx.files = new ModrinthIndex.ModrinthIndexFile[filesArr.size()];
+            for (int i = 0; i < filesArr.size(); i++) {
+                JsonObject fo = filesArr.get(i).getAsJsonObject();
+                ModrinthIndex.ModrinthIndexFile mf = new ModrinthIndex.ModrinthIndexFile();
+                mf.path = RustManifestParser.getStringOrNull(fo, "path");
+                String url = RustManifestParser.getStringOrNull(fo, "url");
+                mf.downloads = url != null && !url.isEmpty() ? new String[]{url} : new String[0];
+                mf.fileSize = fo.has("size") ? fo.get("size").getAsInt() : -1;
+                ModrinthIndex.ModrinthIndexFile.ModrinthIndexFileHashes h =
+                        new ModrinthIndex.ModrinthIndexFile.ModrinthIndexFileHashes();
+                h.sha1 = RustManifestParser.getStringOrNull(fo, "sha1");
+                h.sha512 = RustManifestParser.getStringOrNull(fo, "sha512");
+                mf.hashes = h;
+                idx.files[i] = mf;
+            }
+        } else {
+            idx.files = new ModrinthIndex.ModrinthIndexFile[0];
+        }
+        return idx;
+    }
+
     private LoaderInstaller installMrpack(File mrpackFile, File instanceDestination) throws IOException {
+        ModrinthIndex modrinthIndex = RustManifestParser.isAvailable()
+                ? parseMrpackIndexRust(mrpackFile)
+                : null;
         try (ZipFile modpackZipFile = new ZipFile(mrpackFile)){
-            ModrinthIndex modrinthIndex = Tools.GLOBAL_GSON.fromJson(
-                    Tools.read(ZipUtils.getEntryStream(modpackZipFile, "modrinth.index.json")),
-                    ModrinthIndex.class);
+            if (modrinthIndex == null) {
+                modrinthIndex = Tools.GLOBAL_GSON.fromJson(
+                        Tools.read(ZipUtils.getEntryStream(modpackZipFile, "modrinth.index.json")),
+                        ModrinthIndex.class);
+            }
             try {
                 new ModrinthDownloader().startDownloads(modrinthIndex.files, instanceDestination);
             }catch (InterruptedException e) {
@@ -328,11 +374,14 @@ public class ModrinthApi implements ModpackApi{
         }
 
         protected void startDownloads(ModrinthIndex.ModrinthIndexFile[] indexFiles, File instanceDestination) throws IOException, InterruptedException {
-            String absoluteInstancePath = instanceDestination.getAbsolutePath();
+            String canonicalRoot = instanceDestination.getCanonicalPath();
+            String canonicalPrefix = canonicalRoot.endsWith(File.separator)
+                    ? canonicalRoot
+                    : canonicalRoot + File.separator;
             ArrayList<TaskMetadata> taskMetadatas = new ArrayList<>(indexFiles.length);
             for(ModrinthIndex.ModrinthIndexFile file : indexFiles) {
                 File targetPath = new File(instanceDestination, file.path);
-                if(!targetPath.getAbsolutePath().startsWith(absoluteInstancePath)) throw new IOException("Bad path!");
+                if(!targetPath.getCanonicalPath().startsWith(canonicalPrefix)) throw new IOException("Bad path!");
                 FileUtils.ensureParentDirectory(targetPath);
                 String sha1 = file.hashes != null ? file.hashes.sha1 : null;
                 String sha512 = file.hashes != null ? file.hashes.sha512 : null;

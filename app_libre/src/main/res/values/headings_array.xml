@@ -31,7 +31,7 @@
         <item>@string/menu_perf_overlay</item>
         <item>@string/menu_hibernate_afk</item>
         <item>@string/menu_live_resolution</item>
-        <item>@string/menu_start_recording</item>
+        <item>@string/menu_recorder</item>
     </string-array>
 
     <string-array name="download_source_names">

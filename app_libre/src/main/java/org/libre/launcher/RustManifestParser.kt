@@ -1,0 +1,86 @@
+package org.libre.launcher
+
+import android.util.Log
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.IOException
+
+object RustManifestParser {
+    private const val TAG = "RustManifestParser"
+    private val available: Boolean = try {
+        System.loadLibrary("libre_extractor")
+        true
+    } catch (t: Throwable) {
+        Log.w(TAG, "liblibre_extractor.so unavailable, falling back to Java Gson parser", t)
+        false
+    }
+
+    @JvmStatic
+    fun isAvailable(): Boolean = available
+
+    @JvmStatic
+    external fun parseMrpackFromZip(zipPath: String): String?
+
+    @JvmStatic
+    external fun parseMrpackJson(rawJson: String): String?
+
+    @JvmStatic
+    external fun parseCurseforgeFromZip(zipPath: String): String?
+
+    @JvmStatic
+    external fun parseCurseforgeJson(rawJson: String): String?
+
+    @JvmStatic
+    external fun parseVersionJson(pathOrJson: String): String?
+
+    @JvmStatic
+    @Throws(IOException::class)
+    private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
+        if (raw.isNullOrEmpty()) return null
+        val obj = try {
+            JsonParser.parseString(raw).asJsonObject
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to parse compact JSON for $contextLabel", t)
+            return null
+        }
+        val err = obj.get("error")?.takeIf { it.isJsonPrimitive }?.asString
+        if (err == "unsafe_path") {
+            throw IOException("Blocked unsafe path in $contextLabel")
+        }
+        return if (err != null) null else obj
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun parseMrpack(zipPath: String): JsonObject? {
+        if (!available) return null
+        return unwrapObject(parseMrpackFromZip(zipPath), "modrinth.index.json")
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun parseCurseforge(zipPath: String): JsonObject? {
+        if (!available) return null
+        return unwrapObject(parseCurseforgeFromZip(zipPath), "manifest.json")
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun parseVersionSummary(pathOrJson: String): JsonObject? {
+        if (!available) return null
+        return unwrapObject(parseVersionJson(pathOrJson), "version.json")
+    }
+
+    @JvmStatic
+    fun getStringOrNull(obj: JsonObject?, key: String): String? {
+        val el = obj?.get(key) ?: return null
+        return if (el.isJsonPrimitive && !el.isJsonNull) el.asString else null
+    }
+
+    @JvmStatic
+    fun getArrayOrNull(obj: JsonObject?, key: String): JsonArray? {
+        val el = obj?.get(key) ?: return null
+        return if (el.isJsonArray) el.asJsonArray else null
+    }
+}

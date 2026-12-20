@@ -12,6 +12,7 @@ import git.artdeell.mojo.tasks.SpeedCalculator;
 import git.artdeell.mojo.utils.DownloadUtils;
 import git.artdeell.mojo.utils.HashUtils;
 import org.libre.launcher.RustDownloader;
+import org.libre.launcher.RustVerifier;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -93,9 +94,63 @@ public class Downloader {
         ArrayList<TaskMetadata> rustItems = new ArrayList<>();
         ArrayList<TaskMetadata> remaining = new ArrayList<>();
 
+        // Batch-verify all existing hashed files in parallel via Rust (rayon + sha1/sha2).
+        boolean[] preVerified = new boolean[metadata.size()];
+        boolean rustPreVerifyOk = false;
+        if (verifyFiles && !rapidStart && RustVerifier.isAvailable()) {
+            ArrayList<Integer> candIndices = new ArrayList<>();
+            ArrayList<String> candPaths = new ArrayList<>();
+            ArrayList<String> candHashes = new ArrayList<>();
+            ArrayList<String> candAlgos = new ArrayList<>();
+            for (int i = 0; i < metadata.size(); i++) {
+                TaskMetadata item = metadata.get(i);
+                File local = item.path;
+                if (local == null || !local.exists()) continue;
+                if (item.size != -1 && local.length() != item.size) continue;
+                String sha512 = item.sha512Hash;
+                String sha1 = item.sha1Hash;
+                if (sha512 != null && !sha512.isEmpty()) {
+                    candIndices.add(i);
+                    candPaths.add(local.getAbsolutePath());
+                    candHashes.add(sha512);
+                    candAlgos.add("sha512");
+                } else if (sha1 != null && !sha1.isEmpty()) {
+                    candIndices.add(i);
+                    candPaths.add(local.getAbsolutePath());
+                    candHashes.add(sha1);
+                    candAlgos.add("sha1");
+                }
+            }
+            if (!candPaths.isEmpty()) {
+                int[] failed = RustVerifier.verifyBatch(
+                        candPaths.toArray(new String[0]),
+                        candHashes.toArray(new String[0]),
+                        candAlgos.toArray(new String[0])
+                );
+                if (failed != null) {
+                    rustPreVerifyOk = true;
+                    boolean[] candFailed = new boolean[candPaths.size()];
+                    for (int idx : failed) {
+                        if (idx >= 0 && idx < candFailed.length) candFailed[idx] = true;
+                    }
+                    for (int j = 0; j < candIndices.size(); j++) {
+                        if (!candFailed[j]) {
+                            preVerified[candIndices.get(j)] = true;
+                        }
+                    }
+                }
+            }
+        }
+
         try {
-            for (TaskMetadata item : metadata) {
+            for (int i = 0; i < metadata.size(); i++) {
+                TaskMetadata item = metadata.get(i);
                 if (item.size > 0) totalSize += item.size;
+                if (preVerified[i]) {
+                    preVerifiedCount++;
+                    if (item.size > 0) preVerifiedSize += item.size;
+                    continue;
+                }
                 File local = item.path;
                 boolean exists = local != null && local.exists();
                 if (exists) {
@@ -106,7 +161,7 @@ public class Downloader {
                     }
                     boolean hasSha1 = item.sha1Hash != null && !item.sha1Hash.isEmpty();
                     boolean hasSha512 = item.sha512Hash != null && !item.sha512Hash.isEmpty();
-                    if (!hasSha1 && hasSha512) {
+                    if (!hasSha1 && hasSha512 && !rustPreVerifyOk) {
                         try {
                             if (HashUtils.compareSHA512(local, item.sha512Hash)) {
                                 preVerifiedCount++;
@@ -188,23 +243,28 @@ public class Downloader {
                 Log.w("Downloader", "RustDownloader returned " + failedCount + ", falling back to Java for unfinished items");
             }
 
-            for (TaskMetadata item : rustItems) {
+            boolean[] postNeedsFallback = new boolean[rustItems.size()];
+            ArrayList<Integer> postVerifyIdx = new ArrayList<>();
+            ArrayList<String> postPaths = new ArrayList<>();
+            ArrayList<String> postHashes = new ArrayList<>();
+            ArrayList<String> postAlgos = new ArrayList<>();
+
+            for (int i = 0; i < rustItems.size(); i++) {
+                TaskMetadata item = rustItems.get(i);
                 boolean needsFallback = !item.path.exists();
                 if (!needsFallback && item.size != -1 && item.path.length() != item.size) {
                     needsFallback = true;
                 }
                 if (!needsFallback && verifyFiles && item.sha512Hash != null && !item.sha512Hash.isEmpty()) {
-                    try {
-                        needsFallback = !HashUtils.compareSHA512(item.path, item.sha512Hash);
-                    } catch (IOException e) {
-                        needsFallback = true;
-                    }
+                    postVerifyIdx.add(i);
+                    postPaths.add(item.path.getAbsolutePath());
+                    postHashes.add(item.sha512Hash);
+                    postAlgos.add("sha512");
                 } else if (!needsFallback && failedCount != 0 && verifyFiles && item.sha1Hash != null && !item.sha1Hash.isEmpty()) {
-                    try {
-                        needsFallback = !HashUtils.compareSHA1(item.path, item.sha1Hash);
-                    } catch (IOException e) {
-                        needsFallback = true;
-                    }
+                    postVerifyIdx.add(i);
+                    postPaths.add(item.path.getAbsolutePath());
+                    postHashes.add(item.sha1Hash);
+                    postAlgos.add("sha1");
                 } else if (!needsFallback && failedCount != 0
                         && (item.sha1Hash == null || item.sha1Hash.isEmpty())
                         && (item.sha512Hash == null || item.sha512Hash.isEmpty())
@@ -212,7 +272,40 @@ public class Downloader {
                         && item.path.lastModified() < batchStartMs) {
                     needsFallback = true;
                 }
-                if (needsFallback) remaining.add(item);
+                postNeedsFallback[i] = needsFallback;
+            }
+
+            if (!postPaths.isEmpty()) {
+                int[] failedPost = RustVerifier.isAvailable()
+                        ? RustVerifier.verifyBatch(
+                                postPaths.toArray(new String[0]),
+                                postHashes.toArray(new String[0]),
+                                postAlgos.toArray(new String[0]))
+                        : null;
+                if (failedPost != null) {
+                    for (int fIdx : failedPost) {
+                        if (fIdx >= 0 && fIdx < postVerifyIdx.size()) {
+                            postNeedsFallback[postVerifyIdx.get(fIdx)] = true;
+                        }
+                    }
+                } else {
+                    for (int j = 0; j < postVerifyIdx.size(); j++) {
+                        int itemIdx = postVerifyIdx.get(j);
+                        TaskMetadata item = rustItems.get(itemIdx);
+                        try {
+                            boolean ok = "sha512".equals(postAlgos.get(j))
+                                    ? HashUtils.compareSHA512(item.path, postHashes.get(j))
+                                    : HashUtils.compareSHA1(item.path, postHashes.get(j));
+                            if (!ok) postNeedsFallback[itemIdx] = true;
+                        } catch (IOException e) {
+                            postNeedsFallback[itemIdx] = true;
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < rustItems.size(); i++) {
+                if (postNeedsFallback[i]) remaining.add(rustItems.get(i));
             }
             return remaining;
         } finally {
@@ -235,9 +328,56 @@ public class Downloader {
         long totalSize = 0;
         int totalCount = metadata.size();
         boolean sizeCounter = mUseSizeProgress.get();
-        for(TaskMetadata element : metadata) {
-            totalSize += element.size;
-            mVerifyService.submit(new CheckFileOnDiskTask(element, this));
+        boolean verifyFiles = LauncherPreferences.PREF_VERIFY_FILES;
+        boolean rapidStart = LauncherPreferences.PREF_RAPID_START;
+        boolean[] verifiedInRust = new boolean[totalCount];
+        if (verifyFiles && !rapidStart && RustVerifier.isAvailable()) {
+            ArrayList<Integer> candIndices = new ArrayList<>();
+            ArrayList<String> candPaths = new ArrayList<>();
+            ArrayList<String> candHashes = new ArrayList<>();
+            ArrayList<String> candAlgos = new ArrayList<>();
+            for (int i = 0; i < totalCount; i++) {
+                TaskMetadata element = metadata.get(i);
+                if (element.path == null || !element.path.exists()) continue;
+                if (element.size != -1 && element.path.length() != element.size) continue;
+                if (element.sha512Hash != null && !element.sha512Hash.isEmpty()) {
+                    candIndices.add(i);
+                    candPaths.add(element.path.getAbsolutePath());
+                    candHashes.add(element.sha512Hash);
+                    candAlgos.add("sha512");
+                } else if (element.sha1Hash != null && !element.sha1Hash.isEmpty()) {
+                    candIndices.add(i);
+                    candPaths.add(element.path.getAbsolutePath());
+                    candHashes.add(element.sha1Hash);
+                    candAlgos.add("sha1");
+                }
+            }
+            if (!candPaths.isEmpty()) {
+                int[] failed = RustVerifier.verifyBatch(
+                        candPaths.toArray(new String[0]),
+                        candHashes.toArray(new String[0]),
+                        candAlgos.toArray(new String[0])
+                );
+                if (failed != null) {
+                    boolean[] candFailed = new boolean[candPaths.size()];
+                    for (int idx : failed) {
+                        if (idx >= 0 && idx < candFailed.length) candFailed[idx] = true;
+                    }
+                    for (int j = 0; j < candIndices.size(); j++) {
+                        if (!candFailed[j]) verifiedInRust[candIndices.get(j)] = true;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < totalCount; i++) {
+            TaskMetadata element = metadata.get(i);
+            if (element.size > 0) totalSize += element.size;
+            if (verifiedInRust[i]) {
+                if (element.size > 0) addSize(element.size);
+                fileComplete();
+            } else {
+                mVerifyService.submit(new CheckFileOnDiskTask(element, this));
+            }
         }
         double totalMegabytes = totalSize / ONE_MEGABYTE;
         while(mDownloadedFileCounter.get() < totalCount) {

@@ -1,5 +1,6 @@
 Release v4.10:
-- Pure game-surface 60 FPS EGL/MediaCodec recorder (zero touch controls, telemetry, toast, or menu overlays; keeps stretched aspect ratio)
-- Added opt-in Replay Buffer (15s/30s/60s rolling H.264 ring buffer, default OFF) with Save Clip button & draggable quick-action pill
-- Fixed Telemetry Overlay & Hibernate AFK colors to follow active Material 3 themes
-- Fixed Minecraft 26.4.1 launch crash (arm64 LWJGL 3.4.3 natives, writable extract path, Java 25 FFM utxent shim)
+- Internal AAC-LC game audio (no mic) & live Stretch Resolution capture in 60 FPS game-surface recorder
+- Off-heap Rust Replay Buffer (15s/30s/60s, keyframe-aligned A/V muxing)
+- Rust parallel SHA-1/256/512 verifier & Zip-Slip-safe .mrpack/CurseForge/version.json parser
+- Unified Recorder menu panel & clean static FPS | 1% | RAM MB | RAM % pill
+- 3-APK CI build (stripped, full, noruntime) & MC 26.4.1 LWJGL fix
