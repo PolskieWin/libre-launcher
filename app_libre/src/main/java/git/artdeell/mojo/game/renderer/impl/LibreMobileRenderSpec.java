@@ -40,10 +40,40 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
 
     private long mCapabilityMask = 0L;
     private Map<String, String> mCompatEnvVars = null;
+    private boolean mNativeVulkanMode = false;
 
     public void setCompatibilityContext(long capabilityMask, Map<String, String> extraEnvVars) {
         this.mCapabilityMask = capabilityMask;
         this.mCompatEnvVars = extraEnvVars;
+    }
+
+    public void setNativeVulkanMode(boolean nativeVulkanMode) {
+        this.mNativeVulkanMode = nativeVulkanMode;
+    }
+
+    /**
+     * Reads Minecraft 26.2+ {@code preferredGraphicsBackend} from {@code <gameDir>/options.txt}.
+     * Returns true only when explicitly set to {@code vulkan}.
+     */
+    public static boolean isPreferredVulkanBackend(File gameDir) {
+        if (gameDir == null) return false;
+        File optionsFile = new File(gameDir, "options.txt");
+        if (!optionsFile.isFile()) return false;
+        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.InputStreamReader(new java.io.FileInputStream(optionsFile), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (!line.startsWith("preferredGraphicsBackend:")) continue;
+                String val = line.substring("preferredGraphicsBackend:".length()).trim();
+                if (val.length() >= 2 && val.startsWith("\"") && val.endsWith("\"")) {
+                    val = val.substring(1, val.length() - 1).trim();
+                }
+                return "vulkan".equalsIgnoreCase(val);
+            }
+        } catch (Throwable t) {
+            Log.w("LibreMobile", "Failed to read options.txt preferredGraphicsBackend", t);
+        }
+        return false;
     }
 
     @Override
@@ -71,32 +101,56 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         boolean isXclipse = glInfo.renderer != null && (glInfo.renderer.contains("Xclipse") || glInfo.renderer.contains("AMD"));
         boolean forceVsync = LauncherPreferences.PREF_FORCE_VSYNC;
 
-        // Universal Core 4.6 profile over Zink with 26.4 snapshots support
+        boolean nativeVulkan = mNativeVulkanMode
+                || (mCompatEnvVars != null && "vulkan".equalsIgnoreCase(mCompatEnvVars.get("LIBRE_GRAPHICS_API")));
+
         envMap.put("LIBRE_MOBILE_ACTIVE", "1");
         envMap.put("LIBREMOBILE_CAP_MASK", "0x" + Long.toHexString(mCapabilityMask));
-        envMap.put("MESA_LOADER_DRIVER_OVERRIDE", "zink");
-        envMap.put("MESA_GLSL_VERSION_OVERRIDE", "460");
-        envMap.put("MESA_GL_VERSION_OVERRIDE", "4.6");
-
-        // Universal Mobile Enhancements (single-file shader cache, uncapped present; keep glthread off by default for Sodium/Zink safety)
-        envMap.put("mesa_glthread", "false");
         envMap.put("MESA_DISK_CACHE_SINGLE_FILE", "1");
         envMap.put("MESA_SHADER_CACHE_DISABLE", "false");
         envMap.put("vblank_mode", forceVsync ? "1" : "0");
         envMap.put("LIBRE_UNCAPPED_FPS", forceVsync ? "0" : "1");
         envMap.put("FORCE_VSYNC", forceVsync ? "1" : "0");
-        if ((mCapabilityMask & git.artdeell.mojo.compat.LibreMobileCompatibilityManager.MASK_FBO_BLIT_FALLBACK) == 0L) {
-            envMap.put("MESA_NO_ERROR", "1");
-            envMap.put("LIBGL_NOERROR", "1");
-        } else {
+
+        if (nativeVulkan) {
+            // Minecraft 26.2+ native Vulkan backend: talk directly to the Vulkan driver without Zink/GL overrides
+            envMap.put("LIBRE_GRAPHICS_API", "vulkan");
+            envMap.put("LIBRE_VULKANMOD_ICD_BYPASS", "1");
+            envMap.remove("MESA_LOADER_DRIVER_OVERRIDE");
+            envMap.remove("MESA_GLSL_VERSION_OVERRIDE");
+            envMap.remove("MESA_GL_VERSION_OVERRIDE");
+            envMap.remove("MESA_EXTENSION_OVERRIDE");
+            envMap.remove("ZINK_DESCRIPTORS");
+            envMap.remove("ZINK_DEBUG");
             envMap.remove("MESA_NO_ERROR");
             envMap.remove("LIBGL_NOERROR");
+            envMap.remove("mesa_glthread");
+            envMap.remove("allow_higher_compat_version");
+            envMap.remove("allow_glsl_extension_directive_midshader");
+            envMap.remove("glsl_zero_init");
+        } else {
+            // Universal Core 4.6 profile over Zink with 26.4 snapshots support
+            envMap.remove("LIBRE_GRAPHICS_API");
+            envMap.remove("LIBRE_VULKANMOD_ICD_BYPASS");
+            envMap.put("MESA_LOADER_DRIVER_OVERRIDE", "zink");
+            envMap.put("MESA_GLSL_VERSION_OVERRIDE", "460");
+            envMap.put("MESA_GL_VERSION_OVERRIDE", "4.6");
+
+            // Universal Mobile Enhancements (single-file shader cache, uncapped present; keep glthread off by default for Sodium/Zink safety)
+            envMap.put("mesa_glthread", "false");
+            if ((mCapabilityMask & git.artdeell.mojo.compat.LibreMobileCompatibilityManager.MASK_FBO_BLIT_FALLBACK) == 0L) {
+                envMap.put("MESA_NO_ERROR", "1");
+                envMap.put("LIBGL_NOERROR", "1");
+            } else {
+                envMap.remove("MESA_NO_ERROR");
+                envMap.remove("LIBGL_NOERROR");
+            }
+            envMap.put("ZINK_DESCRIPTORS", "auto");
+            envMap.put("allow_higher_compat_version", "true");
+            envMap.put("allow_glsl_extension_directive_midshader", "true");
+            envMap.put("glsl_zero_init", "false");
+            envMap.put("MESA_EXTENSION_OVERRIDE", "+GL_EXT_texture_filter_anisotropic +GL_ARB_buffer_storage +GL_ARB_clip_control +GL_ARB_shader_draw_parameters +GL_ARB_direct_state_access +GL_ARB_vertex_attrib_binding +GL_ARB_multi_bind +GL_ARB_gpu_shader5 +GL_EXT_clip_cull_distance +GL_ARB_shader_storage_buffer_object +GL_ARB_compute_shader +GL_ARB_explicit_uniform_location +GL_ARB_multi_draw_indirect +GL_ARB_texture_query_levels +GL_ARB_conservative_depth +GL_ARB_shader_image_load_store +GL_ARB_shading_language_include +GL_ARB_polygon_offset_clamp +GL_ARB_texture_storage +GL_ARB_arrays_of_arrays +GL_ARB_clear_texture");
         }
-        envMap.put("ZINK_DESCRIPTORS", "auto");
-        envMap.put("allow_higher_compat_version", "true");
-        envMap.put("allow_glsl_extension_directive_midshader", "true");
-        envMap.put("glsl_zero_init", "false");
-        envMap.put("MESA_EXTENSION_OVERRIDE", "+GL_EXT_texture_filter_anisotropic +GL_ARB_buffer_storage +GL_ARB_clip_control +GL_ARB_shader_draw_parameters +GL_ARB_direct_state_access +GL_ARB_vertex_attrib_binding +GL_ARB_multi_bind +GL_ARB_gpu_shader5 +GL_EXT_clip_cull_distance +GL_ARB_shader_storage_buffer_object +GL_ARB_compute_shader +GL_ARB_explicit_uniform_location +GL_ARB_multi_draw_indirect +GL_ARB_texture_query_levels +GL_ARB_conservative_depth +GL_ARB_shader_image_load_store +GL_ARB_shading_language_include +GL_ARB_polygon_offset_clamp +GL_ARB_texture_storage +GL_ARB_arrays_of_arrays +GL_ARB_clear_texture");
 
         String presentMode = forceVsync ? "fifo" : "mailbox";
 

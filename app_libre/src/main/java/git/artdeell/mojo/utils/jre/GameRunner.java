@@ -555,8 +555,11 @@ public class GameRunner {
             git.artdeell.mojo.compat.LibreMobileCompatibilityManager.ResolvedContext compatCtx =
                     git.artdeell.mojo.compat.LibreMobileCompatibilityManager.resolveInstance(
                             activity, new File(gamedir, "mods"), javaArgList);
-            ((git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec) renderer)
-                    .setCompatibilityContext(compatCtx.getCapabilityMask(), compatCtx.getExtraEnvVars());
+            git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec libreSpec =
+                    (git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec) renderer;
+            libreSpec.setCompatibilityContext(compatCtx.getCapabilityMask(), compatCtx.getExtraEnvVars());
+            libreSpec.setNativeVulkanMode(
+                    git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec.isPreferredVulkanBackend(gamedir));
             if ("1".equals(compatCtx.getExtraEnvVars().get("LIBRE_DESKTOP_AWT_STUB"))) {
                 javaArgList.add("-Dlibre.desktop.awt.stub=1");
             }

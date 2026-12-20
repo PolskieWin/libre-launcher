@@ -842,6 +842,36 @@ static void apply_common_mobile_optimizations() {
     s_libre_mobile_active = true;
     uint64_t caps = LibreMobile_InitCapabilitiesFromEnv();
 
+    const char* force_vsync = getenv("FORCE_VSYNC");
+    bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
+    const char* gfx_api = getenv("LIBRE_GRAPHICS_API");
+    bool native_vulkan = gfx_api && strcasecmp(gfx_api, "vulkan") == 0;
+
+    setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", 0);
+    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
+    setenv("MESA_GLSL_CACHE_MAX_SIZE", "512M", 0);
+    setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
+    libre::start_shader_cache_prewarm();
+    setenv("vblank_mode", vsync_forced ? "1" : "0", 0);
+    setenv("LIBRE_UNCAPPED_FPS", vsync_forced ? "0" : "1", 0);
+
+    if (native_vulkan) {
+        setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
+        unsetenv("MESA_LOADER_DRIVER_OVERRIDE");
+        unsetenv("MESA_GLSL_VERSION_OVERRIDE");
+        unsetenv("MESA_GL_VERSION_OVERRIDE");
+        unsetenv("MESA_EXTENSION_OVERRIDE");
+        unsetenv("ZINK_DESCRIPTORS");
+        unsetenv("ZINK_DEBUG");
+        unsetenv("MESA_NO_ERROR");
+        unsetenv("LIBGL_NOERROR");
+        unsetenv("mesa_glthread");
+        unsetenv("allow_higher_compat_version");
+        unsetenv("allow_glsl_extension_directive_midshader");
+        unsetenv("glsl_zero_init");
+        return;
+    }
+
     // Use overwrite=0 so Layer 2 compat manifest overrides from setupEnvironment() are preserved
     setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0);
     setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 0);
@@ -855,13 +885,6 @@ static void apply_common_mobile_optimizations() {
     setenv("glsl_zero_init", "false", 0);
     const char* glthread_opt = getenv("LIBRE_GLTHREAD");
     setenv("mesa_glthread", (glthread_opt && (strcmp(glthread_opt, "1") == 0 || strcasecmp(glthread_opt, "true") == 0)) ? "true" : "false", 0);
-    setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", 0);
-    setenv("MESA_SHADER_CACHE_MAX_SIZE", "512M", 0);
-    setenv("MESA_GLSL_CACHE_MAX_SIZE", "512M", 0);
-    setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
-    libre::start_shader_cache_prewarm();
-    setenv("vblank_mode", "0", 0);
-    setenv("LIBRE_UNCAPPED_FPS", "1", 0);
     setenv("ZINK_DESCRIPTORS", "auto", 0);
 
     setenv("MESA_EXTENSION_OVERRIDE",
