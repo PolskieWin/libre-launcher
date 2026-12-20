@@ -173,6 +173,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Cache Rust / Cargo builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            libre_controls -> target
+            libre-downloader -> target
+            libre-extractor -> target
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
