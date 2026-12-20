@@ -426,13 +426,20 @@ public class GameRunner {
         // Select the appropriate openGL version
         OldVersionsUtils.selectOpenGlVersion(versionInfo);
 
+        boolean excludeDesktopX64Lwjgl = Architecture.getDeviceArchitecture() != Architecture.ARCH_X86_64;
         ArrayList<String> launchClassPath = new ArrayList<>(classpath.length + 1);
         classpath = prependFileDialogBridge(activity, classpath);
         for(int i = 0; i < classpath.length; i++) {
             File classpathEntry = classpath[i];
+            if(classpathEntry == null) continue;
             String entryPath = classpathEntry.getAbsolutePath();
             if(!classpathEntry.exists()) {
                 Log.w("GameRunner", "Skipped classpath entry " + entryPath + " because it is missing");
+                classpath[i] = null;
+                continue;
+            }
+            if(excludeDesktopX64Lwjgl && isDesktopX64LwjglNativeJar(classpathEntry)) {
+                Log.w("GameRunner", "Excluded desktop x64 LWJGL native jar from classpath: " + entryPath);
                 classpath[i] = null;
                 continue;
             }
@@ -454,30 +461,47 @@ public class GameRunner {
 
         versionInfo.logging = null;
 
-        File versionSpecificNativesDir = new File(Tools.DIR_CACHE, "natives/"+versionId);
-        FileUtils.ensureDirectory(versionSpecificNativesDir);
+        File cacheDir = Tools.DIR_CACHE != null ? Tools.DIR_CACHE : activity.getCacheDir();
+        File fallbackCacheDir = activity.getCacheDir();
+        String safeVersionDirName = FileUtils.escapeFileName(versionId != null && !versionId.isEmpty() ? versionId : "default");
 
-        File lwjglExtractDir = new File(Tools.DIR_CACHE, "lwjgl_native/"+versionId);
-        FileUtils.ensureDirectory(lwjglExtractDir);
+        File versionSpecificNativesDir = ensureWritableDirectory(
+                new File(cacheDir, "natives/" + versionId),
+                new File(fallbackCacheDir, "natives/" + safeVersionDirName)
+        );
+        File lwjglExtractDir = ensureWritableDirectory(
+                new File(cacheDir, "lwjgl_native/" + safeVersionDirName),
+                new File(fallbackCacheDir, "lwjgl_native/" + safeVersionDirName)
+        );
+        File jnaTmpDir = ensureWritableDirectory(
+                new File(cacheDir, "jna_tmp/" + safeVersionDirName),
+                new File(fallbackCacheDir, "jna_tmp/" + safeVersionDirName)
+        );
+        File nettyWorkDir = ensureWritableDirectory(
+                new File(cacheDir, "netty_work/" + safeVersionDirName),
+                new File(fallbackCacheDir, "netty_work/" + safeVersionDirName)
+        );
 
         String nativeLibDir = Tools.NATIVE_LIB_DIR;
         if (nativeLibDir == null || nativeLibDir.isEmpty()) {
-            if (Tools.APP_CONTEXT != null && Tools.APP_CONTEXT.getApplicationInfo() != null) {
+            if (activity.getApplicationInfo() != null) {
+                nativeLibDir = activity.getApplicationInfo().nativeLibraryDir;
+            } else if (Tools.APP_CONTEXT != null && Tools.APP_CONTEXT.getApplicationInfo() != null) {
                 nativeLibDir = Tools.APP_CONTEXT.getApplicationInfo().nativeLibraryDir;
             }
         }
 
         List<String> validLibDirs = new ArrayList<>();
-        if (versionSpecificNativesDir.exists() && versionSpecificNativesDir.isDirectory()) {
+        if (versionSpecificNativesDir.isDirectory()) {
             validLibDirs.add(versionSpecificNativesDir.getAbsolutePath());
         }
         if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
             File nld = new File(nativeLibDir);
-            if (nld.exists() && nld.isDirectory()) {
+            if (nld.isDirectory()) {
                 validLibDirs.add(nld.getAbsolutePath());
             }
         }
-        if (lwjglExtractDir.exists() && lwjglExtractDir.isDirectory()) {
+        if (lwjglExtractDir.isDirectory()) {
             validLibDirs.add(lwjglExtractDir.getAbsolutePath());
         }
 
@@ -488,7 +512,9 @@ public class GameRunner {
 
         javaArgList.add("-Djava.library.path=" + fullLibraryPath);
         javaArgList.add("-Djna.boot.library.path=" + fullLibraryPath);
-        javaArgList.add("-Dorg.lwjgl.librarypath=" + fullLibraryPath);
+        javaArgList.add("-Djna.tmpdir=" + jnaTmpDir.getAbsolutePath());
+        javaArgList.add("-Dio.netty.native.workdir=" + nettyWorkDir.getAbsolutePath());
+        javaArgList.add("-Dorg.lwjgl.librarypath=" + versionSpecificNativesDir.getAbsolutePath());
         javaArgList.add("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + lwjglExtractDir.getAbsolutePath());
 
         if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
@@ -589,6 +615,49 @@ public class GameRunner {
 
         Tools.restartLauncherActivity(activity);
         Tools.fullyExit();
+    }
+
+    public static boolean isDesktopX64LwjglNativeJar(File jarFile) {
+        if (jarFile == null) return false;
+        String name = jarFile.getName().toLowerCase(Locale.ROOT);
+        if (!name.startsWith("lwjgl") || !name.endsWith(".jar")) return false;
+        if (name.endsWith("-natives-linux.jar")) return true;
+        int idx = name.indexOf("-natives-linux-");
+        if (idx != -1) {
+            int afterIdx = idx + "-natives-linux-".length();
+            if (afterIdx < name.length() && Character.isDigit(name.charAt(afterIdx))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static File ensureWritableDirectory(File primary, File fallback) throws IOException {
+        File dir = tryPrepareWritableDirectory(primary);
+        if (dir != null) return dir;
+        if (fallback != null && !fallback.equals(primary)) {
+            dir = tryPrepareWritableDirectory(fallback);
+            if (dir != null) return dir;
+        }
+        FileUtils.ensureDirectory(primary);
+        return primary;
+    }
+
+    private static File tryPrepareWritableDirectory(File dir) {
+        if (dir == null) return null;
+        try {
+            if (dir.isFile() && !dir.delete()) {
+                return null;
+            }
+            FileUtils.ensureDirectory(dir);
+            if (!dir.isDirectory() || !dir.canWrite()) {
+                return null;
+            }
+            return dir;
+        } catch (IOException e) {
+            Log.w("GameRunner", "Failed to prepare writable directory: " + dir.getAbsolutePath(), e);
+            return null;
+        }
     }
 
     /**

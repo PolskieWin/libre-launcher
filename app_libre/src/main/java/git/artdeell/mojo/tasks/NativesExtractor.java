@@ -19,10 +19,12 @@ public class NativesExtractor {
     private static final ArrayList<String> LIBRARY_BLACKLIST = createLibraryBlacklist();
     private final File mDestinationDir;
     private final String mLibraryLocation;
+    private final String mLwjglLibraryLocation;
 
     public NativesExtractor(File mDestinationDir) {
         this.mDestinationDir = mDestinationDir;
         this.mLibraryLocation = "jni/"+getAarArchitectureName()+"/";
+        this.mLwjglLibraryLocation = "linux/"+getLwjglArchitectureName()+"/";
     }
 
     /**
@@ -31,7 +33,8 @@ public class NativesExtractor {
      * @return the resulting blacklist of library file names
      */
     private static ArrayList<String> createLibraryBlacklist() {
-        String[] includedLibraryNames = new File(Tools.NATIVE_LIB_DIR).list();
+        String[] includedLibraryNames = Tools.NATIVE_LIB_DIR != null ? new File(Tools.NATIVE_LIB_DIR).list() : null;
+        if (includedLibraryNames == null) return new ArrayList<>();
         ArrayList<String> blacklist = new ArrayList<>(includedLibraryNames.length);
         for(String libraryName : includedLibraryNames) {
             // allow overriding jnidispatch (as the integrated version may be too old)
@@ -57,6 +60,21 @@ public class NativesExtractor {
         throw new RuntimeException("Unknown CPU architecture: "+architecture);
     }
 
+    private static String getLwjglArchitectureName() {
+        int architecture = Architecture.getDeviceArchitecture();
+        switch (architecture) {
+            case Architecture.ARCH_ARM:
+                return "arm32";
+            case Architecture.ARCH_ARM64:
+                return "arm64";
+            case Architecture.ARCH_X86:
+                return "x86";
+            case Architecture.ARCH_X86_64:
+                return "x64";
+        }
+        throw new RuntimeException("Unknown CPU architecture: "+architecture);
+    }
+
     private void extract(File source, ExtractFilter extractFilter) throws IOException {
         byte[] buffer = new byte[8192];
         try (FileInputStream fileInputStream = new FileInputStream(source);
@@ -70,8 +88,10 @@ public class NativesExtractor {
                 if(!extractFilter.shouldExtract(entryName) || entry.isDirectory()) continue;
                 // Entry name is actually the full path, so we need to strip the path before extraction
                 entryName = FileUtils.getFileName(entryName);
-                // getFileName may make the file name null, avoid that case.
-                if(entryName == null || LIBRARY_BLACKLIST.contains(entryName)) continue;
+                // getFileName may make the file name null or include a leading slash
+                if(entryName == null) continue;
+                if(entryName.startsWith("/")) entryName = entryName.substring(1);
+                if(entryName.isEmpty() || LIBRARY_BLACKLIST.contains(entryName)) continue;
 
                 processEntry(entryCopyStream, entry, new File(mDestinationDir, entryName), buffer);
             }
@@ -80,6 +100,10 @@ public class NativesExtractor {
 
     public void extractFromAar(File source) throws IOException {
         extract(source, name->name.startsWith(mLibraryLocation));
+    }
+
+    public void extractLwjglNatives(File source) throws IOException {
+        extract(source, name -> name.startsWith(mLwjglLibraryLocation) && name.endsWith(".so"));
     }
 
     public void extractMoJson(File source, ExtractSettings settings) throws IOException {

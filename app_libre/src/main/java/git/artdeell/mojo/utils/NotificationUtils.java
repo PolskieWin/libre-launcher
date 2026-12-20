@@ -24,6 +24,8 @@ public class NotificationUtils {
     public static final int PENDINGINTENT_CODE_SHOW_ERROR = 4;
     public static final int PENDINGINTENT_CODE_GAME_START = 5;
     public static final int PENDINGINTENT_CODE_STOP_RECORDER = 6;
+    public static final int PENDINGINTENT_CODE_SAVE_REPLAY = 7;
+    public static final int PENDINGINTENT_CODE_STOP_REPLAY = 8;
 
     public static void sendBasicNotification(Context context, int contentTitle, int contentText, Intent actionIntent,
                                              int pendingIntentCode, int notificationId) {

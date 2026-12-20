@@ -274,6 +274,10 @@ Java_git_artdeell_mojo_utils_jre_JavaRunner_nativeLoadJVM(JNIEnv *env, jclass cl
 
     hookExec(vm_env);
 
+    // Promote libmojort.so to RTLD_GLOBAL before main() so Java 25 FFM SymbolLookup.defaultLookup()
+    // resolves setutxent/getutxent/endutxent even if OSHI runs before liblwjgl.so is loaded.
+    dlopen("libmojort.so", RTLD_NOLOAD | RTLD_GLOBAL);
+
     jobjectArray vm_appArgs = hstr_to_jni(vm_env, appArgs, true);
 
     if(mainClass == NULL) {

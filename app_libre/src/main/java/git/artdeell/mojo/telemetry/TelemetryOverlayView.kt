@@ -12,7 +12,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import git.artdeell.mojo.Tools
+import git.artdeell.mojo.utils.ThemeColors
 import java.util.Locale
 
 @SuppressLint("ClickableViewAccessibility")
@@ -25,6 +27,13 @@ class TelemetryOverlayView @JvmOverloads constructor(
     private val tvDragHandle: TextView
     private val tvMetrics: TextView
     private val btnHibernate: TextView
+    private val pillBackground: GradientDrawable
+    private val btnBackground: GradientDrawable
+
+    private var themePrimary: Int = Color.WHITE
+    private var themeOnSurface: Int = Color.WHITE
+    private var themeError: Int = Color.RED
+    private var isDarkSurface: Boolean = true
 
     var onHibernateToggle: (() -> Unit)? = null
 
@@ -57,13 +66,11 @@ class TelemetryOverlayView @JvmOverloads constructor(
         val padVertical = Tools.dpToPx(6f).toInt()
         setPadding(padHorizontal, padVertical, padHorizontal, padVertical)
 
-        // Floating pill design
-        val bg = GradientDrawable().apply {
-            setColor(Color.parseColor("#E61E1611"))
+        // Floating pill design driven by the active Material 3 theme
+        pillBackground = GradientDrawable().apply {
             cornerRadius = Tools.dpToPx(18f)
-            setStroke(Tools.dpToPx(1.2f).toInt(), Color.parseColor("#4DF2BC90"))
         }
-        background = bg
+        background = pillBackground
 
         val monoTypeface = Typeface.MONOSPACE
 
@@ -71,7 +78,6 @@ class TelemetryOverlayView @JvmOverloads constructor(
         tvDragHandle = TextView(context).apply {
             text = "::: "
             textSize = 12f
-            setTextColor(Color.parseColor("#99F2BC90"))
             gravity = Gravity.CENTER
         }
 
@@ -79,8 +85,11 @@ class TelemetryOverlayView @JvmOverloads constructor(
         tvMetrics = TextView(context).apply {
             textSize = 11f
             setTypeface(monoTypeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F7E2D3"))
             text = "-- FPS | 1% -- | --- MB | --"
+        }
+
+        btnBackground = GradientDrawable().apply {
+            cornerRadius = Tools.dpToPx(12f)
         }
 
         // One-tap Hibernate toggle button
@@ -88,17 +97,10 @@ class TelemetryOverlayView @JvmOverloads constructor(
             text = " AFK "
             textSize = 10f
             setTypeface(monoTypeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F2BC90"))
             val btnPadH = Tools.dpToPx(8f).toInt()
             val btnPadV = Tools.dpToPx(3f).toInt()
             setPadding(btnPadH, btnPadV, btnPadH, btnPadV)
-
-            val btnBg = GradientDrawable().apply {
-                setColor(Color.parseColor("#26F2BC90"))
-                cornerRadius = Tools.dpToPx(12f)
-                setStroke(Tools.dpToPx(1f).toInt(), Color.parseColor("#66F2BC90"))
-            }
-            background = btnBg
+            background = btnBackground
 
             val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 marginStart = Tools.dpToPx(8f).toInt()
@@ -114,7 +116,45 @@ class TelemetryOverlayView @JvmOverloads constructor(
         addView(tvMetrics)
         addView(btnHibernate)
 
+        applyThemeColors()
         setupDragTouch()
+    }
+
+    fun applyThemeColors() {
+        val surfaceContainer = ThemeColors.surfaceContainer(context)
+        themePrimary = ThemeColors.primary(context)
+        themeOnSurface = ThemeColors.onSurface(context)
+        themeError = ThemeColors.error(context)
+        isDarkSurface = ColorUtils.calculateLuminance(surfaceContainer) < 0.5
+
+        pillBackground.setColor(ColorUtils.setAlphaComponent(surfaceContainer, 0xE6))
+        pillBackground.setStroke(
+            Tools.dpToPx(1.2f).toInt(),
+            ColorUtils.setAlphaComponent(themePrimary, 0x4D)
+        )
+        tvDragHandle.setTextColor(ColorUtils.setAlphaComponent(themePrimary, 0x99))
+        tvMetrics.setTextColor(themeOnSurface)
+        styleHibernateButton(active = false)
+    }
+
+    private fun styleHibernateButton(active: Boolean) {
+        if (active) {
+            btnHibernate.setTextColor(themeOnSurface)
+            btnBackground.setColor(ColorUtils.setAlphaComponent(themePrimary, 0x4D))
+            btnBackground.setStroke(Tools.dpToPx(1f).toInt(), themePrimary)
+        } else {
+            btnHibernate.setTextColor(themePrimary)
+            btnBackground.setColor(ColorUtils.setAlphaComponent(themePrimary, 0x26))
+            btnBackground.setStroke(
+                Tools.dpToPx(1f).toInt(),
+                ColorUtils.setAlphaComponent(themePrimary, 0x66)
+            )
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyThemeColors()
     }
 
     private fun setupDragTouch() {
@@ -153,6 +193,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
     }
 
     fun start() {
+        applyThemeColors()
         if (isRunning) return
         isRunning = true
         visibility = View.VISIBLE
@@ -173,12 +214,14 @@ class TelemetryOverlayView @JvmOverloads constructor(
     fun updateMetrics() {
         val snap = LibreTelemetry.getSnapshot()
 
+        val highFpsColor = if (isDarkSurface) Color.parseColor("#A5D6A7") else Color.parseColor("#2E7D32")
         val fpsColor = when {
-            snap.fps >= 55f -> "#A5D6A7"
-            snap.fps >= 30f -> "#F2BC90"
-            else -> "#EF9A9A"
+            snap.fps <= 0f -> themeOnSurface
+            snap.fps >= 55f -> highFpsColor
+            snap.fps >= 30f -> themePrimary
+            else -> themeError
         }
-        tvMetrics.setTextColor(Color.parseColor(fpsColor))
+        tvMetrics.setTextColor(fpsColor)
 
         // Thermal Headroom format
         val thermalStr = if (snap.thermalHeadroom > 0f) {
@@ -208,11 +251,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
                 fpsText, ramText, thermalStr
             )
             btnHibernate.text = " WAKE "
-            btnHibernate.setTextColor(Color.parseColor("#F7E2D3"))
-            (btnHibernate.background as? GradientDrawable)?.apply {
-                setColor(Color.parseColor("#4DF2BC90"))
-                setStroke(Tools.dpToPx(1f).toInt(), Color.parseColor("#F2BC90"))
-            }
+            styleHibernateButton(active = true)
         } else {
             tvMetrics.text = String.format(
                 Locale.ROOT,
@@ -220,11 +259,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
                 fpsText, ramText, thermalStr
             )
             btnHibernate.text = " AFK "
-            btnHibernate.setTextColor(Color.parseColor("#F2BC90"))
-            (btnHibernate.background as? GradientDrawable)?.apply {
-                setColor(Color.parseColor("#26F2BC90"))
-                setStroke(Tools.dpToPx(1f).toInt(), Color.parseColor("#66F2BC90"))
-            }
+            styleHibernateButton(active = false)
         }
     }
 }

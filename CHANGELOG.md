@@ -6,6 +6,19 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 
 ---
 
+## [v4.10](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.10) — 2026-12-20
+
+### Added
+- **Pure Game-Surface 60 FPS Video Recorder**: Replaced full-screen MediaProjection capture with direct game `SurfaceView`/`TextureView` capture into a dedicated EGL14/GLES20 `MediaCodec` `InputSurface` (`video/avc`, 60 FPS / 8 Mbps with 30fps and 720p30 fallbacks), excluding touch controls, Performance Overlay pill, toasts, and the right-side context menu drawer while preserving live stretched aspect ratios and Android 12–16 `specialUse` FGS compliance.
+- **Opt-In Replay Buffer (15s / 30s / 60s)**: Added a Replay Buffer toggle (default OFF for low-RAM devices), compact `15s / 30s / 60s` duration picker pill (default 30s), rolling in-memory H.264 packet ring buffer preserving keyframe boundaries, drawer "Save Clip" button, notification action, and draggable quick-action pill muxing directly via background `MediaMuxer` (no re-encoding) to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
+
+### Fixed
+- **Material 3 Telemetry & AFK Theme Sync**: Replaced hardcoded Copper colors in `TelemetryOverlayView` and `HibernateAfkManager` with dynamic `ThemeColors` roles so the Performance Overlay and Hibernate AFK screen match Copper, Amethyst, Basalt, Lapis, Material You Dynamic Color, and custom hue palettes in both light and dark modes.
+- **Minecraft 26.4.1 LWJGL & Java 25 FFM Launch Fix**: Excluded desktop `natives-linux` (x64) LWJGL JARs on Android arm64, mapped and extracted Android arm64 LWJGL 3.4.3 natives, guaranteed writable `SharedLibraryExtractPath` / `jna.tmpdir` / `netty_work` directories, and promoted `libmojort.so` with `RTLD_GLOBAL` so Java 25 FFM OSHI resolves `setutxent` shims cleanly.
+- **Clean Recording UX**: Removed the `"Recording started (60 FPS)"` toast overlay while recording/buffering is active so nothing burns into clip starts.
+
+---
+
 ## [v4.00](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.00) — 2026-12-20
 
 ### Added

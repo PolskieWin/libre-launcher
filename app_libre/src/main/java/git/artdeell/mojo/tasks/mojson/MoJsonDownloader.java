@@ -204,6 +204,9 @@ public class MoJsonDownloader extends Downloader {
             if(substitution != null) {
                 if(substitution.skip) continue;
                 dependentLibrary = substitution;
+            } else if (isMismatchedDesktopLwjglNative(dependentLibrary.name)) {
+                Log.w("MoJsonDownloader", "Skipping mismatched desktop LWJGL native library on " + mNativeName + ": " + dependentLibrary.name);
+                continue;
             }
 
             Tools.preProcessLibrary(dependentLibrary);
@@ -239,7 +242,8 @@ public class MoJsonDownloader extends Downloader {
         NativesExtractor nativesExtractor = new NativesExtractor(targetDirectory);
         int extractedCount = 0;
         for(NativeLibraryExtractable extractable : mDeclaredNatives) {
-            if(extractable.extractInfo == null) nativesExtractor.extractFromAar(extractable.path);
+            if(extractable.lwjglNative) nativesExtractor.extractLwjglNatives(extractable.path);
+            else if(extractable.extractInfo == null) nativesExtractor.extractFromAar(extractable.path);
             else nativesExtractor.extractMoJson(extractable.path, extractable.extractInfo);
             extractedCount++;
             ProgressLayout.setProgress(ProgressLayout.DOWNLOAD_GAME, extractedCount * 100 / totalCount,
@@ -360,18 +364,29 @@ public class MoJsonDownloader extends Downloader {
      * @throws IOException in case if download scheduling fails.
      */
     private void scheduleAarDownload(String baseRepository, DependentLibrary dependentLibrary) throws PresentableException {
-        String path = dependentLibrary.name.toPath(null, ".aar");
-        // Strip -mojang only on Maven Central .aar native URLs (MC 26.4-pre-3+); keep Mojang .jar untouched.
-        if ("net.java.dev.jna".equals(dependentLibrary.name.provider)
-                && "jna".equals(dependentLibrary.name.module)
-                && path.endsWith(".aar")
-                && path.contains("-mojang")) {
-            path = path.replace("-mojang", "");
+        MavenName aarName = dependentLibrary.name;
+        // Strip -mojang* suffix only on Maven Central .aar native URLs (MC 26.4-pre-3+); keep Mojang .jar untouched.
+        if ("net.java.dev.jna".equals(aarName.provider) && "jna".equals(aarName.module)) {
+            aarName = toVanillaName(aarName);
         }
+        String path = aarName.toPath(null, ".aar");
         String downloadUrl = baseRepository + path;
         File targetPath = new File(Tools.DIR_HOME_LIBRARY, path);
         mDeclaredNatives.add(new NativeLibraryExtractable(targetPath, null));
         scheduleDownload(targetPath, DownloadMirror.DOWNLOAD_CLASS_LIBRARIES, downloadUrl, null, -1);
+    }
+
+    public static boolean isMismatchedDesktopLwjglNative(MavenName name) {
+        if (name == null || Architecture.getDeviceArchitecture() == Architecture.ARCH_X86_64) return false;
+        if (!"org.lwjgl".equals(name.provider) && !"org.lwjgl.lwjgl".equals(name.provider)) return false;
+        return "natives-linux".equals(name.extra);
+    }
+
+    private static MavenName toVanillaName(MavenName name) {
+        if (name == null || name.version == null) return name;
+        int suffix = name.version.indexOf("-mojang");
+        if (suffix == -1) return name;
+        return new MavenName(name.provider, name.module, name.version.substring(0, suffix), name.extra);
     }
 
     private void submitBareLibrary(String path, String baseUrl) throws PresentableException {
@@ -421,8 +436,12 @@ public class MoJsonDownloader extends Downloader {
         if(subPath == null) subPath = library.name.toPath(libraryClassifier);
 
         File artifactPath = submitArtifact(artifact, subPath);
-        if(library.extract != null && artifactPath != null) {
-            mDeclaredNatives.add(new NativeLibraryExtractable(artifactPath, library.extract));
+        if(artifactPath != null) {
+            if(library.extract != null) {
+                mDeclaredNatives.add(new NativeLibraryExtractable(artifactPath, library.extract));
+            } else if(library.name != null && "org.lwjgl".equals(library.name.provider)) {
+                mDeclaredNatives.add(new NativeLibraryExtractable(artifactPath, null, true));
+            }
         }
     }
 

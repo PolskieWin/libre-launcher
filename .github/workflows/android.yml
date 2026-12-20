@@ -356,16 +356,10 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            - **Minecraft 26.4.1 JNA 404 Fix**: Strips `-mojang` on Maven Central `.aar` native URLs (`jna-5.19.1.aar`) while keeping Mojang `.jar` artifacts untouched.
-            - **Rust Multi-Threaded Downloader (`liblibre_downloader.so`)**: Tokio + Reqwest + Rustls keep-alive pool with streaming SHA-1 verification (up to 3.5x–5x faster).
-            - **Rust Parallel Archive Extractor (`liblibre_extractor.so`)**: Rayon + zip native extraction with strict Zip-Slip and zip-bomb protection for `.mrpack` and `.librepack`.
-            - **Live Custom Resolution & Stretch**: Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) saved per profile with accurate stretched touch mapping.
-            - **Zero-Watermark 60 FPS Video Recorder**: Hardware MediaProjection + MediaCodec (AVC, 60 FPS / 8 Mbps) saving directly to `Movies/LibreLauncher/` via MediaStore.
-            - **Updated Bundled Renderers**: MobileGlues v2.0.1.1, latest LTW, Mesa 26.3 / Zink / Turnip + Khronos Timeline Semaphore layer, ANGLE, SFPEW, and LibreMobile v4.00 tuned for both MediaTek (Mali/Immortalis) and Snapdragon (Adreno).
-            - **Uncapped Minecraft F3 Telemetry**: Hooks native OpenGL/Vulkan swap-buffers (`glfwSwapBuffers`, `SDL_GL_SwapWindow`, `eglSwapBuffers`, `vkQueuePresentKHR`) for true uncapped F3 FPS and 1% low.
-            - **Basalt & Lapis Material 3 Themes**: Two new curated light/dark themes alongside Obsidian, Emerald, Amethyst, and Redstone.
-            - **Auto GPU Detection & Stripped LTW Swap**: MediaTek/Mali, Exynos/Xclipse, and PowerVR devices automatically default to LTW; stripped APK replaces legacy GL4ES with LTW and migrates v3.90 `gl4es` profiles cleanly.
-            - **Native EGL Loader Null-Check Guard**: Verifies plugin EGL entrypoints before handoff and falls back safely to LTW instead of SIGSEGV `pc=0x0`.
+            - **Pure Game-Surface 60 FPS Recorder (Zero Overlays)**: Direct game `SurfaceView`/`TextureView` capture into a dedicated EGL14/GLES20 `MediaCodec` (`video/avc`, 60 FPS / 8 Mbps with 30fps & 720p30 fallbacks) `InputSurface`, excluding touch controls, Performance Overlay pill, toasts, and the context menu drawer while preserving stretched resolution aspect ratios and Android 12–16 FGS compliance.
+            - **Opt-In Replay Buffer (15s / 30s / 60s)**: Toggleable rolling in-memory H.264 packet ring buffer (default OFF) with compact `15s / 30s / 60s` duration picker pill, context menu "Save Clip" button, notification action, and draggable quick-action pill muxing directly via background `MediaMuxer` (no re-encoding) to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
+            - **Theme-Aware Telemetry & AFK Overlay**: Fixed `TelemetryOverlayView` and `HibernateAfkManager` to follow the active Material 3 theme (Copper, Amethyst, Basalt, Lapis, Dynamic Material You, and custom hues in light/dark modes) instead of hardcoded Copper colors.
+            - **Minecraft 26.4.1 LWJGL & Java 25 FFM Fix**: Excludes desktop `natives-linux` (x64) LWJGL JARs on Android arm64, maps & extracts Android arm64 LWJGL 3.4.3 natives, ensures writable `SharedLibraryExtractPath` / `jna.tmpdir` / `netty_work`, and promotes `libmojort.so` with `RTLD_GLOBAL` for Java 25 FFM OSHI symbols.
 
             Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
             Commit: ${{ github.sha }}

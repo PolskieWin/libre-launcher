@@ -17,6 +17,15 @@ public class SubstitutionMap {
             case "net.java.jinput":
                 LibrarySubstitution sub = libraries.get(mavenName);
                 if (sub != null) return sub;
+                if (mavenName.version != null) {
+                    int mojangSuffix = mavenName.version.indexOf("-mojang");
+                    if (mojangSuffix != -1) {
+                        String cleanVer = mavenName.version.substring(0, mojangSuffix);
+                        MavenName cleanName = new MavenName(mavenName.provider, mavenName.module, cleanVer, mavenName.extra);
+                        sub = libraries.get(cleanName);
+                        if (sub != null) return sub;
+                    }
+                }
                 if (mavenName.extra != null && mavenName.extra.contains("unsafe")) {
                     MavenName cleanName = new MavenName(mavenName.provider, mavenName.module, mavenName.version, null);
                     sub = libraries.get(cleanName);
@@ -36,7 +45,10 @@ public class SubstitutionMap {
 
     public SubstitutionMap prepare() {
         for(Map.Entry<MavenName, MavenName> mappingPair : artifactMapping.entrySet()) {
-            libraries.put(mappingPair.getKey(), libraries.get(mappingPair.getValue()));
+            LibrarySubstitution target = libraries.get(mappingPair.getValue());
+            if (target != null) {
+                libraries.put(mappingPair.getKey(), target);
+            }
         }
         artifactMapping.clear();
         return this;

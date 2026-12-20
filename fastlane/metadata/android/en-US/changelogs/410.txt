@@ -1,0 +1,5 @@
+Release v4.10:
+- Pure game-surface 60 FPS video recorder via dedicated EGL14/GLES20 InputSurface (excludes touch controls, telemetry overlay, toasts, and context menu drawer while keeping stretched aspect ratio)
+- Added opt-in Replay Buffer (15s / 30s / 60s rolling H.264 ring buffer, default OFF) with context menu toggle, duration pill, Save Clip button, and draggable quick-action pill saving to Movies/LibreLauncher/replay_*.mp4
+- Fixed Performance Telemetry Overlay and Hibernate AFK screen to follow the active Material 3 theme instead of hardcoded Copper colors
+- Fixed Minecraft 26.4.1 launch crash by excluding desktop x64 LWJGL native JARs, extracting Android arm64 LWJGL 3.4.3 natives, creating writable SharedLibraryExtractPath, and promoting libmojort.so to RTLD_GLOBAL for Java 25 FFM

@@ -501,6 +501,10 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         return mSurfaceProvider;
     }
 
+    public View getGameSurfaceView() {
+        return mSurface;
+    }
+
     @Override
     public void onPointerCaptureChange(boolean hasCapture) {
         super.onPointerCaptureChange(hasCapture);

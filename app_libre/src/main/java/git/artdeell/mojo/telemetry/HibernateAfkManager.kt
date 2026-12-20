@@ -19,7 +19,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.graphics.ColorUtils
 import git.artdeell.mojo.Tools
+import git.artdeell.mojo.utils.ThemeColors
 import java.io.File
 import java.util.Locale
 
@@ -305,7 +307,19 @@ class HibernateAfkManager(
         }
     }
 
+    private fun readableOnBlack(color: Int, fallback: Int): Int {
+        if (ColorUtils.calculateLuminance(color) >= 0.22) return color
+        if (ColorUtils.calculateLuminance(fallback) >= 0.22) return fallback
+        return ColorUtils.blendARGB(color, Color.WHITE, 0.45f)
+    }
+
     private fun createAfkOverlayView(): View {
+        val primaryColor = ThemeColors.primary(activity)
+        val primaryInverse = ThemeColors.get(activity, com.google.android.material.R.attr.colorPrimaryInverse)
+        val tertiaryColor = ThemeColors.get(activity, com.google.android.material.R.attr.colorTertiary)
+        val accentOnBlack = readableOnBlack(primaryColor, primaryInverse)
+        val timerOnBlack = readableOnBlack(tertiaryColor, ColorUtils.blendARGB(accentOnBlack, Color.WHITE, 0.25f))
+
         val layout = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -321,7 +335,7 @@ class HibernateAfkManager(
             text = "AFK"
             textSize = 32f
             setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(Color.parseColor("#F2BC90")) // Copper accent
+            setTextColor(accentOnBlack)
             gravity = Gravity.CENTER
         }
 
@@ -346,7 +360,7 @@ class HibernateAfkManager(
             text = "AFK Duration: 00:00"
             textSize = 13f
             setTypeface(Typeface.MONOSPACE)
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(timerOnBlack)
             gravity = Gravity.CENTER
             val pad = Tools.dpToPx(16f).toInt()
             setPadding(pad, pad, pad, pad)

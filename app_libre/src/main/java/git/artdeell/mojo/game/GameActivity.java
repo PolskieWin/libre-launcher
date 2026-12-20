@@ -19,7 +19,6 @@ import android.content.ServiceConnection;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -81,6 +80,7 @@ import git.artdeell.mojo.game.platform.dialog.FileDialogBridge;
 import git.artdeell.mojo.prefs.LauncherPreferences;
 import git.artdeell.mojo.prefs.QuickSettingSideDialog;
 import git.artdeell.mojo.services.GameService;
+import git.artdeell.mojo.services.ReplayBufferUi;
 import git.artdeell.mojo.services.ScreenRecorderService;
 import git.artdeell.mojo.tasks.AsyncAssetManager;
 import org.libre.launcher.LiveResolutionManager;
@@ -103,7 +103,6 @@ import git.artdeell.mojo.R;
 public class GameActivity extends BaseActivity implements ControlButtonMenuListener, EditorExitable, ServiceConnection {
     public static final String INTENT_LAUNCH_VERSION = "intent_version";
     public static final String INTENT_LAUNCH_CLASSPATH = "intent_classpath";
-    private static final int REQUEST_CODE_SCREEN_CAPTURE = 4001;
     private static final int MENU_INDEX_RECORD = 10;
 
     public static TouchCharInput touchCharInput;
@@ -120,6 +119,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
     private GameRenderer mGameRenderer;
     private TelemetryOverlayView mTelemetryOverlayView;
     private HibernateAfkManager mHibernateAfkManager;
+    private ReplayBufferUi mReplayBufferUi;
 
     private final Handler mPlayTimeHandler = new Handler(Looper.getMainLooper());
     private final Runnable mPlayTimeFlushRunnable = new Runnable() {
@@ -347,17 +347,13 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             setTitle("MojoLauncher (" + version + ")");
 
             // Menu
+            ScreenRecorderService.loadSavedReplayDuration(this);
+            ScreenRecorderService.attachGameView(launcherGLView);
             gameActionMenuItems = new ArrayList<>(Arrays.asList(getResources().getStringArray(R.array.menu_ingame)));
             updateRecordingMenuLabel(ScreenRecorderService.isRecording());
             gameActionArrayAdapter = new ArrayAdapter<>(this,
                     R.layout.item_drawer_menu, gameActionMenuItems);
-            ScreenRecorderService.setStateListener(recording -> {
-                updateRecordingMenuLabel(recording);
-                if (gameActionArrayAdapter != null) {
-                    gameActionArrayAdapter.notifyDataSetChanged();
-                }
-                return kotlin.Unit.INSTANCE;
-            });
+            ScreenRecorderService.setStateListener(this::refreshRecorderUi);
             gameActionClickListener = (parent, view, position, id) -> {
                 if (view != null) {
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
@@ -377,9 +373,13 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
                 }
                 drawerLayout.closeDrawers();
             };
+            if (mReplayBufferUi != null && mReplayBufferUi.getDrawerFooter().getParent() == null) {
+                navDrawer.addFooterView(mReplayBufferUi.getDrawerFooter(), null, false);
+            }
             navDrawer.setAdapter(gameActionArrayAdapter);
             navDrawer.setOnItemClickListener(gameActionClickListener);
             drawerLayout.closeDrawers();
+            refreshRecorderUi();
 
             launcherGLView.setSurfaceReadyListener(() -> {
                 try {
@@ -488,6 +488,39 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         } else {
             mTelemetryOverlayView.stop();
         }
+
+        ScreenRecorderService.loadSavedReplayDuration(this);
+        mReplayBufferUi = new ReplayBufferUi(
+                this,
+                enabled -> {
+                    ScreenRecorderService.attachGameView(launcherGLView);
+                    ScreenRecorderService.setReplayBufferEnabled(GameActivity.this, enabled);
+                    return kotlin.Unit.INSTANCE;
+                },
+                seconds -> {
+                    ScreenRecorderService.setReplayDurationSeconds(GameActivity.this, seconds);
+                    return kotlin.Unit.INSTANCE;
+                },
+                closeDrawer -> {
+                    ScreenRecorderService.saveReplayClip(GameActivity.this);
+                    if (closeDrawer && drawerLayout != null) {
+                        drawerLayout.closeDrawers();
+                    }
+                    return kotlin.Unit.INSTANCE;
+                }
+        );
+        FrameLayout.LayoutParams quickSaveParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        quickSaveParams.gravity = Gravity.TOP | Gravity.END;
+        quickSaveParams.setMargins(
+                0,
+                (int) Tools.dpToPx(16),
+                (int) Tools.dpToPx(16),
+                0
+        );
+        contentFrame.addView(mReplayBufferUi.getQuickActionPill(), quickSaveParams);
     }
 
     @Override
@@ -499,6 +532,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         if(mTelemetryOverlayView != null && LauncherPreferences.PREF_PERF_OVERLAY) {
             mTelemetryOverlayView.start();
         }
+        refreshRecorderUi();
         PlayTimeTracker.onGameResume(this, instance != null ? instance.getKey() : null);
         mPlayTimeHandler.removeCallbacks(mPlayTimeFlushRunnable);
         mPlayTimeHandler.postDelayed(mPlayTimeFlushRunnable, 60000);
@@ -548,7 +582,8 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         super.onDestroy();
         org.libre.launcher.TouchScaleState.reset();
         ScreenRecorderService.setStateListener(null);
-        ScreenRecorderService.stopRecording(this);
+        ScreenRecorderService.attachGameView(null);
+        ScreenRecorderService.stopAll(this);
         mPlayTimeHandler.removeCallbacks(mPlayTimeFlushRunnable);
         PlayTimeTracker.onGamePause(this, instance != null ? instance.getKey() : null);
         ContextExecutor.clearActivity();
@@ -585,26 +620,6 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         super.onActivityResult(requestCode, resultCode, data);
 
         if(FileDialogBridge.handleActivityResult(requestCode, resultCode, data)) return;
-
-        if (requestCode == REQUEST_CODE_SCREEN_CAPTURE) {
-            if (resultCode == Activity.RESULT_OK && data != null) {
-                final Intent captureData = new Intent(data);
-                Tools.MAIN_HANDLER.postDelayed(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    Intent svc = new Intent(GameActivity.this, ScreenRecorderService.class)
-                            .setAction(ScreenRecorderService.ACTION_START)
-                            .putExtra(ScreenRecorderService.EXTRA_RESULT_CODE, resultCode)
-                            .putExtra(ScreenRecorderService.EXTRA_RESULT_DATA, captureData);
-                    try {
-                        ContextCompat.startForegroundService(GameActivity.this, svc);
-                    } catch (Throwable t) {
-                        Log.e("GameActivity", "Failed to start screen recorder service", t);
-                        Toast.makeText(GameActivity.this, R.string.recorder_error_start, Toast.LENGTH_SHORT).show();
-                    }
-                }, 150);
-            }
-            return;
-        }
 
         if (requestCode == 1 && resultCode == Activity.RESULT_OK) {
             // Reload PREF_DEFAULTCTRL_PATH
@@ -671,6 +686,10 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         if(ingameControlsEditorListener == null || ingameControlsEditorArrayAdapter == null) return;
 
         mControlLayout.setModifiable(true);
+        if (mReplayBufferUi != null) {
+            navDrawer.removeFooterView(mReplayBufferUi.getDrawerFooter());
+            mReplayBufferUi.setInEditor(true);
+        }
         navDrawer.setAdapter(ingameControlsEditorArrayAdapter);
         navDrawer.setOnItemClickListener(ingameControlsEditorListener);
         mDrawerPullButton.setVisibility(View.VISIBLE);
@@ -769,22 +788,23 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         }
     }
 
+    private void refreshRecorderUi() {
+        updateRecordingMenuLabel(ScreenRecorderService.isRecording());
+        if (gameActionArrayAdapter != null) {
+            gameActionArrayAdapter.notifyDataSetChanged();
+        }
+        if (mReplayBufferUi != null) {
+            mReplayBufferUi.refresh();
+        }
+    }
+
     private void toggleScreenRecording() {
         if (ScreenRecorderService.isRecording()) {
             ScreenRecorderService.stopRecording(this);
             return;
         }
-        MediaProjectionManager mgr = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        if (mgr == null) {
-            Toast.makeText(this, R.string.recorder_error_start, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            startActivityForResult(mgr.createScreenCaptureIntent(), REQUEST_CODE_SCREEN_CAPTURE);
-        } catch (Throwable t) {
-            Log.e("GameActivity", "Failed to request screen capture permission", t);
-            Toast.makeText(this, R.string.recorder_error_start, Toast.LENGTH_SHORT).show();
-        }
+        ScreenRecorderService.attachGameView(launcherGLView);
+        ScreenRecorderService.startRecording(this);
     }
 
     @Override
@@ -883,6 +903,12 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             Tools.showError(this,e);
         }
 
+        if (mReplayBufferUi != null) {
+            if (mReplayBufferUi.getDrawerFooter().getParent() == null) {
+                navDrawer.addFooterView(mReplayBufferUi.getDrawerFooter(), null, false);
+            }
+            mReplayBufferUi.setInEditor(false);
+        }
         navDrawer.setAdapter(gameActionArrayAdapter);
         navDrawer.setOnItemClickListener(gameActionClickListener);
         isInEditor = false;

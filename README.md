@@ -23,7 +23,7 @@
 
 ## Download (Recommended)
 
-- **Recommended — [Download Lite APK (33.7 MB)](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — 3.4x smaller than Copper Launcher's 115.9 MB APK and 5.2x smaller than PojavLauncher's 176 MB APK)*
+- **Recommended — [Download Lite APK (33.7 MB)](https://github.com/PolskieWin/libre-launcher/releases/download/v4.10/LibreLauncher-4.10-stripped-release.apk)** *(auto-downloads Java 21/25 on first launch — 3.4x smaller than Copper Launcher's 115.9 MB APK and 5.2x smaller than PojavLauncher's 176 MB APK)*
 - **Automatic Updates — [Install via Obtainium (1-Tap)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.libre.launcher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPolskieWin%2Flibre-launcher%22%2C%22author%22%3A%22PolskieWin%22%2C%22name%22%3A%22Libre%20Launcher%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22stripped%5C%22%2C%5C%22invertAPKFilter%5C%22%3Afalse%7D%22%7D)**
 
 <details>
@@ -31,10 +31,10 @@
 
 | Build | Size | Best For | Download |
 |---|---:|---|---|
-| **Lite (`stripped`)** | **33.7 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-stripped-release.apk) |
-| **Full (`full`)** | **118.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-full-release.apk) |
-| **No-Runtime (`noruntime`)** | **33.4 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/LibreLauncher-4.00-noruntime-release.apk) |
-| **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v4.00/SHA256SUMS.txt) |
+| **Lite (`stripped`)** | **33.7 MB** | Most Android phones (auto-downloads Java 21/25) | [Download Lite APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.10/LibreLauncher-4.10-stripped-release.apk) |
+| **Full (`full`)** | **118.1 MB** | Offline installs with bundled Java 21 &amp; Java 25 | [Download Full APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.10/LibreLauncher-4.10-full-release.apk) |
+| **No-Runtime (`noruntime`)** | **33.4 MB** | Bring-your-own Java runtime / F-Droid source build | [Download No-Runtime APK](https://github.com/PolskieWin/libre-launcher/releases/download/v4.10/LibreLauncher-4.10-noruntime-release.apk) |
+| **SHA-256 Checksums** | — | Verify APK integrity | [SHA256SUMS.txt](https://github.com/PolskieWin/libre-launcher/releases/download/v4.10/SHA256SUMS.txt) |
 
 </details>
 
@@ -77,8 +77,8 @@
   - Scans `fabric.mod.json`, `quilt.mod.json`, Forge/NeoForge TOML manifests, and bundled ELF native libraries before JVM launch — catching duplicate mod IDs, missing dependencies, x86-only `.so` binaries, and renderer mismatches (Sodium on GL4ES, VulkanMod without Turnip) with one-tap fixes.
 - **Rust Parallel Downloader &amp; Extractor (`liblibre_downloader.so` / `liblibre_extractor.so`)**:
   - Tokio + Reqwest + Rustls keep-alive download pool with streaming SHA-1 verification (up to 3.5x–5x faster) plus Rayon parallel `.mrpack` / `.librepack` extraction with strict Zip-Slip and zip-bomb guards.
-- **Live Stretch Resolution &amp; Zero-Watermark 60 FPS Recorder**:
-  - Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) with accurate stretched touch mapping, plus hardware MediaProjection + MediaCodec (AVC 60 FPS / 8 Mbps) video recording directly to `Movies/LibreLauncher/`.
+- **Live Stretch Resolution, Pure Game-Surface 60 FPS Recorder &amp; Opt-In Replay Buffer**:
+  - Instant in-game resolution presets (Native, 1280×960 Stretch, 1440×900, 960×540, 854×480, Custom W×H) with accurate stretched touch mapping, plus pure game-surface EGL/MediaCodec (AVC 60 FPS / 8 Mbps) video recording (zero controls, telemetry, toast, or menu overlays) and an opt-in 15s / 30s / 60s rolling H.264 Replay Buffer saving directly to `Movies/LibreLauncher/`.
 - **LibreMobile v4.00 Compatibility Layers &amp; Custom Turnip Drivers**:
   - Decoupled C++ capability bitmask + declarative `compat/list.txt` mod profiles, Sodium 0.6.x–0.9.x Beta support on Adreno Turnip, MediaTek (Mali/Immortalis) &amp; Snapdragon (Adreno) GPU auto-detection, hot-swappable Mesa 26.3 Turnip/Freedreno drivers + Khronos Timeline Semaphore layer, MobileGlues v2.0.1.1, Zink, OpenLTW, ANGLE, and SFPEW.
 - **Uncapped 120Hz+ F3 Telemetry &amp; Thermal Hibernate AFK**:
