@@ -273,6 +273,75 @@
                 app:layout_constraintEnd_toEndOf="@id/vprof_editor_instance_driver"
                 app:layout_constraintTop_toTopOf="@id/vprof_editor_instance_driver" />
 
+            <TextView
+                android:id="@+id/textViewResolution"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pedit_resolution"
+                app:layout_constraintBottom_toTopOf="@+id/vprof_editor_instance_resolution_preset"
+                app:layout_constraintStart_toStartOf="@+id/vprof_editor_instance_resolution_preset" />
+
+            <Spinner
+                android:id="@+id/vprof_editor_instance_resolution_preset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="32dp"
+                android:background="@drawable/background_line"
+                android:dropDownWidth="match_parent"
+                android:paddingVertical="0px"
+                app:layout_constraintTop_toBottomOf="@+id/vprof_editor_instance_driver"
+                tools:paddingVertical="@dimen/_12sdp" />
+
+            <ImageView
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/_8sdp"
+                android:paddingHorizontal="@dimen/_8sdp"
+                android:rotation="180"
+                android:src="@drawable/spinner_arrow"
+                app:layout_constraintBottom_toBottomOf="@id/vprof_editor_instance_resolution_preset"
+                app:layout_constraintEnd_toEndOf="@id/vprof_editor_instance_resolution_preset"
+                app:layout_constraintTop_toTopOf="@id/vprof_editor_instance_resolution_preset" />
+
+            <LinearLayout
+                android:id="@+id/vprof_editor_resolution_custom_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                app:layout_constraintTop_toBottomOf="@+id/vprof_editor_instance_resolution_preset">
+
+                <EditText
+                    android:id="@+id/vprof_editor_resolution_width"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/background_line"
+                    android:hint="@string/pedit_resolution_width_hint"
+                    android:inputType="number"
+                    android:paddingHorizontal="@dimen/padding_heavy"
+                    android:textSize="@dimen/_13ssp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="@dimen/padding_medium"
+                    android:text="×"
+                    android:textSize="@dimen/_14ssp" />
+
+                <EditText
+                    android:id="@+id/vprof_editor_resolution_height"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/background_line"
+                    android:hint="@string/pedit_resolution_height_hint"
+                    android:inputType="number"
+                    android:paddingHorizontal="@dimen/padding_heavy"
+                    android:textSize="@dimen/_13ssp" />
+            </LinearLayout>
+
 
         </androidx.constraintlayout.widget.ConstraintLayout>
     </ScrollView>

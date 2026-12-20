@@ -26,6 +26,7 @@ extern void libre_on_present_swap(void);
 extern void libre_swap_scope_enter(void);
 extern void libre_swap_scope_exit(void);
 extern void libre_adpf_report_swap(void);
+extern void libre_audio_hook_install(void);
 extern unsigned int eglSwapBuffers(void* dpy, void* surf);
 
 typedef void (*pfn_glfwSwapBuffers_t)(void* window);
@@ -247,6 +248,9 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
         } else {
             printf("LWJGL linkerhook: dlopen failed for %s: %s\n", filename, dlerror());
         }
+    }
+    if(handle != NULL && (strstr(filename, "openal") != NULL || strstr(filename, "OpenAL") != NULL)) {
+        libre_audio_hook_install();
     }
     return (jlong) handle;
 }

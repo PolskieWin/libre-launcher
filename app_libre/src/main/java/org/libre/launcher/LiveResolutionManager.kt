@@ -47,6 +47,7 @@ object LiveResolutionManager {
         Preset("Native", 0, 0),
         Preset("1280×960 (Stretch 4:3)", 1280, 960),
         Preset("1440×900 (16:10)", 1440, 900),
+        Preset("1280×720 (720p)", 1280, 720),
         Preset("960×540 (16:9)", 960, 540),
         Preset("854×480 (16:9)", 854, 480)
     )

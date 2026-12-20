@@ -1,8 +1,5 @@
 package git.artdeell.mojo.services
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,21 +7,14 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioPlaybackCaptureConfiguration
-import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaScannerConnection
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -42,7 +32,7 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import android.os.Process
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.DisplayMetrics
@@ -62,6 +52,7 @@ import git.artdeell.mojo.Tools
 import git.artdeell.mojo.game.GameActivity
 import git.artdeell.mojo.game.GameView
 import git.artdeell.mojo.utils.NotificationUtils
+import org.libre.launcher.NativeAudioTee
 import org.libre.launcher.RustReplayBuffer
 import java.io.File
 import java.lang.ref.WeakReference
@@ -79,8 +70,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Pure game-surface hardware video recorder with internal game audio (AAC-LC via
- * AudioPlaybackCapture, zero microphone) and an off-heap Rust Replay Buffer ring buffer
+ * Pure game-surface hardware video recorder with in-process OpenSL ES / AAudio internal game
+ * audio tee (ZERO screenshare/MediaProjection prompt, ZERO microphone), configurable resolution,
+ * FPS, and bitrate, auto-stop on low storage, and an off-heap Rust Replay Buffer ring buffer
  * (with JVM fallback for builds without liblibre_replay.so).
  */
 class ScreenRecorderService : Service() {
@@ -386,8 +378,6 @@ class ScreenRecorderService : Service() {
     private var lastStartId: Int = -1
     @Volatile
     private var isForeground: Boolean = false
-    @Volatile
-    private var foregroundIncludesProjection: Boolean = false
 
     // Shared video + internal audio capture pipeline state (mutated on controlExecutor)
     private var pipelineRunning: Boolean = false
@@ -397,18 +387,18 @@ class ScreenRecorderService : Service() {
     private var useCanvasFallback: Boolean = false
     private var encWidth: Int = 0
     private var encHeight: Int = 0
-    private var encFps: Int = VIDEO_FPS
+    private var encFps: Int = DEFAULT_VIDEO_FPS
+    private var encBitrateBps: Int = DEFAULT_VIDEO_BITRATE_MBPS * 1_000_000
 
-    // Internal game audio capture state (API 29+, AudioPlaybackCapture, ZERO microphone)
-    private var mediaProjection: MediaProjection? = null
-    private var mediaProjectionCallback: MediaProjection.Callback? = null
-    private var audioRecord: AudioRecord? = null
+    // Native OpenSL ES / AAudio internal game audio tee state (ZERO MediaProjection, ZERO mic)
     private var audioCodec: MediaCodec? = null
     private var audioInThread: Thread? = null
     private var audioOutThread: Thread? = null
     private val audioRunning = AtomicBoolean(false)
     @Volatile
     private var audioPipelineActive: Boolean = false
+    private var audioSampleRate: Int = AUDIO_DEFAULT_SAMPLE_RATE
+    private var audioChannels: Int = AUDIO_DEFAULT_CHANNELS
 
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
@@ -418,6 +408,7 @@ class ScreenRecorderService : Service() {
 
     private val captureActive = AtomicBoolean(false)
     private val draining = AtomicBoolean(false)
+    private val lowStorageTriggered = AtomicBoolean(false)
     private val bitmapEpoch = AtomicInteger(0)
     private var currentCapWidth: Int = 0
     private var currentCapHeight: Int = 0
@@ -454,39 +445,27 @@ class ScreenRecorderService : Service() {
         super.onCreate()
         sActiveService = WeakReference(this)
         Tools.buildNotificationChannel(applicationContext)
-        loadSavedReplayDuration(applicationContext)
+        loadSettings(applicationContext)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        val action = intent?.action
-        val projResultCode = intent?.getIntExtra(EXTRA_PROJECTION_RESULT_CODE, Activity.RESULT_CANCELED)
-            ?: Activity.RESULT_CANCELED
-        val projData: Intent? = if (intent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra(EXTRA_PROJECTION_DATA)
-        }
-        val hasProjectionToken = projResultCode == Activity.RESULT_OK && projData != null
-
-        when (action) {
+        loadSettings(applicationContext)
+        when (intent?.action) {
             ACTION_START_RECORDING -> {
-                if (!enterForeground(withProjection = hasProjectionToken)) {
+                if (!enterForeground()) {
                     stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
-                controlExecutor.execute {
-                    handleStartDirectRecording(projResultCode, projData)
-                }
+                controlExecutor.execute { handleStartDirectRecording() }
             }
             ACTION_STOP_RECORDING -> {
-                controlExecutor.execute { handleStopDirectRecording() }
+                controlExecutor.execute { handleStopDirectRecording(lowStorageReason = false) }
             }
             ACTION_START_REPLAY -> {
-                if (!enterForeground(withProjection = hasProjectionToken)) {
+                if (!enterForeground()) {
                     stopSelfResult(startId)
                     return START_NOT_STICKY
                 }
@@ -494,9 +473,7 @@ class ScreenRecorderService : Service() {
                     intent.getIntExtra(EXTRA_REPLAY_DURATION_SEC, sReplayDurationSec.get())
                 )
                 sReplayDurationSec.set(duration)
-                controlExecutor.execute {
-                    handleStartReplayBuffer(projResultCode, projData)
-                }
+                controlExecutor.execute { handleStartReplayBuffer() }
             }
             ACTION_STOP_REPLAY -> {
                 controlExecutor.execute { handleStopReplayBuffer() }
@@ -602,33 +579,26 @@ class ScreenRecorderService : Service() {
         return builder.build()
     }
 
-    private fun enterForeground(withProjection: Boolean): Boolean {
-        val wantProjection = withProjection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        if (isForeground && (foregroundIncludesProjection || !wantProjection)) {
-            return true
-        }
+    private fun enterForeground(): Boolean {
+        if (isForeground) return true
         return try {
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val fgsType = if (wantProjection) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                } else {
+                startForeground(
+                    NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER,
+                    notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                }
-                startForeground(NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER, notification, fgsType)
+                )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val fgsType = if (wantProjection) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                } else {
+                startForeground(
+                    NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER,
+                    notification,
                     0
-                }
-                startForeground(NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER, notification, fgsType)
+                )
             } else {
                 startForeground(NotificationUtils.NOTIFICATION_ID_SCREEN_RECORDER, notification)
             }
             isForeground = true
-            foregroundIncludesProjection = wantProjection
             true
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to enter screen recorder foreground service", t)
@@ -650,7 +620,32 @@ class ScreenRecorderService : Service() {
         }
     }
 
+    private fun getAvailableStorageBytes(): Long {
+        return try {
+            val dir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Environment.getExternalStorageDirectory()
+            } else {
+                @Suppress("DEPRECATION")
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+            }
+            if (dir != null && dir.exists()) {
+                StatFs(dir.absolutePath).availableBytes
+            } else {
+                filesDir.usableSpace
+            }
+        } catch (_: Throwable) {
+            try { filesDir.usableSpace } catch (_: Throwable) { Long.MAX_VALUE }
+        }
+    }
+
     private fun computeCaptureDimensions(): Pair<Int, Int> {
+        val preset = sResPreset
+        if (preset == RES_PRESET_CUSTOM) {
+            val cw = ((sCustomWidth.get().coerceIn(320, 2560) / 16) * 16).coerceAtLeast(320)
+            val ch = ((sCustomHeight.get().coerceIn(240, 1440) / 16) * 16).coerceAtLeast(240)
+            return Pair(cw, ch)
+        }
+
         val gameView = sGameViewRef?.get()
         var w = gameView?.width ?: 0
         var h = gameView?.height ?: 0
@@ -669,20 +664,21 @@ class ScreenRecorderService : Service() {
         w = w.coerceAtLeast(320)
         h = h.coerceAtLeast(240)
 
-        // Cap max side to 1920 while preserving the on-screen stretched aspect ratio.
+        val maxDim = when (preset) {
+            RES_PRESET_480P -> 854
+            RES_PRESET_720P -> 1280
+            RES_PRESET_1080P -> 1920
+            else -> 1920
+        }
         val maxSide = maxOf(w, h)
-        if (maxSide > 1920) {
-            val scale = 1920.0 / maxSide.toDouble()
+        if (maxSide > maxDim) {
+            val scale = maxDim.toDouble() / maxSide.toDouble()
             w = (w * scale).toInt()
             h = (h * scale).toInt()
         }
         w = ((w / 16) * 16).coerceAtLeast(320)
         h = ((h / 16) * 16).coerceAtLeast(240)
         return Pair(w, h)
-    }
-
-    private fun desiredBitmapSize(): Pair<Int, Int> {
-        return Pair(encWidth.coerceAtLeast(320), encHeight.coerceAtLeast(240))
     }
 
     private fun reallocateCaptureBitmapsLocked(capW: Int, capH: Int) {
@@ -714,18 +710,24 @@ class ScreenRecorderService : Service() {
     }
 
     private fun createConfiguredEncoder(baseW: Int, baseH: Int): EncoderConfig {
+        val targetFps = sFps.get().coerceIn(15, 120)
+        val targetBitrate = sBitrateMbps.get().coerceIn(1, 50) * 1_000_000
+
         val maxSide = maxOf(baseW, baseH)
         val hdScale = if (maxSide > 1280) 1280.0 / maxSide.toDouble() else 1.0
         val hdW = (((baseW * hdScale).toInt() / 16) * 16).coerceAtLeast(320)
         val hdH = (((baseH * hdScale).toInt() / 16) * 16).coerceAtLeast(240)
 
-        val profiles = arrayOf(
-            intArrayOf(baseW, baseH, VIDEO_FPS, VIDEO_BITRATE),
-            intArrayOf(baseW, baseH, 30, 4_000_000),
-            intArrayOf(hdW, hdH, 30, 3_000_000)
-        )
+        val candidates = ArrayList<IntArray>(4)
+        candidates.add(intArrayOf(baseW, baseH, targetFps, targetBitrate))
+        if (targetFps > 60) {
+            candidates.add(intArrayOf(baseW, baseH, 60, targetBitrate))
+        }
+        candidates.add(intArrayOf(baseW, baseH, 30, targetBitrate))
+        candidates.add(intArrayOf(hdW, hdH, 30, targetBitrate.coerceAtMost(8_000_000)))
+
         var lastError: Throwable? = null
-        for (p in profiles) {
+        for (p in candidates) {
             val w = p[0]
             val h = p[1]
             val fps = p[2]
@@ -787,9 +789,7 @@ class ScreenRecorderService : Service() {
 
     private fun finalizeOutputTarget(target: OutputTarget, started: Boolean, discardFile: Boolean) {
         try {
-            if (started) {
-                target.muxer.stop()
-            }
+            if (started) target.muxer.stop()
         } catch (t: Throwable) {
             Log.w(TAG, "MediaMuxer stop failed for ${target.fileName}", t)
         }
@@ -825,66 +825,27 @@ class ScreenRecorderService : Service() {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startInternalAudioPipeline(projResultCode: Int, projData: Intent?): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        if (projResultCode != Activity.RESULT_OK || projData == null) return false
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
+    private fun startInternalAudioPipeline(): Boolean {
+        if (!NativeAudioTee.isAvailable()) {
+            Log.w(TAG, "NativeAudioTee unavailable, recording video-only")
             return false
         }
-
-        var localProjection: MediaProjection? = null
-        var localRecord: AudioRecord? = null
         var localAudioCodec: MediaCodec? = null
         return try {
-            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            localProjection = mpm.getMediaProjection(projResultCode, projData)
-                ?: return false
-            val projectionCallback = object : MediaProjection.Callback() {
-                override fun onStop() {
-                    if (audioRunning.get() || audioPipelineActive) {
-                        Log.w(TAG, "MediaProjection stopped by system, tearing down audio capture")
-                        controlExecutor.execute { stopInternalAudioPipeline() }
-                    }
-                }
-            }
-            localProjection.registerCallback(projectionCallback, mainHandler)
+            NativeAudioTee.nativeInstallHook()
+            NativeAudioTee.nativeSetCaptureEnabled(true)
 
-            val captureConfig = AudioPlaybackCaptureConfiguration.Builder(localProjection)
-                .addMatchingUid(Process.myUid())
-                .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                .build()
-
-            val audioFormat = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(AUDIO_SAMPLE_RATE)
-                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                .build()
-
-            val minBuf = AudioRecord.getMinBufferSize(
-                AUDIO_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_STEREO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(AUDIO_CHUNK_BYTES * 2)
-
-            localRecord = AudioRecord.Builder()
-                .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(minBuf * 2)
-                .setAudioPlaybackCaptureConfig(captureConfig)
-                .build()
-
-            if (localRecord.state != AudioRecord.STATE_INITIALIZED) {
-                throw IllegalStateException("AudioRecord playback capture failed to initialize")
-            }
+            val rate = NativeAudioTee.nativeGetSampleRate().takeIf { it in 8000..96000 }
+                ?: AUDIO_DEFAULT_SAMPLE_RATE
+            val ch = NativeAudioTee.nativeGetChannelCount().takeIf { it in 1..2 }
+                ?: AUDIO_DEFAULT_CHANNELS
+            audioSampleRate = rate
+            audioChannels = ch
 
             val aacFormat = MediaFormat.createAudioFormat(
                 MediaFormat.MIMETYPE_AUDIO_AAC,
-                AUDIO_SAMPLE_RATE,
-                AUDIO_CHANNELS
+                rate,
+                ch
             ).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
@@ -893,11 +854,7 @@ class ScreenRecorderService : Service() {
             localAudioCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
             localAudioCodec.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             localAudioCodec.start()
-            localRecord.startRecording()
 
-            mediaProjection = localProjection
-            mediaProjectionCallback = projectionCallback
-            audioRecord = localRecord
             audioCodec = localAudioCodec
             audioOutputFormat = null
             audioPipelineActive = true
@@ -906,22 +863,18 @@ class ScreenRecorderService : Service() {
             audioOutThread = Thread({ drainAudioEncoderLoop(localAudioCodec) }, "LibreRecorderAudioOut").apply {
                 start()
             }
-            audioInThread = Thread({ feedAudioEncoderLoop(localRecord, localAudioCodec) }, "LibreRecorderAudioIn").apply {
+            audioInThread = Thread({ feedAudioEncoderLoop(localAudioCodec, rate, ch) }, "LibreRecorderAudioIn").apply {
                 start()
             }
             true
         } catch (t: Throwable) {
-            Log.w(TAG, "Internal game audio capture unavailable, continuing video-only", t)
+            Log.w(TAG, "Native OpenSL/AAudio tee unavailable, continuing video-only", t)
             audioRunning.set(false)
             audioPipelineActive = false
-            try { localRecord?.stop() } catch (_: Throwable) {}
-            try { localRecord?.release() } catch (_: Throwable) {}
+            try { NativeAudioTee.nativeSetCaptureEnabled(false) } catch (_: Throwable) {}
             try { localAudioCodec?.stop() } catch (_: Throwable) {}
             try { localAudioCodec?.release() } catch (_: Throwable) {}
-            try { localProjection?.stop() } catch (_: Throwable) {}
-            audioRecord = null
             audioCodec = null
-            mediaProjection = null
             audioOutputFormat = null
             false
         }
@@ -930,8 +883,8 @@ class ScreenRecorderService : Service() {
     private fun stopInternalAudioPipeline() {
         audioRunning.set(false)
         audioPipelineActive = false
+        try { NativeAudioTee.nativeSetCaptureEnabled(false) } catch (_: Throwable) {}
 
-        try { audioRecord?.stop() } catch (_: Throwable) {}
         val inThread = audioInThread
         audioInThread = null
         if (inThread != null && inThread !== Thread.currentThread()) {
@@ -944,42 +897,36 @@ class ScreenRecorderService : Service() {
             try { outThread.join(1500L) } catch (_: InterruptedException) {}
         }
 
-        try { audioRecord?.release() } catch (_: Throwable) {}
-        audioRecord = null
-
         try { audioCodec?.stop() } catch (_: Throwable) {}
         try { audioCodec?.release() } catch (_: Throwable) {}
         audioCodec = null
-
-        val oldCallback = mediaProjectionCallback
-        mediaProjectionCallback = null
-        val oldProj = mediaProjection
-        mediaProjection = null
-        if (oldProj != null) {
-            if (oldCallback != null) {
-                try { oldProj.unregisterCallback(oldCallback) } catch (_: Throwable) {}
-            }
-            try { oldProj.stop() } catch (_: Throwable) {}
-        }
 
         synchronized(ringLock) {
             audioOutputFormat = null
         }
     }
 
-    private fun feedAudioEncoderLoop(record: AudioRecord, encoder: MediaCodec) {
+    private fun feedAudioEncoderLoop(encoder: MediaCodec, sampleRate: Int, channels: Int) {
         val pcmBuf = ByteArray(AUDIO_CHUNK_BYTES)
+        val bytesPerFrame = channels * 2 // PCM-16
+        val silenceChunkBytes = ((sampleRate * bytesPerFrame) / 50).coerceIn(bytesPerFrame, pcmBuf.size)
+        val alignedSilence = (silenceChunkBytes / bytesPerFrame) * bytesPerFrame
         var nextPtsUs = System.nanoTime() / 1000L
-        val bytesPerFrame = AUDIO_CHANNELS * 2 // 16-bit PCM stereo = 4 bytes/frame
+
         try {
             while (audioRunning.get()) {
-                val read = record.read(pcmBuf, 0, pcmBuf.size)
+                var read = NativeAudioTee.nativeReadPcm(pcmBuf, pcmBuf.size, 20)
                 if (read <= 0) {
-                    if (read < 0) Thread.sleep(5)
-                    continue
+                    if (!audioRunning.get()) break
+                    // Feed silence when OpenAL hasn't pushed audio yet so A/V PTS stays continuous.
+                    java.util.Arrays.fill(pcmBuf, 0, alignedSilence, 0.toByte())
+                    read = alignedSilence
+                } else {
+                    read = (read / bytesPerFrame) * bytesPerFrame
+                    if (read <= 0) continue
                 }
+
                 val nowUs = System.nanoTime() / 1000L
-                // Soft drift correction against the shared monotonic clock used by video EGL PTS.
                 if (kotlin.math.abs(nowUs - nextPtsUs) > 100_000L) {
                     nextPtsUs = nowUs
                 }
@@ -988,17 +935,21 @@ class ScreenRecorderService : Service() {
                     val inBuf = encoder.getInputBuffer(inIdx)
                     if (inBuf != null) {
                         inBuf.clear()
-                        val toCopy = read.coerceAtMost(inBuf.remaining())
-                        inBuf.put(pcmBuf, 0, toCopy)
-                        encoder.queueInputBuffer(inIdx, 0, toCopy, nextPtsUs, 0)
-                        val frames = toCopy / bytesPerFrame
-                        nextPtsUs += (frames * 1_000_000L) / AUDIO_SAMPLE_RATE
+                        val toCopy = (read.coerceAtMost(inBuf.remaining()) / bytesPerFrame) * bytesPerFrame
+                        if (toCopy > 0) {
+                            inBuf.put(pcmBuf, 0, toCopy)
+                            encoder.queueInputBuffer(inIdx, 0, toCopy, nextPtsUs, 0)
+                            val frames = toCopy / bytesPerFrame
+                            nextPtsUs += (frames * 1_000_000L) / sampleRate
+                        } else {
+                            encoder.queueInputBuffer(inIdx, 0, 0, nextPtsUs, 0)
+                        }
                     } else {
                         encoder.queueInputBuffer(inIdx, 0, 0, nextPtsUs, 0)
                     }
                 }
             }
-            // Retry briefly so tail audio EOS is queued cleanly even when buffers are momentarily full.
+
             val eosDeadlineMs = SystemClock.elapsedRealtime() + 100L
             while (SystemClock.elapsedRealtime() < eosDeadlineMs) {
                 val eosIdx = encoder.dequeueInputBuffer(10_000L)
@@ -1111,7 +1062,7 @@ class ScreenRecorderService : Service() {
         directMuxerStarted = true
     }
 
-    private fun ensurePipelineStarted(projResultCode: Int, projData: Intent?): Boolean {
+    private fun ensurePipelineStarted(): Boolean {
         if (pipelineRunning) return true
 
         val targetView = sGameViewRef?.get()?.gameSurfaceView
@@ -1137,6 +1088,7 @@ class ScreenRecorderService : Service() {
             encWidth = cfg.width
             encHeight = cfg.height
             encFps = cfg.fps
+            encBitrateBps = cfg.bitrate
             synchronized(ringLock) {
                 encoderOutputFormat = null
                 audioOutputFormat = null
@@ -1162,11 +1114,9 @@ class ScreenRecorderService : Service() {
             }
             eglInitLatch.await(2000L, TimeUnit.MILLISECONDS)
 
-            val (capW, capH) = desiredBitmapSize()
-            reallocateCaptureBitmapsLocked(capW, capH)
+            reallocateCaptureBitmapsLocked(encWidth.coerceAtLeast(320), encHeight.coerceAtLeast(240))
 
-            // Start internal game audio capture if consent token is available (API 29+).
-            val audioStarted = startInternalAudioPipeline(projResultCode, projData)
+            val audioStarted = startInternalAudioPipeline()
             synchronized(directLock) {
                 directAudioExpected = audioStarted
             }
@@ -1215,13 +1165,11 @@ class ScreenRecorderService : Service() {
         glHandler = null
         glThread = null
         if (localGlHandler != null && localGlThread != null) {
-            // Wait for any already-posted GL frame draws to complete before signaling EOS.
             val flushLatch = CountDownLatch(1)
             localGlHandler.post { flushLatch.countDown() }
             try { flushLatch.await(1000L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {}
         }
 
-        // Stop internal game audio pipeline cleanly alongside video EOS.
         stopInternalAudioPipeline()
 
         // Signal video EOS while the EGL InputSurface is still alive (required by some vendor HALs).
@@ -1301,15 +1249,6 @@ class ScreenRecorderService : Service() {
         if (!captureActive.get()) return
         val handler = captureHandler ?: return
 
-        val (wantW, wantH) = desiredBitmapSize()
-        if (wantW != currentCapWidth || wantH != currentCapHeight) {
-            try {
-                reallocateCaptureBitmapsLocked(wantW, wantH)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed to resize capture bitmaps to ${wantW}x${wantH}", t)
-            }
-        }
-
         val slot = freeBitmaps.poll()
         if (slot == null) {
             handler.postDelayed({ captureNextFrame() }, 4L)
@@ -1343,7 +1282,7 @@ class ScreenRecorderService : Service() {
                     }
                     scheduleNextCapture()
                 }, handler)
-            } catch (t: Throwable) {
+            } catch (_: Throwable) {
                 returnOrRecycleBitmap(slot)
                 scheduleNextCapture()
             }
@@ -1425,10 +1364,22 @@ class ScreenRecorderService : Service() {
         val info = MediaCodec.BufferInfo()
         val directInfo = MediaCodec.BufferInfo()
         var eosDeadlineMs = 0L
+        var lastStorageCheckMs = SystemClock.elapsedRealtime()
         try {
             while (true) {
+                val nowMs = SystemClock.elapsedRealtime()
+                if (sRecording.get() && nowMs - lastStorageCheckMs >= STORAGE_CHECK_INTERVAL_MS) {
+                    lastStorageCheckMs = nowMs
+                    if (getAvailableStorageBytes() < LOW_STORAGE_STOP_BYTES &&
+                        lowStorageTriggered.compareAndSet(false, true)
+                    ) {
+                        Log.w(TAG, "Low storage detected during recording, auto-stopping cleanly")
+                        controlExecutor.execute { handleStopDirectRecording(lowStorageReason = true) }
+                    }
+                }
+
                 if (!draining.get() && eosDeadlineMs == 0L) {
-                    eosDeadlineMs = SystemClock.elapsedRealtime() + 2000L
+                    eosDeadlineMs = nowMs + 2000L
                 }
                 val index = encoder.dequeueOutputBuffer(info, 10_000L)
                 when {
@@ -1509,8 +1460,21 @@ class ScreenRecorderService : Service() {
         }
     }
 
+    private fun computeRingMaxBytes(durationSec: Int, bitrateBps: Int = effectiveRingBitrateBps()): Long {
+        val estimatedBytes = ((bitrateBps.toLong() / 8L) * durationSec.toLong() * 14L) / 10L
+        return estimatedBytes.coerceIn(16_000_000L, 160_000_000L)
+    }
+
+    private fun effectiveRingBitrateBps(): Int {
+        return if (pipelineRunning && encBitrateBps > 0) {
+            encBitrateBps
+        } else {
+            sBitrateMbps.get().coerceIn(1, 50) * 1_000_000
+        }
+    }
+
     private fun initRingBuffer(durationSec: Int) {
-        val maxBytes = (durationSec.toLong() * 1_600_000L).coerceAtLeast(24_000_000L)
+        val maxBytes = computeRingMaxBytes(durationSec)
         synchronized(ringLock) {
             fallbackVideoRing.clear()
             fallbackAudioRing.clear()
@@ -1549,7 +1513,6 @@ class ScreenRecorderService : Service() {
             return
         }
 
-        // Fallback JVM ring buffer (used only when liblibre_replay.so is absent, e.g. F-Droid build)
         val copy = ByteArray(size)
         src.position(offset)
         src.limit(offset + size)
@@ -1601,7 +1564,7 @@ class ScreenRecorderService : Service() {
             }
         }
 
-        val maxVideoBytes = (durationSec * 1_600_000L).coerceAtLeast(24_000_000L)
+        val maxVideoBytes = computeRingMaxBytes(sReplayDurationSec.get())
         while (fallbackVideoBytes > maxVideoBytes && fallbackVideoRing.size > 1) {
             val first = fallbackVideoRing.removeFirst()
             fallbackVideoBytes -= first.data.size
@@ -1653,11 +1616,18 @@ class ScreenRecorderService : Service() {
         } catch (_: Throwable) {}
     }
 
-    private fun handleStartDirectRecording(projResultCode: Int, projData: Intent?) {
+    private fun handleStartDirectRecording() {
         if (sRecording.get()) {
             updateNotificationIfForeground()
             return
         }
+        if (getAvailableStorageBytes() < LOW_STORAGE_STOP_BYTES) {
+            showToast(getString(R.string.recorder_low_storage_start))
+            notifyUiState()
+            shutdownServiceIfIdle()
+            return
+        }
+        lowStorageTriggered.set(false)
         val wasPipelineRunning = pipelineRunning
         val target = try {
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -1672,7 +1642,7 @@ class ScreenRecorderService : Service() {
         synchronized(directLock) {
             directTarget = target
             directMuxerStarted = false
-            directAudioExpected = audioPipelineActive || (projResultCode == Activity.RESULT_OK && projData != null)
+            directAudioExpected = audioPipelineActive || NativeAudioTee.isAvailable()
             directStartWaitMs = SystemClock.elapsedRealtime()
             directVideoTrackIndex = -1
             directAudioTrackIndex = -1
@@ -1684,7 +1654,7 @@ class ScreenRecorderService : Service() {
         }
         sRecording.set(true)
 
-        if (!ensurePipelineStarted(projResultCode, projData)) {
+        if (!ensurePipelineStarted()) {
             val failedTarget: OutputTarget?
             synchronized(directLock) {
                 failedTarget = directTarget
@@ -1710,7 +1680,7 @@ class ScreenRecorderService : Service() {
         notifyUiState()
     }
 
-    private fun handleStopDirectRecording() {
+    private fun handleStopDirectRecording(lowStorageReason: Boolean) {
         if (!sRecording.get()) {
             shutdownServiceIfIdle()
             return
@@ -1736,10 +1706,15 @@ class ScreenRecorderService : Service() {
             directAudioTrackIndex = -1
             directWroteAnyFrame = false
         }
+        lowStorageTriggered.set(false)
 
         if (finishedTarget != null) {
             finalizeOutputTarget(finishedTarget, started = started, discardFile = !savedOk)
-            if (savedOk) {
+            if (lowStorageReason && savedOk) {
+                showToast(getString(R.string.recorder_low_storage_stopped))
+            } else if (lowStorageReason) {
+                showToast(getString(R.string.recorder_low_storage_start))
+            } else if (savedOk) {
                 showToast(getString(R.string.recorder_saved, finishedTarget.fileName))
             }
         }
@@ -1752,7 +1727,7 @@ class ScreenRecorderService : Service() {
         }
     }
 
-    private fun handleStartReplayBuffer(projResultCode: Int, projData: Intent?) {
+    private fun handleStartReplayBuffer() {
         if (sReplayActive.get()) {
             trimRingBufferNow()
             updateNotificationIfForeground()
@@ -1761,7 +1736,7 @@ class ScreenRecorderService : Service() {
         }
         initRingBuffer(sReplayDurationSec.get())
         sReplayActive.set(true)
-        if (!ensurePipelineStarted(projResultCode, projData)) {
+        if (!ensurePipelineStarted()) {
             sReplayActive.set(false)
             clearRingBuffer(releaseRust = true)
             notifyUiState()
@@ -1793,6 +1768,10 @@ class ScreenRecorderService : Service() {
     private fun handleSaveReplayClip() {
         if (!sReplayActive.get()) {
             showToast(getString(R.string.replay_not_enabled))
+            return
+        }
+        if (getAvailableStorageBytes() < LOW_STORAGE_REPLAY_SAVE_BYTES) {
+            showToast(getString(R.string.replay_low_storage))
             return
         }
         if (!sSavingReplay.compareAndSet(false, true)) {
@@ -1978,6 +1957,7 @@ class ScreenRecorderService : Service() {
             directAudioTrackIndex = -1
             directWroteAnyFrame = false
         }
+        lowStorageTriggered.set(false)
         if (finishedTarget != null) {
             finalizeOutputTarget(finishedTarget, started = started, discardFile = !savedOk)
         }
@@ -1992,7 +1972,6 @@ class ScreenRecorderService : Service() {
         mainHandler.post {
             if (sRecording.get() || sReplayActive.get()) return@post
             isForeground = false
-            foregroundIncludesProjection = false
             try {
                 ServiceCompat.stopForeground(this@ScreenRecorderService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             } catch (_: Throwable) {}
@@ -2026,14 +2005,30 @@ class ScreenRecorderService : Service() {
 
     companion object {
         private const val TAG = "ScreenRecorderService"
-        private const val VIDEO_FPS = 60
-        private const val VIDEO_BITRATE = 8_000_000
-        private const val AUDIO_SAMPLE_RATE = 48_000
-        private const val AUDIO_CHANNELS = 2
+        private const val DEFAULT_VIDEO_FPS = 60
+        private const val DEFAULT_VIDEO_BITRATE_MBPS = 8
+        private const val AUDIO_DEFAULT_SAMPLE_RATE = 48_000
+        private const val AUDIO_DEFAULT_CHANNELS = 2
         private const val AUDIO_BITRATE = 160_000
         private const val AUDIO_CHUNK_BYTES = 4096
 
+        private const val STORAGE_CHECK_INTERVAL_MS = 2000L
+        private const val LOW_STORAGE_STOP_BYTES = 250L * 1024L * 1024L
+        private const val LOW_STORAGE_REPLAY_SAVE_BYTES = 150L * 1024L * 1024L
+
         private const val PREF_REPLAY_DURATION_SEC = "replay_buffer_duration_sec"
+        private const val PREF_RES_PRESET = "recorder_res_preset"
+        private const val PREF_CUSTOM_WIDTH = "recorder_custom_width"
+        private const val PREF_CUSTOM_HEIGHT = "recorder_custom_height"
+        private const val PREF_FPS = "recorder_fps"
+        private const val PREF_BITRATE_MBPS = "recorder_bitrate_mbps"
+
+        const val RES_PRESET_AUTO = "auto"
+        const val RES_PRESET_1080P = "1080p"
+        const val RES_PRESET_720P = "720p"
+        const val RES_PRESET_480P = "480p"
+        const val RES_PRESET_CUSTOM = "custom"
+
         const val DEFAULT_REPLAY_DURATION_SEC = 30
 
         const val ACTION_START_RECORDING = "org.libre.launcher.action.START_RECORDING"
@@ -2045,14 +2040,19 @@ class ScreenRecorderService : Service() {
         const val ACTION_STOP_ALL = "org.libre.launcher.action.STOP_ALL_CAPTURE"
 
         const val EXTRA_REPLAY_DURATION_SEC = "replay_duration_sec"
-        const val EXTRA_PROJECTION_RESULT_CODE = "projection_result_code"
-        const val EXTRA_PROJECTION_DATA = "projection_data"
 
         private val sRecording = AtomicBoolean(false)
         private val sReplayActive = AtomicBoolean(false)
         private val sSavingReplay = AtomicBoolean(false)
         private val sPipelineRunning = AtomicBoolean(false)
         private val sReplayDurationSec = AtomicInteger(DEFAULT_REPLAY_DURATION_SEC)
+
+        @Volatile
+        private var sResPreset: String = RES_PRESET_AUTO
+        private val sCustomWidth = AtomicInteger(1280)
+        private val sCustomHeight = AtomicInteger(720)
+        private val sFps = AtomicInteger(DEFAULT_VIDEO_FPS)
+        private val sBitrateMbps = AtomicInteger(DEFAULT_VIDEO_BITRATE_MBPS)
 
         @Volatile
         private var sActiveService: WeakReference<ScreenRecorderService>? = null
@@ -2077,16 +2077,97 @@ class ScreenRecorderService : Service() {
         fun getReplayDurationSeconds(): Int = sReplayDurationSec.get()
 
         @JvmStatic
+        fun getResolutionPreset(): String = sResPreset
+
+        @JvmStatic
+        fun getCustomWidth(): Int = sCustomWidth.get()
+
+        @JvmStatic
+        fun getCustomHeight(): Int = sCustomHeight.get()
+
+        @JvmStatic
+        fun getFps(): Int = sFps.get()
+
+        @JvmStatic
+        fun getBitrateMbps(): Int = sBitrateMbps.get()
+
+        @JvmStatic
+        fun estimateReplayRamMb(durationSec: Int, bitrateMbps: Int): Int {
+            val bps = bitrateMbps.coerceIn(1, 50).toLong() * 1_000_000L
+            val estimatedBytes = ((bps / 8L) * durationSec.coerceAtLeast(1).toLong() * 14L) / 10L
+            val clampedBytes = estimatedBytes.coerceIn(16_000_000L, 160_000_000L)
+            return ((clampedBytes + 512_000L) / 1_000_000L).toInt().coerceAtLeast(1)
+        }
+
+        @JvmStatic
         fun loadSavedReplayDuration(context: Context): Int {
-            val saved = try {
-                PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-                    .getInt(PREF_REPLAY_DURATION_SEC, DEFAULT_REPLAY_DURATION_SEC)
-            } catch (_: Throwable) {
-                DEFAULT_REPLAY_DURATION_SEC
+            loadSettings(context)
+            return sReplayDurationSec.get()
+        }
+
+        @JvmStatic
+        fun loadSettings(context: Context) {
+            try {
+                val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                sReplayDurationSec.set(normalizeDuration(prefs.getInt(PREF_REPLAY_DURATION_SEC, DEFAULT_REPLAY_DURATION_SEC)))
+                val rawPreset = prefs.getString(PREF_RES_PRESET, RES_PRESET_AUTO) ?: RES_PRESET_AUTO
+                sResPreset = when (rawPreset) {
+                    RES_PRESET_AUTO, RES_PRESET_1080P, RES_PRESET_720P, RES_PRESET_480P, RES_PRESET_CUSTOM -> rawPreset
+                    else -> RES_PRESET_AUTO
+                }
+                sCustomWidth.set(prefs.getInt(PREF_CUSTOM_WIDTH, 1280).coerceIn(320, 2560))
+                sCustomHeight.set(prefs.getInt(PREF_CUSTOM_HEIGHT, 720).coerceIn(240, 1440))
+                sFps.set(prefs.getInt(PREF_FPS, DEFAULT_VIDEO_FPS).coerceIn(15, 120))
+                sBitrateMbps.set(prefs.getInt(PREF_BITRATE_MBPS, DEFAULT_VIDEO_BITRATE_MBPS).coerceIn(1, 50))
+            } catch (_: Throwable) {}
+        }
+
+        @JvmStatic
+        fun setResolutionPreset(context: Context, preset: String, customW: Int = sCustomWidth.get(), customH: Int = sCustomHeight.get()) {
+            val norm = when (preset) {
+                RES_PRESET_AUTO, RES_PRESET_1080P, RES_PRESET_720P, RES_PRESET_480P, RES_PRESET_CUSTOM -> preset
+                else -> RES_PRESET_AUTO
             }
-            val normalized = normalizeDuration(saved)
-            sReplayDurationSec.set(normalized)
-            return normalized
+            val cw = customW.coerceIn(320, 2560)
+            val ch = customH.coerceIn(240, 1440)
+            sResPreset = norm
+            sCustomWidth.set(cw)
+            sCustomHeight.set(ch)
+            try {
+                PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                    .edit()
+                    .putString(PREF_RES_PRESET, norm)
+                    .putInt(PREF_CUSTOM_WIDTH, cw)
+                    .putInt(PREF_CUSTOM_HEIGHT, ch)
+                    .apply()
+            } catch (_: Throwable) {}
+            notifyUiState()
+        }
+
+        @JvmStatic
+        fun setFps(context: Context, fps: Int) {
+            val clamped = fps.coerceIn(15, 120)
+            sFps.set(clamped)
+            try {
+                PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                    .edit()
+                    .putInt(PREF_FPS, clamped)
+                    .apply()
+            } catch (_: Throwable) {}
+            notifyUiState()
+        }
+
+        @JvmStatic
+        fun setBitrateMbps(context: Context, mbps: Int) {
+            val clamped = mbps.coerceIn(1, 50)
+            sBitrateMbps.set(clamped)
+            try {
+                PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                    .edit()
+                    .putInt(PREF_BITRATE_MBPS, clamped)
+                    .apply()
+            } catch (_: Throwable) {}
+            notifyUiState()
         }
 
         @JvmStatic
@@ -2113,18 +2194,9 @@ class ScreenRecorderService : Service() {
 
         @JvmStatic
         fun startRecording(context: Context) {
-            startRecordingWithAudio(context, Activity.RESULT_CANCELED, null)
-        }
-
-        @JvmStatic
-        fun startRecordingWithAudio(context: Context, projectionResultCode: Int, projectionData: Intent?) {
             if (sRecording.get()) return
             val intent = Intent(context, ScreenRecorderService::class.java)
                 .setAction(ACTION_START_RECORDING)
-            if (projectionResultCode == Activity.RESULT_OK && projectionData != null) {
-                intent.putExtra(EXTRA_PROJECTION_RESULT_CODE, projectionResultCode)
-                intent.putExtra(EXTRA_PROJECTION_DATA, projectionData)
-            }
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (t: Throwable) {
@@ -2138,7 +2210,7 @@ class ScreenRecorderService : Service() {
             if (!sRecording.get()) return
             val active = sActiveService?.get()
             if (active != null) {
-                active.controlExecutor.execute { active.handleStopDirectRecording() }
+                active.controlExecutor.execute { active.handleStopDirectRecording(lowStorageReason = false) }
                 return
             }
             try {
@@ -2152,25 +2224,11 @@ class ScreenRecorderService : Service() {
 
         @JvmStatic
         fun setReplayBufferEnabled(context: Context, enabled: Boolean) {
-            setReplayBufferEnabledWithAudio(context, enabled, Activity.RESULT_CANCELED, null)
-        }
-
-        @JvmStatic
-        fun setReplayBufferEnabledWithAudio(
-            context: Context,
-            enabled: Boolean,
-            projectionResultCode: Int,
-            projectionData: Intent?
-        ) {
             if (enabled) {
                 if (sReplayActive.get()) return
                 val intent = Intent(context, ScreenRecorderService::class.java)
                     .setAction(ACTION_START_REPLAY)
                     .putExtra(EXTRA_REPLAY_DURATION_SEC, sReplayDurationSec.get())
-                if (projectionResultCode == Activity.RESULT_OK && projectionData != null) {
-                    intent.putExtra(EXTRA_PROJECTION_RESULT_CODE, projectionResultCode)
-                    intent.putExtra(EXTRA_PROJECTION_DATA, projectionData)
-                }
                 try {
                     ContextCompat.startForegroundService(context, intent)
                 } catch (t: Throwable) {

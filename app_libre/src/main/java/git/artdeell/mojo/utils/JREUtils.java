@@ -111,7 +111,8 @@ public class JREUtils {
         setupFfmpegEnv(context, envMap);
 
         if(LauncherPreferences.PREF_BIG_CORE_AFFINITY) envMap.put("POJAV_BIG_CORE_AFFINITY", "1");
-        if(LauncherPreferences.PREF_ALSOFT_FORCE_OPENSL) envMap.put("ALSOFT_DRIVERS", "opensl");
+        // Default to OpenSL ES so in-process recorder audio tee works with zero screenshare prompt.
+        envMap.put("ALSOFT_DRIVERS", "opensl");
 
         String existingPreload = System.getenv("LD_PRELOAD");
         String utxentShim = Tools.NATIVE_LIB_DIR + "/libutxent_shim.so";

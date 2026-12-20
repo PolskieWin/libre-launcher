@@ -1,0 +1,6 @@
+Release v4.20:
+- Per-instance resolution presets & custom WxH in Instance Editor
+- In-process OpenSL ES / AAudio audio tee for recorder & replay buffer (zero screenshare prompt, zero mic)
+- Custom recorder Resolution, FPS (30-120) & Bitrate (1-50 Mbps) + dynamic Replay RAM hint
+- Auto-stop recording on low storage (<250 MB) & safe replay save guard (<150 MB)
+- Upgraded mod conflict checker (breaks/conflicts, loader & MC version mismatch, corrupt JARs, Jar-in-Jar)

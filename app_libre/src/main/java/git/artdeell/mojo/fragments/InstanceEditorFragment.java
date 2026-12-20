@@ -8,11 +8,13 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -57,7 +59,20 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
     private Instance mInstance;
     private String mSelectedControlLayout;
     private Button mSaveButton, mDeleteButton, mControlSelectButton, mVersionSelectButton, mExportButton, mShortcutButton;
-    private Spinner mDefaultRuntime, mDefaultRenderer, mDefaultDriver;
+    private static final int[][] RES_PRESETS = {
+            {0, 0},
+            {1280, 960},
+            {1440, 900},
+            {1280, 720},
+            {960, 540},
+            {854, 480}
+    };
+    private static final int RES_PRESET_CUSTOM_INDEX = RES_PRESETS.length;
+
+    private Spinner mDefaultRuntime, mDefaultRenderer, mDefaultDriver, mResolutionPreset;
+    private LinearLayout mResolutionCustomRow;
+    private EditText mResolutionWidth, mResolutionHeight;
+    private boolean mSuppressResSelection = false;
     private List<Driver> mDriversList;
     private EditText mDefaultName, mDefaultJvmArgument;
     private TextView mDefaultVersion, mDefaultControl;
@@ -271,6 +286,55 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
             mDefaultDriver.setSelection(driverIndex);
         }
 
+        if (mResolutionPreset != null) {
+            List<String> resLabels = new ArrayList<>(RES_PRESETS.length + 1);
+            resLabels.add(context.getString(R.string.pedit_resolution_preset_default));
+            resLabels.add("1280×960 (Stretch 4:3)");
+            resLabels.add("1440×900 (16:10)");
+            resLabels.add("1280×720 (720p)");
+            resLabels.add("960×540 (16:9)");
+            resLabels.add("854×480 (480p)");
+            resLabels.add(context.getString(R.string.pedit_resolution_custom));
+            mSuppressResSelection = true;
+            mResolutionPreset.setAdapter(new ArrayAdapter<>(context, R.layout.item_simple_list_1, resLabels));
+            int resIdx = 0;
+            if (instance.customResolutionWidth > 0 && instance.customResolutionHeight > 0) {
+                resIdx = RES_PRESET_CUSTOM_INDEX;
+                for (int i = 1; i < RES_PRESETS.length; i++) {
+                    if (RES_PRESETS[i][0] == instance.customResolutionWidth
+                            && RES_PRESETS[i][1] == instance.customResolutionHeight) {
+                        resIdx = i;
+                        break;
+                    }
+                }
+                if (mResolutionWidth != null) mResolutionWidth.setText(String.valueOf(instance.customResolutionWidth));
+                if (mResolutionHeight != null) mResolutionHeight.setText(String.valueOf(instance.customResolutionHeight));
+            }
+            mResolutionPreset.setSelection(resIdx);
+            if (mResolutionCustomRow != null) {
+                mResolutionCustomRow.setVisibility(resIdx == RES_PRESET_CUSTOM_INDEX ? View.VISIBLE : View.GONE);
+            }
+            mSuppressResSelection = false;
+            mResolutionPreset.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override
+                public void onItemSelected(AdapterView<?> parent, View selected, int pos, long id) {
+                    if (mSuppressResSelection) return;
+                    if (pos == 0) {
+                        if (mResolutionCustomRow != null) mResolutionCustomRow.setVisibility(View.GONE);
+                    } else if (pos > 0 && pos < RES_PRESET_CUSTOM_INDEX) {
+                        if (mResolutionWidth != null) mResolutionWidth.setText(String.valueOf(RES_PRESETS[pos][0]));
+                        if (mResolutionHeight != null) mResolutionHeight.setText(String.valueOf(RES_PRESETS[pos][1]));
+                        if (mResolutionCustomRow != null) mResolutionCustomRow.setVisibility(View.GONE);
+                    } else {
+                        if (mResolutionCustomRow != null) mResolutionCustomRow.setVisibility(View.VISIBLE);
+                    }
+                }
+
+                @Override
+                public void onNothingSelected(AdapterView<?> parent) {}
+            });
+        }
+
         mDefaultVersion.setText(instance.versionId);
         mDefaultJvmArgument.setText(nullToEmpty(instance.jvmArgs));
         mDefaultName.setText(nullToEmpty(instance.name));
@@ -283,6 +347,10 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         mDefaultRuntime = view.findViewById(R.id.vprof_editor_spinner_runtime);
         mDefaultRenderer = view.findViewById(R.id.vprof_editor_instance_renderer);
         mDefaultDriver = view.findViewById(R.id.vprof_editor_instance_driver);
+        mResolutionPreset = view.findViewById(R.id.vprof_editor_instance_resolution_preset);
+        mResolutionCustomRow = view.findViewById(R.id.vprof_editor_resolution_custom_row);
+        mResolutionWidth = view.findViewById(R.id.vprof_editor_resolution_width);
+        mResolutionHeight = view.findViewById(R.id.vprof_editor_resolution_height);
         mDefaultVersion = view.findViewById(R.id.vprof_editor_version_spinner);
 
         mDefaultName = view.findViewById(R.id.vprof_editor_instance_name);
@@ -296,6 +364,19 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
         mVersionSelectButton = view.findViewById(R.id.vprof_editor_version_button);
         mInstanceIcon = view.findViewById(R.id.vprof_editor_instance_icon);
         mSharedDataCheckbox = view.findViewById(R.id.vprof_editor_data_checkbox_container);
+    }
+
+    private static int parseClampedInt(String raw, int min, int max) {
+        if (raw == null) return 0;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return 0;
+        try {
+            int v = Integer.parseInt(trimmed);
+            if (v <= 0) return 0;
+            return Math.max(min, Math.min(max, v));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     private void save(){
@@ -324,6 +405,27 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
             } else {
                 Driver d = mDriversList.get(pos - 1);
                 mInstance.driver = (d instanceof BuiltinDriver) ? "builtin" : d.getHash();
+            }
+        }
+
+        if (mResolutionPreset != null) {
+            int pos = mResolutionPreset.getSelectedItemPosition();
+            if (pos <= 0) {
+                mInstance.customResolutionWidth = 0;
+                mInstance.customResolutionHeight = 0;
+            } else if (pos < RES_PRESET_CUSTOM_INDEX) {
+                mInstance.customResolutionWidth = RES_PRESETS[pos][0];
+                mInstance.customResolutionHeight = RES_PRESETS[pos][1];
+            } else {
+                int w = parseClampedInt(mResolutionWidth != null ? mResolutionWidth.getText().toString() : "", 320, 4096);
+                int h = parseClampedInt(mResolutionHeight != null ? mResolutionHeight.getText().toString() : "", 240, 4096);
+                if (w > 0 && h > 0) {
+                    mInstance.customResolutionWidth = w;
+                    mInstance.customResolutionHeight = h;
+                } else {
+                    mInstance.customResolutionWidth = 0;
+                    mInstance.customResolutionHeight = 0;
+                }
             }
         }
 

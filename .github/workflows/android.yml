@@ -352,13 +352,12 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            - **Internal Game Audio (AAC-LC) & Pure Game-Surface 60 FPS Recorder**: Captures internal Minecraft audio only (`AudioPlaybackCapture`, AAC-LC `audio/mp4a-latm`, 48 kHz stereo, 160 kbps — zero microphone) alongside pure `SurfaceView`/`TextureView` EGL14/GLES20 video into hardware `MediaCodec` (`video/avc`, 60 FPS / 8 Mbps with fallbacks), muxed with shared monotonic presentation timestamps.
-            - **Live Stretch Resolution Recording**: Full-viewport encoder quad (`glViewport(0, 0, encW, encH)` with full-screen UVs) dynamically bakes Stretch Resolution toggles cleanly into the MP4 without restarting `MediaCodec` or `MediaMuxer`.
-            - **Off-Heap Rust Replay Buffer (`liblibre_replay.so`)**: Pre-allocated fixed circular ring buffer outside the JVM heap (zero GC pauses) supporting `15s / 30s / 60s` presets, strict keyframe-boundary GOP eviction, and timestamp-ordered video + audio `MediaMuxer` draining to `Movies/LibreLauncher/replay_YYYYMMDD_HHMMSS.mp4`.
-            - **Rust Parallel Verifier & Manifest Parser (`liblibre_extractor.so`)**: Parallel Rayon SHA-1/SHA-256/SHA-512 batch file integrity verifier wired into pre-launch/download checks plus strict Zip-Slip-safe serde parser for `.mrpack` (`modrinth.index.json`), CurseForge (`manifest.json`), and Minecraft `version.json`.
-            - **Unified Recorder Panel & Clean Telemetry Pill**: Renamed drawer entry to `Recorder` opening a single panel with Normal Recording + Replay Buffer controls; removed the standalone drawer card, `AFK` button, `WARN` label, and recorder color shifts from the static `FPS | 1% | RAM MB | RAM %` telemetry pill.
-            - **3-APK CI Build Pipeline**: Fixed Gradle/CI to build only the 3 release APKs (`stripped`, `full`, `noruntime`) with `arm64-v8a` / `armeabi-v7a` ABI filtering and minimal Rust binaries (`opt-level = "z"`, `lto = true`, stripped).
-            - **Minecraft 26.4.1 LWJGL & Java 25 FFM Fix**: Excludes desktop `natives-linux` (x64) LWJGL JARs on Android arm64, extracts Android arm64 LWJGL 3.4.3 natives, ensures writable extract/temp directories, and promotes `libmojort.so` with `RTLD_GLOBAL` for Java 25 FFM OSHI symbols.
+            - **Per-Instance Resolution Settings**: Choose resolution presets (`Global Default`, `1280×960 Stretch`, `1440×900`, `1280×720`, `960×540`, `854×480`, or `Custom W×H`) directly in the Instance Editor, persisted per instance and applied automatically on launch.
+            - **Native OpenSL ES / AAudio Internal Audio Tee (Zero Screenshare Prompt)**: Captures internal game audio in-process directly from OpenAL's OpenSL ES / AAudio backend (`audio_tee.c` + `NativeAudioTee.kt`) — zero microphone capture and zero Android screenshare consent prompt.
+            - **Custom Recorder Resolution, FPS & Bitrate**: Added a **Recording Quality** section inside the `Recorder` panel (`Auto / 1080p / 720p / 480p / Custom W×H`, `30 / 60 / 90 / 120 FPS`, `4M / 8M / 12M / 16M / 24M / Custom 1–50 Mbps`) with dynamic Replay Buffer RAM estimates and graceful encoder fallbacks.
+            - **Auto-Stop on Low Storage**: Safely stops direct recording at `<250 MB` free space (saving the MP4 intact) and blocks replay saves below `<150 MB`.
+            - **Upgraded Mod Conflict Checker (`PrebootScanner`)**: Detects explicit `breaks`/`conflicts`/Forge `type = "incompatible"`, wrong mod loaders, Minecraft version mismatches (Fabric SemVer, Maven ranges, and `26.x` calendar versions), corrupt/truncated JARs, expanded hard-conflict pairs, and nested Forge/NeoForge `META-INF/jarjar/*.jar` manifests.
+            - **Dynamic Material 3 Warning Dialog**: Replaced hardcoded Copper dialog theme with active Material 3 colors plus `[CONFLICT]` / `[ERROR]` labels and issue count.
 
             Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
             Commit: ${{ github.sha }}

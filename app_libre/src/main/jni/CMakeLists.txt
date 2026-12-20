@@ -80,6 +80,7 @@ add_library(mojort SHARED
         minibridge.c
         affinity.c
         telemetry_afk.c
+        audio_tee.c
         touch_bridge.c
         libre_controls_jni.c
         preboot_scanner.c
@@ -91,7 +92,7 @@ set_source_files_properties(libremobile/libremobile.cpp PROPERTIES COMPILE_FLAGS
 target_include_directories(mojort PRIVATE . mojoexec/include mojoexec)
 target_compile_options(mojort PRIVATE -fdata-sections -ffunction-sections)
 target_link_options(mojort PRIVATE -Wl,--gc-sections -Wl,--strip-all)
-target_link_libraries(mojort PRIVATE log mojoexec z freetype dl android)
+target_link_libraries(mojort PRIVATE log mojoexec z freetype dl android OpenSLES)
 
 add_library(mojoawt SHARED
 		awt/awt.c

@@ -10,18 +10,15 @@ import static git.artdeell.mojo.prefs.LauncherPreferences.PREF_USE_ALTERNATE_SUR
 import static git.artdeell.mojo.prefs.LauncherPreferences.PREF_VIRTUAL_MOUSE_START;
 import static git.artdeell.mojo.prefs.LauncherPreferences.PREF_ZINK_PREFER_SYSTEM_DRIVER;
 
-import android.Manifest;
 import android.app.Activity;
 import androidx.appcompat.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -107,14 +104,6 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
     public static final String INTENT_LAUNCH_VERSION = "intent_version";
     public static final String INTENT_LAUNCH_CLASSPATH = "intent_classpath";
     private static final int MENU_INDEX_RECORD = 10;
-    private static final int REQ_CODE_RECORDER_AUDIO_PERM = 4101;
-    private static final int REQ_CODE_RECORDER_AUDIO_CAPTURE = 4102;
-    private static final int PENDING_NONE = 0;
-    private static final int PENDING_START_RECORDING = 1;
-    private static final int PENDING_START_REPLAY = 2;
-
-    private int mPendingRecorderAction = PENDING_NONE;
-    private boolean mAudioPermissionDeclinedThisSession = false;
 
     public static TouchCharInput touchCharInput;
     private GameView launcherGLView;
@@ -505,11 +494,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
                 },
                 enabled -> {
                     ScreenRecorderService.attachGameView(launcherGLView);
-                    if (enabled) {
-                        requestAudioCaptureAndRun(PENDING_START_REPLAY);
-                    } else {
-                        ScreenRecorderService.setReplayBufferEnabled(GameActivity.this, false);
-                    }
+                    ScreenRecorderService.setReplayBufferEnabled(GameActivity.this, enabled);
                     return kotlin.Unit.INSTANCE;
                 },
                 seconds -> {
@@ -635,15 +620,6 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         super.onActivityResult(requestCode, resultCode, data);
 
         if(FileDialogBridge.handleActivityResult(requestCode, resultCode, data)) return;
-
-        if (requestCode == REQ_CODE_RECORDER_AUDIO_CAPTURE) {
-            int action = mPendingRecorderAction;
-            mPendingRecorderAction = PENDING_NONE;
-            int projCode = (resultCode == Activity.RESULT_OK && data != null) ? resultCode : Activity.RESULT_CANCELED;
-            Intent projData = (resultCode == Activity.RESULT_OK && data != null) ? data : null;
-            dispatchPendingRecorderAction(action, projCode, projData);
-            return;
-        }
 
         if (requestCode == 1 && resultCode == Activity.RESULT_OK) {
             // Reload PREF_DEFAULTCTRL_PATH
@@ -815,68 +791,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             return;
         }
         ScreenRecorderService.attachGameView(launcherGLView);
-        requestAudioCaptureAndRun(PENDING_START_RECORDING);
-    }
-
-    private void requestAudioCaptureAndRun(int pendingAction) {
-        if (ScreenRecorderService.isPipelineRunning() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            dispatchPendingRecorderAction(pendingAction, Activity.RESULT_CANCELED, null);
-            return;
-        }
-        mPendingRecorderAction = pendingAction;
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            if (mAudioPermissionDeclinedThisSession) {
-                mPendingRecorderAction = PENDING_NONE;
-                dispatchPendingRecorderAction(pendingAction, Activity.RESULT_CANCELED, null);
-                return;
-            }
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_CODE_RECORDER_AUDIO_PERM);
-            return;
-        }
-        launchMediaProjectionPrompt(pendingAction);
-    }
-
-    private void launchMediaProjectionPrompt(int pendingAction) {
-        try {
-            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-            if (mpm == null) {
-                mPendingRecorderAction = PENDING_NONE;
-                dispatchPendingRecorderAction(pendingAction, Activity.RESULT_CANCELED, null);
-                return;
-            }
-            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CODE_RECORDER_AUDIO_CAPTURE);
-        } catch (Throwable t) {
-            Log.w("GameActivity", "MediaProjection prompt failed, starting video-only", t);
-            mPendingRecorderAction = PENDING_NONE;
-            dispatchPendingRecorderAction(pendingAction, Activity.RESULT_CANCELED, null);
-        }
-    }
-
-    private void dispatchPendingRecorderAction(int action, int projCode, Intent projData) {
-        ScreenRecorderService.attachGameView(launcherGLView);
-        if (action == PENDING_START_RECORDING) {
-            ScreenRecorderService.startRecordingWithAudio(this, projCode, projData);
-        } else if (action == PENDING_START_REPLAY) {
-            ScreenRecorderService.setReplayBufferEnabledWithAudio(this, true, projCode, projData);
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_CODE_RECORDER_AUDIO_PERM) {
-            int action = mPendingRecorderAction;
-            if (action == PENDING_NONE) return;
-            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted) {
-                launchMediaProjectionPrompt(action);
-            } else {
-                mAudioPermissionDeclinedThisSession = true;
-                mPendingRecorderAction = PENDING_NONE;
-                dispatchPendingRecorderAction(action, Activity.RESULT_CANCELED, null);
-            }
-        }
+        ScreenRecorderService.startRecording(this);
     }
 
     @Override
