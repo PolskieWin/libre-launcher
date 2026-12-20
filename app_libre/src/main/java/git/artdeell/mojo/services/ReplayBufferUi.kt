@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -52,6 +53,8 @@ class ReplayBufferUi(
     private var resButtons: Map<String, Pair<TextView, GradientDrawable>> = emptyMap()
     private var fpsButtons: Map<Int, Pair<TextView, GradientDrawable>> = emptyMap()
     private var bitrateButtons: Map<Int, Pair<TextView, GradientDrawable>> = emptyMap()
+    private var audioButtons: Map<String, Pair<TextView, GradientDrawable>> = emptyMap()
+    private var audioHintText: TextView? = null
     private var nextStartHint: TextView? = null
 
     private val quickPillText: TextView
@@ -498,6 +501,51 @@ class ReplayBufferUi(
         }
         bitrateButtons = bitrateMap
 
+        val audioLabel = TextView(activity).apply {
+            text = activity.getString(R.string.recorder_setting_audio)
+            textSize = 11.5f
+            setTextColor(onSurfaceVariant)
+            setPadding(0, Tools.dpToPx(10f).toInt(), 0, Tools.dpToPx(4f).toInt())
+        }
+        val audioTrack = makeTrack(activity, surfaceContainer, outlineVariant)
+        val audioMap = LinkedHashMap<String, Pair<TextView, GradientDrawable>>()
+        val audioOptions = listOf(
+            ScreenRecorderService.AUDIO_SOURCE_OPENSL to activity.getString(R.string.recorder_audio_opensl),
+            ScreenRecorderService.AUDIO_SOURCE_ANDROID to activity.getString(R.string.recorder_audio_android)
+        )
+        for ((key, label) in audioOptions) {
+            val chipBg = GradientDrawable().apply { cornerRadius = Tools.dpToPx(11f) }
+            val chip = TextView(activity).apply {
+                text = label
+                textSize = 11f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                gravity = Gravity.CENTER
+                val padV = Tools.dpToPx(6f).toInt()
+                setPadding(0, padV, 0, padV)
+                background = chipBg
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { v ->
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (key == ScreenRecorderService.AUDIO_SOURCE_ANDROID && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        Toast.makeText(activity, R.string.recorder_audio_android_unsupported, Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    ScreenRecorderService.setAudioSource(activity, key)
+                }
+            }
+            audioTrack.addView(chip)
+            audioMap[key] = Pair(chip, chipBg)
+        }
+        audioButtons = audioMap
+
+        val audioHint = TextView(activity).apply {
+            textSize = 10.5f
+            setTextColor(onSurfaceVariant)
+            gravity = Gravity.CENTER
+            setPadding(0, Tools.dpToPx(6f).toInt(), 0, 0)
+        }
+        audioHintText = audioHint
+
         val hintNext = TextView(activity).apply {
             text = activity.getString(R.string.recorder_settings_next_start)
             textSize = 10.5f
@@ -515,6 +563,9 @@ class ReplayBufferUi(
         qualityCard.addView(fpsTrack)
         qualityCard.addView(bitrateLabel)
         qualityCard.addView(bitrateTrack)
+        qualityCard.addView(audioLabel)
+        qualityCard.addView(audioTrack)
+        qualityCard.addView(audioHint)
         qualityCard.addView(hintNext)
 
         root.addView(normalCard)
@@ -543,6 +594,8 @@ class ReplayBufferUi(
                 resButtons = emptyMap()
                 fpsButtons = emptyMap()
                 bitrateButtons = emptyMap()
+                audioButtons = emptyMap()
+                audioHintText = null
                 nextStartHint = null
             }
         }
@@ -568,6 +621,7 @@ class ReplayBufferUi(
         val resPreset = ScreenRecorderService.getResolutionPreset()
         val fps = ScreenRecorderService.getFps()
         val bitrateMbps = ScreenRecorderService.getBitrateMbps()
+        val audioSource = ScreenRecorderService.getAudioSource()
 
         val primary = ThemeColors.primary(context)
         val onPrimary = ThemeColors.get(context, com.google.android.material.R.attr.colorOnPrimary)
@@ -665,6 +719,22 @@ class ReplayBufferUi(
             if (mbps == CUSTOM_BITRATE_KEY) {
                 chip.text = if (!matchedPresetBitrate) "${bitrateMbps}M" else context.getString(R.string.recorder_bitrate_custom)
             }
+        }
+
+        for ((key, pair) in audioButtons) {
+            val (chip, chipBg) = pair
+            if (key == audioSource) {
+                chip.setTextColor(onPrimary)
+                chipBg.setColor(primary)
+            } else {
+                chip.setTextColor(onSurfaceVariant)
+                chipBg.setColor(Color.TRANSPARENT)
+            }
+        }
+        audioHintText?.text = if (audioSource == ScreenRecorderService.AUDIO_SOURCE_ANDROID) {
+            context.getString(R.string.recorder_audio_hint_android)
+        } else {
+            context.getString(R.string.recorder_audio_hint_opensl)
         }
 
         nextStartHint?.visibility = if (recording || replayActive) View.VISIBLE else View.GONE

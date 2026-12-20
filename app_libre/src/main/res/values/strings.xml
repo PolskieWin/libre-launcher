@@ -252,6 +252,12 @@
     <string name="recorder_bitrate_hint">Bitrate in Mbps (1–50)</string>
     <string name="recorder_bitrate_invalid">Enter a valid bitrate (1–50 Mbps)</string>
     <string name="recorder_settings_next_start">Applies on next start</string>
+    <string name="recorder_setting_audio">Audio Capture</string>
+    <string name="recorder_audio_opensl">OpenSL (Default)</string>
+    <string name="recorder_audio_android">Android Built-in</string>
+    <string name="recorder_audio_hint_opensl">No screenshare prompt, but OpenSL may have slight audio delay. Use Android Built-in for fewer bugs.</string>
+    <string name="recorder_audio_hint_android">Android built-in capture (fewer bugs, lower delay). Requires screenshare prompt on start.</string>
+    <string name="recorder_audio_android_unsupported">Android Built-in audio requires Android 10+</string>
     <string name="recorder_low_storage_start">Not enough free storage to start recording (&lt;250 MB)</string>
     <string name="recorder_low_storage_stopped">Recording stopped: low storage (&lt;250 MB). Clip saved.</string>
     <string name="replay_low_storage">Not enough free storage to save replay clip (&lt;150 MB)</string>
