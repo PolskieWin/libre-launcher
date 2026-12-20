@@ -162,33 +162,44 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             isFlagship = nativeIsFlagshipAdreno();
         } catch (Throwable ignored) {}
 
-        // Auto-select flagship Turnip driver build if installed and unconfigured
-        if (isAdreno && isFlagship && DriverManager.isSupportedByDevice()) {
+        // Auto-select newest compatible Turnip driver on supported Adreno SoCs only (manual selection stays unrestricted on SDK 28+)
+        if (isAdreno && isFlagship && !LauncherPreferences.PREF_ZINK_PREFER_SYSTEM_DRIVER && DriverManager.isSupportedByDevice()
+                && DriverManager.getPreferredDriver() instanceof BuiltinDriver) {
             try {
                 List<Driver> drivers = DriverManager.getDrivers();
                 Driver bestTurnip = null;
+                String bestVersion = null;
                 for (Driver d : drivers) {
                     if (d instanceof BuiltinDriver) continue;
                     String dName = d.getName() != null ? d.getName().toLowerCase() : "";
                     String dDesc = "";
+                    String dVersion = "";
                     if (d instanceof AdrenoDriver) {
                         AdrenoDriver ad = (AdrenoDriver) d;
+                        if (ad.minApi > 0 && android.os.Build.VERSION.SDK_INT < ad.minApi) {
+                            continue;
+                        }
                         if (ad.description != null) {
                             dDesc = ad.description.toLowerCase();
                         }
+                        if (ad.driverVersion != null) {
+                            dVersion = ad.driverVersion;
+                        }
                     }
                     if (dName.contains("turnip") || dDesc.contains("turnip") || dName.contains("flagship")) {
-                        bestTurnip = d;
-                        break;
+                        if (bestTurnip == null || compareDriverVersions(dVersion, bestVersion) > 0) {
+                            bestTurnip = d;
+                            bestVersion = dVersion;
+                        }
                     }
                 }
-                if (bestTurnip != null && DriverManager.getPreferredDriver() instanceof BuiltinDriver) {
+                if (bestTurnip != null) {
                     DriverManager.setPreferredDriver(bestTurnip);
                     File root = DriverManager.getDriverRoot(bestTurnip);
                     MojoExec.configureCustomVulkanDriver(bestTurnip.getMainLibrary(), root == null ? null : root.getAbsolutePath());
                 }
             } catch (Throwable t) {
-                Log.w("LibreMobile", "Failed to auto-select flagship Turnip driver", t);
+                Log.w("LibreMobile", "Failed to auto-select Turnip driver", t);
             }
         }
 
@@ -200,5 +211,30 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         }
         MojoExec.preloadVulkan();
         return super.setupRenderer();
+    }
+
+    private static int compareDriverVersions(String a, String b) {
+        if (a == null) a = "";
+        if (b == null) b = "";
+        String[] pa = a.split("[^0-9]+");
+        String[] pb = b.split("[^0-9]+");
+        int ia = 0, ib = 0;
+        while (ia < pa.length || ib < pb.length) {
+            while (ia < pa.length && pa[ia].isEmpty()) ia++;
+            while (ib < pb.length && pb[ib].isEmpty()) ib++;
+            if (ia >= pa.length && ib >= pb.length) break;
+            int na = ia < pa.length ? parseSafeInt(pa[ia++]) : 0;
+            int nb = ib < pb.length ? parseSafeInt(pb[ib++]) : 0;
+            if (na != nb) return Integer.compare(na, nb);
+        }
+        return a.compareToIgnoreCase(b);
+    }
+
+    private static int parseSafeInt(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 }
