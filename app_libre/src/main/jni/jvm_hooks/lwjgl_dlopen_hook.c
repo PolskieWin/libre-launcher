@@ -73,7 +73,7 @@ static bool libre_SDL_GL_SwapWindow(void* window) {
 static void* s_shaderc_handle = NULL;
 static void* s_spvc_handle = NULL;
 
-static const char* mojo_get_native_lib_dir(void) {
+const char* mojo_get_native_lib_dir(void) {
     const char* nativeLibDir = getenv("POJAV_NATIVE_LIB_DIR");
     if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
         return nativeLibDir;

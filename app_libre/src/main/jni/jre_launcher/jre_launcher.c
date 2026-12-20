@@ -1,3 +1,4 @@
+extern const char* mojo_get_native_lib_dir(void);
 //
 // Created by maks on 20.09.2025.
 //
