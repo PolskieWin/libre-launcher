@@ -23,7 +23,7 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '4.20'
     versionCode: 420
-    commit: dbe887c43b7baae033c52b578d38e2d3158023a6
+    commit: 0a408b8971149f5a2fce2eca8f1da5f4e9d68503
     subdir: app_libre
     submodules: true
     sudo:
