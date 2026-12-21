@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <git.artdeell.mojo.prefs.BackButtonPreference />
+
+    <PreferenceCategory android:title="@string/lm_group_rendering">
+        <androidx.preference.ListPreference
+            android:key="libremobile_gl_version"
+            android:title="@string/lm_gl_version_title"
+            android:icon="@drawable/ic_px_mg_version"
+            android:defaultValue="auto"
+            app:useSimpleSummaryProvider="true" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:widgetLayout="@layout/preference_widget_material_switch"
+            android:key="libremobile_disable_multidraw"
+            android:title="@string/lm_disable_multidraw_title"
+            android:summary="@string/lm_disable_multidraw_summary"
+            android:icon="@drawable/ic_px_mg_multidraw"
+            android:defaultValue="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/lm_group_upscaling">
+        <androidx.preference.SwitchPreferenceCompat
+            android:widgetLayout="@layout/preference_widget_material_switch"
+            android:key="libremobile_fsr1"
+            android:title="@string/lm_fsr1_title"
+            android:summary="@string/lm_fsr1_summary_off"
+            android:icon="@drawable/ic_px_mg_fsr"
+            android:defaultValue="false" />
+
+        <git.artdeell.mojo.prefs.CustomSeekBarPreference
+            android:key="libremobile_fsr1_sharpness"
+            android:title="@string/lm_fsr1_sharpness_title"
+            android:icon="@drawable/ic_px_resolution"
+            android:defaultValue="25"
+            android:max="100"
+            app:min="0"
+            app:seekBarIncrement="5"
+            app:showSeekBarValue="true"
+            app:selectable="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/lm_group_compat_cache">
+        <androidx.preference.SwitchPreferenceCompat
+            android:widgetLayout="@layout/preference_widget_material_switch"
+            android:key="libremobile_glsl_precision"
+            android:title="@string/lm_glsl_precision_title"
+            android:summary="@string/lm_glsl_precision_summary"
+            android:icon="@drawable/ic_px_mg_compute"
+            android:defaultValue="true" />
+
+        <androidx.preference.SwitchPreferenceCompat
+            android:widgetLayout="@layout/preference_widget_material_switch"
+            android:key="libremobile_single_file_cache"
+            android:title="@string/lm_single_file_cache_title"
+            android:summary="@string/lm_single_file_cache_summary"
+            android:icon="@drawable/ic_px_mg_cache"
+            android:defaultValue="true" />
+
+        <Preference
+            android:key="libremobile_clear_cache"
+            android:title="@string/lm_clear_cache_title"
+            android:summary="@string/lm_clear_cache_summary_empty"
+            android:icon="@drawable/ic_px_mg_cache_clear"
+            android:persistent="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/lm_group_actions">
+        <Preference
+            android:key="libremobile_reset"
+            android:title="@string/lm_reset_title"
+            android:summary="@string/lm_reset_summary"
+            android:icon="@drawable/ic_px_mg_reset"
+            android:persistent="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

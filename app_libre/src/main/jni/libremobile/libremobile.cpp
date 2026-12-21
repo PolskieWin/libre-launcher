@@ -1,4 +1,5 @@
 #include "libremobile.h"
+#include "fsr1_mobile.h"
 #include "glsl_patcher.h"
 #include "shader_cache_prewarm.h"
 
@@ -146,6 +147,16 @@ typedef void (*PFNGLGETTEXLEVELPARAMETERFVPROC)(GLenum, GLint, GLenum, GLfloat*)
 typedef void (*PFNGLBINDFRAMEBUFFERPROC)(GLenum, GLuint);
 typedef void (*PFNGLDELETEFRAMEBUFFERSPROC)(GLsizei, const GLuint*);
 typedef void (*PFNGLPOPATTRIBPROC)(void);
+typedef void (*PFNGLDRAWELEMENTSPROC)(GLenum, GLsizei, GLenum, const void*);
+typedef void (*PFNGLDRAWARRAYSPROC)(GLenum, GLint, GLsizei);
+typedef void (*PFNGLDRAWELEMENTSBASEVERTEXPROC)(GLenum, GLsizei, GLenum, const void*, GLint);
+typedef void (*PFNGLDRAWELEMENTSINDIRECTPROC)(GLenum, GLenum, const void*);
+typedef void (*PFNGLDRAWARRAYSINDIRECTPROC)(GLenum, const void*);
+typedef void (*PFNGLMULTIDRAWELEMENTSPROC)(GLenum, const GLsizei*, GLenum, const void* const*, GLsizei);
+typedef void (*PFNGLMULTIDRAWARRAYSPROC)(GLenum, const GLint*, const GLsizei*, GLsizei);
+typedef void (*PFNGLMULTIDRAWELEMENTSBASEVERTEXPROC)(GLenum, const GLsizei*, GLenum, const void* const*, GLsizei, const GLint*);
+typedef void (*PFNGLMULTIDRAWELEMENTSINDIRECTPROC)(GLenum, GLenum, const void*, GLsizei, GLsizei);
+typedef void (*PFNGLMULTIDRAWARRAYSINDIRECTPROC)(GLenum, const void*, GLsizei, GLsizei);
 typedef EGLBoolean (*PFNEGLMAKECURRENTPROC)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
 
 // ADPF function prototypes from libandroid.so (API 33+)
@@ -201,7 +212,19 @@ static PFNGLGETTEXLEVELPARAMETERFVPROC s_real_glGetTexLevelParameterfv = NULL;
 static PFNGLBINDFRAMEBUFFERPROC s_real_glBindFramebuffer = NULL;
 static PFNGLDELETEFRAMEBUFFERSPROC s_real_glDeleteFramebuffers = NULL;
 static PFNGLPOPATTRIBPROC s_real_glPopAttrib = NULL;
+static PFNGLDRAWELEMENTSPROC s_real_glDrawElements = NULL;
+static PFNGLDRAWARRAYSPROC s_real_glDrawArrays = NULL;
+static PFNGLDRAWELEMENTSBASEVERTEXPROC s_real_glDrawElementsBaseVertex = NULL;
+static PFNGLDRAWELEMENTSINDIRECTPROC s_real_glDrawElementsIndirect = NULL;
+static PFNGLDRAWARRAYSINDIRECTPROC s_real_glDrawArraysIndirect = NULL;
+static PFNGLMULTIDRAWELEMENTSPROC s_real_glMultiDrawElements = NULL;
+static PFNGLMULTIDRAWARRAYSPROC s_real_glMultiDrawArrays = NULL;
+static PFNGLMULTIDRAWELEMENTSBASEVERTEXPROC s_real_glMultiDrawElementsBaseVertex = NULL;
+static PFNGLMULTIDRAWELEMENTSINDIRECTPROC s_real_glMultiDrawElementsIndirect = NULL;
+static PFNGLMULTIDRAWARRAYSINDIRECTPROC s_real_glMultiDrawArraysIndirect = NULL;
 static PFNEGLMAKECURRENTPROC s_real_eglMakeCurrent = NULL;
+static std::atomic<bool> s_disable_multidraw{false};
+static std::atomic<bool> s_user_config_logged{false};
 static std::atomic<bool> s_is_mali_gpu{false};
 static std::atomic<bool> s_is_adreno_gpu{false};
 static std::atomic<bool> s_is_xclipse_gpu{false};
@@ -332,18 +355,57 @@ uint64_t LibreMobile_GetActiveCapabilities(void) {
 
 extern "C" __attribute__((visibility("default")))
 uint64_t LibreMobile_InitCapabilitiesFromEnv(void) {
+    uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
     const char* mask_env = getenv("LIBREMOBILE_CAP_MASK");
     if (mask_env && mask_env[0] != '\0') {
         char* endptr = NULL;
         unsigned long long parsed = strtoull(mask_env, &endptr, 0);
         if (endptr != mask_env) {
-            uint64_t prev = s_capability_mask.load(std::memory_order_acquire);
-            uint64_t merged = prev | (uint64_t)parsed;
-            s_capability_mask.store(merged, std::memory_order_release);
-            return merged;
+            caps |= (uint64_t)parsed;
         }
     }
-    return s_capability_mask.load(std::memory_order_acquire);
+    const char* prec_env = getenv("LIBREMOBILE_GLSL_PRECISION");
+    if (prec_env && prec_env[0] != '\0') {
+        if (strcmp(prec_env, "0") == 0 || strcasecmp(prec_env, "false") == 0) {
+            caps &= ~CAP_AUTO_GLSL_PRECISION;
+        } else if (strcmp(prec_env, "1") == 0 || strcasecmp(prec_env, "true") == 0) {
+            caps |= CAP_AUTO_GLSL_PRECISION;
+        }
+    }
+    s_capability_mask.store(caps, std::memory_order_release);
+    return caps;
+}
+
+static bool env_is_truthy(const char* val) {
+    return val && (strcmp(val, "1") == 0 || strcasecmp(val, "true") == 0);
+}
+
+static void init_user_settings_from_env(bool force_log) {
+    bool disable_md = env_is_truthy(getenv("LIBREMOBILE_DISABLE_MULTIDRAW"));
+    s_disable_multidraw.store(disable_md, std::memory_order_release);
+
+    bool expected = false;
+    if (force_log || s_user_config_logged.compare_exchange_strong(
+            expected, true, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+        const char* gl_override = getenv("LIBREMOBILE_GL_VERSION_OVERRIDE");
+        if (!gl_override || gl_override[0] == '\0') {
+            gl_override = getenv("MESA_GL_VERSION_OVERRIDE");
+        }
+        if (!gl_override || gl_override[0] == '\0') {
+            gl_override = "auto";
+        }
+        libre::Fsr1Config fsr = libre::fsr1_read_config_from_env();
+        uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
+        bool glsl_prec = (caps & CAP_AUTO_GLSL_PRECISION) != 0;
+        const char* sf_env = getenv("MESA_DISK_CACHE_SINGLE_FILE");
+        const char* dis_env = getenv("MESA_DISK_CACHE_DISABLE");
+        const char* sdis_env = getenv("MESA_SHADER_CACHE_DISABLE");
+        bool cache_disabled = env_is_truthy(dis_env) || env_is_truthy(sdis_env);
+        bool single_file = !cache_disabled && (!sf_env || sf_env[0] == '\0' || env_is_truthy(sf_env));
+        LOGI("[LibreMobile] gl_override=%s, disable_multidraw=%d, fsr1=%d, sharpness=%.2f, scale=%d%%, glsl_precision=%d, single_file_cache=%d",
+             gl_override, disable_md ? 1 : 0, fsr.enabled ? 1 : 0, fsr.sharpness,
+             fsr.scale_percent, glsl_prec ? 1 : 0, single_file ? 1 : 0);
+    }
 }
 
 static pfn_APerformanceHint_getManager s_pfn_getManager = NULL;
@@ -532,6 +594,16 @@ static void refresh_egl_handles() {
             __atomic_store_n(&s_real_glBindFramebuffer, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glDeleteFramebuffers, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glPopAttrib, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glDrawElements, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glDrawArrays, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glDrawElementsBaseVertex, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glDrawElementsIndirect, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glDrawArraysIndirect, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glMultiDrawElements, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glMultiDrawArrays, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glMultiDrawElementsBaseVertex, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glMultiDrawElementsIndirect, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glMultiDrawArraysIndirect, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_eglMakeCurrent, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_backend_caps_probed, false, __ATOMIC_RELEASE);
             s_backend_is_desktop_gl.store(false, std::memory_order_release);
@@ -1242,6 +1314,7 @@ static void init_libremobile_pointers_internal() {
     const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
     s_libre_mobile_active = (lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0));
     LibreMobile_InitCapabilitiesFromEnv();
+    init_user_settings_from_env(false);
     libre::start_shader_cache_prewarm();
 
     refresh_egl_handles();
@@ -1890,6 +1963,231 @@ void libre_glPopAttrib(void) {
     if (fn) fn();
 }
 
+static bool is_multidraw_disabled() {
+    if (s_disable_multidraw.load(std::memory_order_acquire)) return true;
+    if (env_is_truthy(getenv("LIBREMOBILE_DISABLE_MULTIDRAW"))) {
+        s_disable_multidraw.store(true, std::memory_order_release);
+        return true;
+    }
+    return false;
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glMultiDrawElements(unsigned int mode, const int* count, unsigned int type,
+                               const void* const* indices, int drawcount) {
+    if (!count || !indices || drawcount <= 0) return;
+    if (!is_multidraw_disabled()) {
+        PFNGLMULTIDRAWELEMENTSPROC md_fn = __atomic_load_n(&s_real_glMultiDrawElements, __ATOMIC_ACQUIRE);
+        if (!md_fn) {
+            ensure_initialized();
+            refresh_egl_handles();
+            PFNGLMULTIDRAWELEMENTSPROC r = (PFNGLMULTIDRAWELEMENTSPROC)resolve_real_gl_symbol("glMultiDrawElements");
+            if (r && r != &libre_glMultiDrawElements) {
+                __atomic_store_n(&s_real_glMultiDrawElements, r, __ATOMIC_RELEASE);
+                md_fn = r;
+            }
+        }
+        if (md_fn) {
+            md_fn(mode, count, type, indices, drawcount);
+            return;
+        }
+    }
+    PFNGLDRAWELEMENTSPROC fn = __atomic_load_n(&s_real_glDrawElements, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLDRAWELEMENTSPROC r = (PFNGLDRAWELEMENTSPROC)resolve_real_gl_symbol("glDrawElements");
+        if (r) {
+            __atomic_store_n(&s_real_glDrawElements, r, __ATOMIC_RELEASE);
+            fn = r;
+        }
+    }
+    if (!fn) return;
+    for (int i = 0; i < drawcount; ++i) {
+        if (count[i] > 0) fn(mode, count[i], type, indices[i]);
+    }
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glMultiDrawArrays(unsigned int mode, const int* first, const int* count, int drawcount) {
+    if (!first || !count || drawcount <= 0) return;
+    if (!is_multidraw_disabled()) {
+        PFNGLMULTIDRAWARRAYSPROC md_fn = __atomic_load_n(&s_real_glMultiDrawArrays, __ATOMIC_ACQUIRE);
+        if (!md_fn) {
+            ensure_initialized();
+            refresh_egl_handles();
+            PFNGLMULTIDRAWARRAYSPROC r = (PFNGLMULTIDRAWARRAYSPROC)resolve_real_gl_symbol("glMultiDrawArrays");
+            if (r && r != &libre_glMultiDrawArrays) {
+                __atomic_store_n(&s_real_glMultiDrawArrays, r, __ATOMIC_RELEASE);
+                md_fn = r;
+            }
+        }
+        if (md_fn) {
+            md_fn(mode, first, count, drawcount);
+            return;
+        }
+    }
+    PFNGLDRAWARRAYSPROC fn = __atomic_load_n(&s_real_glDrawArrays, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLDRAWARRAYSPROC r = (PFNGLDRAWARRAYSPROC)resolve_real_gl_symbol("glDrawArrays");
+        if (r) {
+            __atomic_store_n(&s_real_glDrawArrays, r, __ATOMIC_RELEASE);
+            fn = r;
+        }
+    }
+    if (!fn) return;
+    for (int i = 0; i < drawcount; ++i) {
+        if (count[i] > 0) fn(mode, first[i], count[i]);
+    }
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glMultiDrawElementsBaseVertex(unsigned int mode, const int* count, unsigned int type,
+                                         const void* const* indices, int drawcount, const int* basevertex) {
+    if (!count || !indices || drawcount <= 0) return;
+    if (!is_multidraw_disabled()) {
+        PFNGLMULTIDRAWELEMENTSBASEVERTEXPROC md_fn = __atomic_load_n(&s_real_glMultiDrawElementsBaseVertex, __ATOMIC_ACQUIRE);
+        if (!md_fn) {
+            ensure_initialized();
+            refresh_egl_handles();
+            PFNGLMULTIDRAWELEMENTSBASEVERTEXPROC r = (PFNGLMULTIDRAWELEMENTSBASEVERTEXPROC)resolve_real_gl_symbol("glMultiDrawElementsBaseVertex");
+            if (r && r != &libre_glMultiDrawElementsBaseVertex) {
+                __atomic_store_n(&s_real_glMultiDrawElementsBaseVertex, r, __ATOMIC_RELEASE);
+                md_fn = r;
+            }
+        }
+        if (md_fn) {
+            md_fn(mode, count, type, indices, drawcount, basevertex);
+            return;
+        }
+    }
+    if (basevertex) {
+        PFNGLDRAWELEMENTSBASEVERTEXPROC bv_fn = __atomic_load_n(&s_real_glDrawElementsBaseVertex, __ATOMIC_ACQUIRE);
+        if (!bv_fn) {
+            ensure_initialized();
+            refresh_egl_handles();
+            PFNGLDRAWELEMENTSBASEVERTEXPROC r = (PFNGLDRAWELEMENTSBASEVERTEXPROC)resolve_real_gl_symbol("glDrawElementsBaseVertex");
+            if (r) {
+                __atomic_store_n(&s_real_glDrawElementsBaseVertex, r, __ATOMIC_RELEASE);
+                bv_fn = r;
+            }
+        }
+        if (bv_fn) {
+            for (int i = 0; i < drawcount; ++i) {
+                if (count[i] > 0) bv_fn(mode, count[i], type, indices[i], basevertex[i]);
+            }
+            return;
+        }
+    }
+    PFNGLDRAWELEMENTSPROC fn = __atomic_load_n(&s_real_glDrawElements, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLDRAWELEMENTSPROC r = (PFNGLDRAWELEMENTSPROC)resolve_real_gl_symbol("glDrawElements");
+        if (r) {
+            __atomic_store_n(&s_real_glDrawElements, r, __ATOMIC_RELEASE);
+            fn = r;
+        }
+    }
+    if (!fn) return;
+    for (int i = 0; i < drawcount; ++i) {
+        if (count[i] > 0) fn(mode, count[i], type, indices[i]);
+    }
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glMultiDrawElementsIndirect(unsigned int mode, unsigned int type, const void* indirect,
+                                       int drawcount, int stride) {
+    if (drawcount <= 0 || stride < 0) return;
+    int eff_stride = (stride == 0) ? 20 : stride;
+    if (!is_multidraw_disabled()) {
+        PFNGLMULTIDRAWELEMENTSINDIRECTPROC md_fn = __atomic_load_n(&s_real_glMultiDrawElementsIndirect, __ATOMIC_ACQUIRE);
+        if (!md_fn) {
+            ensure_initialized();
+            refresh_egl_handles();
+            PFNGLMULTIDRAWELEMENTSINDIRECTPROC r = (PFNGLMULTIDRAWELEMENTSINDIRECTPROC)resolve_real_gl_symbol("glMultiDrawElementsIndirect");
+            if (r && r != &libre_glMultiDrawElementsIndirect) {
+                __atomic_store_n(&s_real_glMultiDrawElementsIndirect, r, __ATOMIC_RELEASE);
+                md_fn = r;
+            }
+        }
+        if (md_fn) {
+            md_fn(mode, type, indirect, drawcount, eff_stride);
+            return;
+        }
+    }
+    PFNGLDRAWELEMENTSINDIRECTPROC fn = __atomic_load_n(&s_real_glDrawElementsIndirect, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLDRAWELEMENTSINDIRECTPROC r = (PFNGLDRAWELEMENTSINDIRECTPROC)resolve_real_gl_symbol("glDrawElementsIndirect");
+        if (r) {
+            __atomic_store_n(&s_real_glDrawElementsIndirect, r, __ATOMIC_RELEASE);
+            fn = r;
+        }
+    }
+    if (!fn) return;
+    uintptr_t base = reinterpret_cast<uintptr_t>(indirect);
+    for (int i = 0; i < drawcount; ++i) {
+        fn(mode, type, reinterpret_cast<const void*>(base + static_cast<size_t>(i) * static_cast<size_t>(eff_stride)));
+    }
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glMultiDrawArraysIndirect(unsigned int mode, const void* indirect,
+                                     int drawcount, int stride) {
+    if (drawcount <= 0 || stride < 0) return;
+    int eff_stride = (stride == 0) ? 16 : stride;
+    if (!is_multidraw_disabled()) {
+        PFNGLMULTIDRAWARRAYSINDIRECTPROC md_fn = __atomic_load_n(&s_real_glMultiDrawArraysIndirect, __ATOMIC_ACQUIRE);
+        if (!md_fn) {
+            ensure_initialized();
+            refresh_egl_handles();
+            PFNGLMULTIDRAWARRAYSINDIRECTPROC r = (PFNGLMULTIDRAWARRAYSINDIRECTPROC)resolve_real_gl_symbol("glMultiDrawArraysIndirect");
+            if (r && r != &libre_glMultiDrawArraysIndirect) {
+                __atomic_store_n(&s_real_glMultiDrawArraysIndirect, r, __ATOMIC_RELEASE);
+                md_fn = r;
+            }
+        }
+        if (md_fn) {
+            md_fn(mode, indirect, drawcount, eff_stride);
+            return;
+        }
+    }
+    PFNGLDRAWARRAYSINDIRECTPROC fn = __atomic_load_n(&s_real_glDrawArraysIndirect, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLDRAWARRAYSINDIRECTPROC r = (PFNGLDRAWARRAYSINDIRECTPROC)resolve_real_gl_symbol("glDrawArraysIndirect");
+        if (r) {
+            __atomic_store_n(&s_real_glDrawArraysIndirect, r, __ATOMIC_RELEASE);
+            fn = r;
+        }
+    }
+    if (!fn) return;
+    uintptr_t base = reinterpret_cast<uintptr_t>(indirect);
+    for (int i = 0; i < drawcount; ++i) {
+        fn(mode, reinterpret_cast<const void*>(base + static_cast<size_t>(i) * static_cast<size_t>(eff_stride)));
+    }
+}
+
+static void* fsr1_resolve_gl_proc(const char* name) {
+    return resolve_real_gl_symbol(name);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_fsr1_postprocess_before_swap(void* dpy, void* surf) {
+    (void)dpy;
+    (void)surf;
+    if (!is_libre_mobile_active()) return;
+    ensure_initialized();
+    uint32_t epoch = __atomic_load_n(&s_gl_state_epoch, __ATOMIC_ACQUIRE);
+    bool is_desktop = s_backend_is_desktop_gl.load(std::memory_order_acquire);
+    libre::fsr1_run_before_swap(0, 0, epoch, is_desktop, fsr1_resolve_gl_proc);
+}
+
 extern "C" __attribute__((visibility("default")))
 unsigned int libre_eglMakeCurrent(void* dpy, void* draw, void* read, void* ctx) {
     ensure_initialized();
@@ -2059,6 +2357,23 @@ void* libre_eglGetProcAddress(const char* procname) {
         if (strcmp(procname, "eglMakeCurrent") == 0) {
             return (void*)&libre_eglMakeCurrent;
         }
+        if (is_multidraw_disabled()) {
+            if (strcmp(procname, "glMultiDrawElements") == 0) {
+                return (void*)&libre_glMultiDrawElements;
+            }
+            if (strcmp(procname, "glMultiDrawArrays") == 0) {
+                return (void*)&libre_glMultiDrawArrays;
+            }
+            if (strcmp(procname, "glMultiDrawElementsBaseVertex") == 0) {
+                return (void*)&libre_glMultiDrawElementsBaseVertex;
+            }
+            if (strcmp(procname, "glMultiDrawElementsIndirect") == 0) {
+                return (void*)&libre_glMultiDrawElementsIndirect;
+            }
+            if (strcmp(procname, "glMultiDrawArraysIndirect") == 0) {
+                return (void*)&libre_glMultiDrawArraysIndirect;
+            }
+        }
     }
 
     uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
@@ -2142,6 +2457,7 @@ static void apply_common_mobile_optimizations() {
     setenv("LIBRE_MOBILE_ACTIVE", "1", 1);
     s_libre_mobile_active = true;
     uint64_t caps = LibreMobile_InitCapabilitiesFromEnv();
+    init_user_settings_from_env(false);
 
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
@@ -2150,11 +2466,15 @@ static void apply_common_mobile_optimizations() {
     bool is_xclipse_env = s_is_xclipse_gpu.load(std::memory_order_acquire);
     const char* default_cache_size = is_xclipse_env ? "1024M" : "512M";
 
-    setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", 0);
-    setenv("MESA_SHADER_CACHE_MAX_SIZE", default_cache_size, 0);
-    setenv("MESA_GLSL_CACHE_MAX_SIZE", default_cache_size, 0);
-    setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
-    libre::start_shader_cache_prewarm();
+    bool cache_disabled = env_is_truthy(getenv("MESA_DISK_CACHE_DISABLE")) ||
+                          env_is_truthy(getenv("MESA_SHADER_CACHE_DISABLE"));
+    if (!cache_disabled) {
+        setenv("MESA_DISK_CACHE_SINGLE_FILE", "1", 0);
+        setenv("MESA_SHADER_CACHE_MAX_SIZE", default_cache_size, 0);
+        setenv("MESA_GLSL_CACHE_MAX_SIZE", default_cache_size, 0);
+        setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
+        libre::start_shader_cache_prewarm();
+    }
     setenv("vblank_mode", vsync_forced ? "1" : "0", 0);
     setenv("LIBRE_UNCAPPED_FPS", vsync_forced ? "0" : "1", 0);
 
@@ -2190,28 +2510,53 @@ static void apply_common_mobile_optimizations() {
     setenv("mesa_glthread", (glthread_opt && (strcmp(glthread_opt, "1") == 0 || strcasecmp(glthread_opt, "true") == 0)) ? "true" : "false", 0);
     setenv("ZINK_DESCRIPTORS", "auto", 0);
 
-    setenv("MESA_EXTENSION_OVERRIDE",
-           "+GL_EXT_texture_filter_anisotropic "
-           "+GL_ARB_buffer_storage "
-           "+GL_ARB_clip_control "
-           "+GL_ARB_shader_draw_parameters "
-           "+GL_ARB_direct_state_access "
-           "+GL_ARB_vertex_attrib_binding "
-           "+GL_ARB_multi_bind "
-           "+GL_ARB_gpu_shader5 "
-           "+GL_EXT_clip_cull_distance "
-           "+GL_ARB_shader_storage_buffer_object "
-           "+GL_ARB_compute_shader "
-           "+GL_ARB_explicit_uniform_location "
-           "+GL_ARB_multi_draw_indirect "
-           "+GL_ARB_texture_query_levels "
-           "+GL_ARB_conservative_depth "
-           "+GL_ARB_shader_image_load_store "
-           "+GL_ARB_shading_language_include "
-           "+GL_ARB_polygon_offset_clamp "
-           "+GL_ARB_texture_storage "
-           "+GL_ARB_arrays_of_arrays "
-           "+GL_ARB_clear_texture", 0);
+    if (is_multidraw_disabled()) {
+        setenv("MESA_EXTENSION_OVERRIDE",
+               "+GL_EXT_texture_filter_anisotropic "
+               "+GL_ARB_buffer_storage "
+               "+GL_ARB_clip_control "
+               "+GL_ARB_shader_draw_parameters "
+               "+GL_ARB_direct_state_access "
+               "+GL_ARB_vertex_attrib_binding "
+               "+GL_ARB_multi_bind "
+               "+GL_ARB_gpu_shader5 "
+               "+GL_EXT_clip_cull_distance "
+               "+GL_ARB_shader_storage_buffer_object "
+               "+GL_ARB_compute_shader "
+               "+GL_ARB_explicit_uniform_location "
+               "-GL_ARB_multi_draw_indirect "
+               "+GL_ARB_texture_query_levels "
+               "+GL_ARB_conservative_depth "
+               "+GL_ARB_shader_image_load_store "
+               "+GL_ARB_shading_language_include "
+               "+GL_ARB_polygon_offset_clamp "
+               "+GL_ARB_texture_storage "
+               "+GL_ARB_arrays_of_arrays "
+               "+GL_ARB_clear_texture", 0);
+    } else {
+        setenv("MESA_EXTENSION_OVERRIDE",
+               "+GL_EXT_texture_filter_anisotropic "
+               "+GL_ARB_buffer_storage "
+               "+GL_ARB_clip_control "
+               "+GL_ARB_shader_draw_parameters "
+               "+GL_ARB_direct_state_access "
+               "+GL_ARB_vertex_attrib_binding "
+               "+GL_ARB_multi_bind "
+               "+GL_ARB_gpu_shader5 "
+               "+GL_EXT_clip_cull_distance "
+               "+GL_ARB_shader_storage_buffer_object "
+               "+GL_ARB_compute_shader "
+               "+GL_ARB_explicit_uniform_location "
+               "+GL_ARB_multi_draw_indirect "
+               "+GL_ARB_texture_query_levels "
+               "+GL_ARB_conservative_depth "
+               "+GL_ARB_shader_image_load_store "
+               "+GL_ARB_shading_language_include "
+               "+GL_ARB_polygon_offset_clamp "
+               "+GL_ARB_texture_storage "
+               "+GL_ARB_arrays_of_arrays "
+               "+GL_ARB_clear_texture", 0);
+    }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -2236,6 +2581,7 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
     }
     apply_common_mobile_optimizations();
     uint64_t active_caps = LibreMobile_InitCapabilitiesFromEnv();
+    init_user_settings_from_env(true);
     LOGI("LibreMobile Layer 1 active capability mask: 0x%llx", (unsigned long long)active_caps);
 
     const char* force_vsync = getenv("FORCE_VSYNC");
@@ -2308,5 +2654,6 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeGetActiveC
 
 __attribute__((destructor))
 static void libre_mobile_on_unload() {
+    libre::fsr1_reset_state();
     libre::stop_shader_cache_prewarm();
 }

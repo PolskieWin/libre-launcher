@@ -31,6 +31,7 @@ extern void libre_glGetTexLevelParameterfv(unsigned int target, int level, unsig
 extern void libre_glBindFramebuffer(unsigned int target, unsigned int framebuffer);
 extern void libre_glDeleteFramebuffers(int n, const unsigned int* framebuffers);
 extern void libre_glPopAttrib(void);
+extern void libre_fsr1_postprocess_before_swap(void* dpy, void* surf);
 extern void libre_tbdr_invalidate_if_default_fbo(void);
 extern void* libre_eglGetProcAddress(const char *procname);
 extern unsigned int libre_eglMakeCurrent(void* dpy, void* draw, void* read, void* ctx);
@@ -117,6 +118,16 @@ static void* libre_intercept_gl_proc(const char* procname) {
         strcmp(procname, "glFinish") == 0) {
         return libre_eglGetProcAddress(procname);
     }
+    if (strcmp(procname, "glMultiDrawElements") == 0 ||
+        strcmp(procname, "glMultiDrawArrays") == 0 ||
+        strcmp(procname, "glMultiDrawElementsBaseVertex") == 0 ||
+        strcmp(procname, "glMultiDrawElementsIndirect") == 0 ||
+        strcmp(procname, "glMultiDrawArraysIndirect") == 0) {
+        const char* disable_md = getenv("LIBREMOBILE_DISABLE_MULTIDRAW");
+        if (disable_md && (strcmp(disable_md, "1") == 0 || strcasecmp(disable_md, "true") == 0)) {
+            return libre_eglGetProcAddress(procname);
+        }
+    }
     return NULL;
 }
 
@@ -134,6 +145,7 @@ static void* libre_SDL_GL_GetProcAddress(const char* procname) {
 
 static void libre_glfwSwapBuffers(void* window) {
     if (is_libremobile_env_active()) {
+        libre_fsr1_postprocess_before_swap(NULL, NULL);
         libre_tbdr_invalidate_if_default_fbo();
     }
     libre_swap_scope_enter();
@@ -159,6 +171,7 @@ static void libre_glfwSwapInterval(int interval) {
 
 static bool libre_SDL_GL_SwapWindow(void* window) {
     if (is_libremobile_env_active()) {
+        libre_fsr1_postprocess_before_swap(NULL, NULL);
         libre_tbdr_invalidate_if_default_fbo();
     }
     libre_swap_scope_enter();

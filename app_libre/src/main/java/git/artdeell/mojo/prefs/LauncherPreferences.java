@@ -29,6 +29,13 @@ public class LauncherPreferences {
     public static final String PREF_KEY_CURRENT_INSTANCE = "currentInstance";
     public static final String PREF_KEY_SKIP_NOTIFICATION_CHECK = "skipNotificationPermissionCheck";
 
+    public static final String PREF_KEY_LM_GL_VERSION = "libremobile_gl_version";
+    public static final String PREF_KEY_LM_DISABLE_MULTIDRAW = "libremobile_disable_multidraw";
+    public static final String PREF_KEY_LM_FSR1 = "libremobile_fsr1";
+    public static final String PREF_KEY_LM_FSR1_SHARPNESS = "libremobile_fsr1_sharpness";
+    public static final String PREF_KEY_LM_GLSL_PRECISION = "libremobile_glsl_precision";
+    public static final String PREF_KEY_LM_SINGLE_FILE_CACHE = "libremobile_single_file_cache";
+
     public static SharedPreferences DEFAULT_PREF;
     public static String PREF_RENDERER = git.artdeell.mojo.game.renderer.def.Renderers.LTW_RENDERER;
 
@@ -90,6 +97,13 @@ public class LauncherPreferences {
     public static boolean PREF_UBWC_WORKAROUND = false;
     public static boolean PREF_DISABLE_BLOCKLIST = false;
     public static String PREF_VULKAN_DRIVER = null;
+
+    public static String PREF_LM_GL_VERSION = "auto";
+    public static boolean PREF_LM_DISABLE_MULTIDRAW = false;
+    public static boolean PREF_LM_FSR1 = false;
+    public static int PREF_LM_FSR1_SHARPNESS = 25;
+    public static boolean PREF_LM_GLSL_PRECISION = true;
+    public static boolean PREF_LM_SINGLE_FILE_CACHE = true;
 
     /** Experimental: when true, CurseForge is left out of content searches and Modrinth is used alone,
      *  since its API can be noticeably slower than Modrinth's. */
@@ -177,6 +191,14 @@ public class LauncherPreferences {
         PREF_UBWC_WORKAROUND = DEFAULT_PREF.getBoolean("ubwcWorkaround", false);
         PREF_DISABLE_BLOCKLIST = false;
         PREF_VULKAN_DRIVER = DEFAULT_PREF.getString("customVulkanDriver", null);
+
+        String lmGlVersion = DEFAULT_PREF.getString(PREF_KEY_LM_GL_VERSION, "auto");
+        PREF_LM_GL_VERSION = (lmGlVersion == null || lmGlVersion.trim().isEmpty()) ? "auto" : lmGlVersion.trim();
+        PREF_LM_DISABLE_MULTIDRAW = DEFAULT_PREF.getBoolean(PREF_KEY_LM_DISABLE_MULTIDRAW, false);
+        PREF_LM_FSR1 = DEFAULT_PREF.getBoolean(PREF_KEY_LM_FSR1, false);
+        PREF_LM_FSR1_SHARPNESS = Math.max(0, Math.min(100, DEFAULT_PREF.getInt(PREF_KEY_LM_FSR1_SHARPNESS, 25)));
+        PREF_LM_GLSL_PRECISION = DEFAULT_PREF.getBoolean(PREF_KEY_LM_GLSL_PRECISION, true);
+        PREF_LM_SINGLE_FILE_CACHE = DEFAULT_PREF.getBoolean(PREF_KEY_LM_SINGLE_FILE_CACHE, true);
 
         String argLwjglLibname = "-Dorg.lwjgl.opengl.libname=";
         for (String arg : JREUtils.parseJavaArguments(PREF_CUSTOM_JAVA_ARGS)) {
@@ -297,6 +319,25 @@ public class LauncherPreferences {
 
     public static boolean hasVulkanDrivers() {
         return GpuUtils.getGlInfo().isAdreno();
+    }
+
+    public static void resetLibreMobileDefaults() {
+        PREF_LM_GL_VERSION = "auto";
+        PREF_LM_DISABLE_MULTIDRAW = false;
+        PREF_LM_FSR1 = false;
+        PREF_LM_FSR1_SHARPNESS = 25;
+        PREF_LM_GLSL_PRECISION = true;
+        PREF_LM_SINGLE_FILE_CACHE = true;
+        if (DEFAULT_PREF != null) {
+            DEFAULT_PREF.edit()
+                    .putString(PREF_KEY_LM_GL_VERSION, PREF_LM_GL_VERSION)
+                    .putBoolean(PREF_KEY_LM_DISABLE_MULTIDRAW, PREF_LM_DISABLE_MULTIDRAW)
+                    .putBoolean(PREF_KEY_LM_FSR1, PREF_LM_FSR1)
+                    .putInt(PREF_KEY_LM_FSR1_SHARPNESS, PREF_LM_FSR1_SHARPNESS)
+                    .putBoolean(PREF_KEY_LM_GLSL_PRECISION, PREF_LM_GLSL_PRECISION)
+                    .putBoolean(PREF_KEY_LM_SINGLE_FILE_CACHE, PREF_LM_SINGLE_FILE_CACHE)
+                    .apply();
+        }
     }
 
     /**

@@ -169,6 +169,7 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
         if(activity != null) {
             requirePreference("ignoreNotch").setVisible(LauncherPreferences.hasNotch(activity));
         }
+        computeVisibility();
     }
 
     @Override
@@ -185,10 +186,44 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
         boolean isMobileGluesRenderer = Renderers.MOBILEGLUES_RENDERER.equals(LauncherPreferences.PREF_RENDERER);
         requirePreference("renderer_settings").setVisible(isMobileGluesRenderer);
 
+        boolean isLibreMobileRenderer = Renderers.LIBRE_MOBILE_RENDERER.equals(LauncherPreferences.PREF_RENDERER);
+        Preference libreMobileSettings = findPreference("libremobile_settings");
+        if (libreMobileSettings != null) {
+            libreMobileSettings.setVisible(isLibreMobileRenderer);
+            if (isLibreMobileRenderer) {
+                libreMobileSettings.setSummary(buildLibreMobileSummary());
+            }
+        }
+
         Preference importRenderer = findPreference("import_renderer");
         if (importRenderer != null) {
             importRenderer.setVisible(!LauncherPreferences.isStrippedMode());
         }
+    }
+
+    private String buildLibreMobileSummary() {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (LauncherPreferences.PREF_LM_GL_VERSION != null
+                && !"auto".equalsIgnoreCase(LauncherPreferences.PREF_LM_GL_VERSION)) {
+            parts.add("OpenGL " + LauncherPreferences.PREF_LM_GL_VERSION);
+        }
+        if (LauncherPreferences.PREF_LM_DISABLE_MULTIDRAW) {
+            parts.add("No Multidraw");
+        }
+        if (LauncherPreferences.PREF_LM_FSR1) {
+            float sharpness = Math.max(0f, Math.min(1f, LauncherPreferences.PREF_LM_FSR1_SHARPNESS / 100f));
+            parts.add(String.format(java.util.Locale.ROOT, "FSR 1 (%.2f)", sharpness));
+        }
+        if (!LauncherPreferences.PREF_LM_GLSL_PRECISION) {
+            parts.add("GLSL Patch Off");
+        }
+        if (!LauncherPreferences.PREF_LM_SINGLE_FILE_CACHE) {
+            parts.add("Cache Off");
+        }
+        if (parts.isEmpty()) {
+            return getString(R.string.mcl_setting_summary_libremobile_default);
+        }
+        return android.text.TextUtils.join(" · ", parts);
     }
 
     private void updateRendererList() {

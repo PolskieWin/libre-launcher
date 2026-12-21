@@ -673,6 +673,43 @@
     <string name="mcl_setting_title_renderer_settings">MobileGlues Renderer Settings</string>
     <string name="mcl_setting_title_renderer_subtitle">Renderer specific settings</string>
 
+    <!-- LibreMobile renderer settings -->
+    <string name="mcl_setting_title_libremobile_settings">LibreMobile Renderer Settings</string>
+    <string name="mcl_setting_summary_libremobile_default">Default profile</string>
+    <string name="lm_group_rendering">Rendering</string>
+    <string name="lm_group_upscaling">Upscaling</string>
+    <string name="lm_group_compat_cache">Compatibility &amp; Cache</string>
+    <string name="lm_group_actions">Actions</string>
+    <string name="lm_gl_version_title">Force OpenGL Version</string>
+    <string name="lm_gl_version_auto">Auto (Default)</string>
+    <string name="lm_gl_version_46">OpenGL 4.6</string>
+    <string name="lm_gl_version_45">OpenGL 4.5</string>
+    <string name="lm_gl_version_43">OpenGL 4.3</string>
+    <string name="lm_gl_version_41">OpenGL 4.1</string>
+    <string name="lm_gl_version_33">OpenGL 3.3</string>
+    <string name="lm_gl_version_32">OpenGL 3.2</string>
+    <string name="lm_disable_multidraw_title">Disable Multidraw (glMultiDrawElements)</string>
+    <string name="lm_disable_multidraw_summary">Fall back to individual draw calls and hide ARB_multi_draw_indirect. Fixes crashes or missing chunks on Mali/Exynos and older Vulkan drivers.</string>
+    <string name="lm_fsr1_title">FSR 1 Upscaling (Mobile-Tuned)</string>
+    <string name="lm_fsr1_summary_off">Mobile-tuned FP16 fragment upscaling &amp; edge sharpening. Activates automatically only when Resolution Scaler is below 95%.</string>
+    <string name="lm_fsr1_summary_active">Active at current %d%% resolution scale (FP16 fragment pass).</string>
+    <string name="lm_fsr1_summary_autoskip">Enabled — auto-skipped at %d%% scale. Set Resolution Scaler below 95%% to activate.</string>
+    <string name="lm_fsr1_sharpness_title">FSR 1 Sharpness</string>
+    <string name="lm_fsr1_sharpness_summary">Sharpness: %.2f (0.00 = soft, 1.00 = crisp)</string>
+    <string name="lm_glsl_precision_title">GLSL Precision Auto-Patcher</string>
+    <string name="lm_glsl_precision_summary">Injects safe precision qualifiers for Mali/Exynos shader compatibility (CAP_AUTO_GLSL_PRECISION).</string>
+    <string name="lm_single_file_cache_title">Single-File Shader Cache</string>
+    <string name="lm_single_file_cache_summary">Stores compiled shaders in a single Mesa cache file for faster startup and reduced stutter. Disables disk shader cache when off.</string>
+    <string name="lm_clear_cache_title">Clear Shader Cache</string>
+    <string name="lm_clear_cache_summary_size">Cached shaders: %s</string>
+    <string name="lm_clear_cache_summary_empty">Shader cache is empty</string>
+    <string name="lm_clear_cache_confirm">Delete all cached LibreMobile shaders? They will be rebuilt on next launch.</string>
+    <string name="lm_clear_cache_done">LibreMobile shader cache cleared</string>
+    <string name="lm_reset_title">Reset to Defaults</string>
+    <string name="lm_reset_summary">Restore all LibreMobile settings to their recommended defaults</string>
+    <string name="lm_reset_confirm">Reset all LibreMobile renderer settings to defaults?</string>
+    <string name="lm_reset_done">LibreMobile settings reset to defaults</string>
+
     <!-- Mod manager / content browser -->
     <string name="search_mod_engine_curseforge">CurseForge</string>
     <string name="mod_install_update">Update</string>

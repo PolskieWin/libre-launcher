@@ -16,6 +16,7 @@ import git.artdeell.mojoexec.MojoExec;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -104,10 +105,31 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         boolean nativeVulkan = mNativeVulkanMode
                 || (mCompatEnvVars != null && "vulkan".equalsIgnoreCase(mCompatEnvVars.get("LIBRE_GRAPHICS_API")));
 
+        boolean glslPrecision = LauncherPreferences.PREF_LM_GLSL_PRECISION;
+        boolean singleFileCache = LauncherPreferences.PREF_LM_SINGLE_FILE_CACHE;
+        boolean disableMultidraw = LauncherPreferences.PREF_LM_DISABLE_MULTIDRAW;
+        String glVersionOverride = LauncherPreferences.PREF_LM_GL_VERSION;
+        if (glVersionOverride == null || glVersionOverride.trim().isEmpty()) {
+            glVersionOverride = "auto";
+        } else {
+            glVersionOverride = glVersionOverride.trim();
+        }
+        int scalePercent = Math.round(LauncherPreferences.PREF_SCALE_FACTOR * 100f);
+        float fsr1Sharpness = Math.max(0f, Math.min(1f, LauncherPreferences.PREF_LM_FSR1_SHARPNESS / 100f));
+        boolean fsr1Active = LauncherPreferences.PREF_LM_FSR1 && scalePercent < 95 && !nativeVulkan;
+
+        long effectiveCapMask = getEffectiveCapabilityMask();
+
         envMap.put("LIBRE_MOBILE_ACTIVE", "1");
-        envMap.put("LIBREMOBILE_CAP_MASK", "0x" + Long.toHexString(mCapabilityMask));
-        envMap.put("MESA_DISK_CACHE_SINGLE_FILE", "1");
-        envMap.put("MESA_SHADER_CACHE_DISABLE", "false");
+        envMap.put("LIBREMOBILE_CAP_MASK", "0x" + Long.toHexString(effectiveCapMask));
+        envMap.put("LIBREMOBILE_GLSL_PRECISION", glslPrecision ? "1" : "0");
+        envMap.put("LIBREMOBILE_DISABLE_MULTIDRAW", disableMultidraw ? "1" : "0");
+        envMap.put("LIBREMOBILE_SCALE_PERCENT", String.valueOf(scalePercent));
+        envMap.put("LIBREMOBILE_FSR1", fsr1Active ? "1" : "0");
+        envMap.put("LIBREMOBILE_FSR1_SHARPNESS", String.format(Locale.ROOT, "%.2f", fsr1Sharpness));
+        envMap.put("LIBREMOBILE_GL_VERSION_OVERRIDE", nativeVulkan ? "auto" : glVersionOverride);
+
+        applyCacheEnv(envMap, singleFileCache);
         envMap.put("vblank_mode", forceVsync ? "1" : "0");
         envMap.put("LIBRE_UNCAPPED_FPS", forceVsync ? "0" : "1");
         envMap.put("FORCE_VSYNC", forceVsync ? "1" : "0");
@@ -149,7 +171,8 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             envMap.put("allow_higher_compat_version", "true");
             envMap.put("allow_glsl_extension_directive_midshader", "true");
             envMap.put("glsl_zero_init", "false");
-            envMap.put("MESA_EXTENSION_OVERRIDE", "+GL_EXT_texture_filter_anisotropic +GL_ARB_buffer_storage +GL_ARB_clip_control +GL_ARB_shader_draw_parameters +GL_ARB_direct_state_access +GL_ARB_vertex_attrib_binding +GL_ARB_multi_bind +GL_ARB_gpu_shader5 +GL_EXT_clip_cull_distance +GL_ARB_shader_storage_buffer_object +GL_ARB_compute_shader +GL_ARB_explicit_uniform_location +GL_ARB_multi_draw_indirect +GL_ARB_texture_query_levels +GL_ARB_conservative_depth +GL_ARB_shader_image_load_store +GL_ARB_shading_language_include +GL_ARB_polygon_offset_clamp +GL_ARB_texture_storage +GL_ARB_arrays_of_arrays +GL_ARB_clear_texture");
+            String mdiOverride = disableMultidraw ? "-GL_ARB_multi_draw_indirect" : "+GL_ARB_multi_draw_indirect";
+            envMap.put("MESA_EXTENSION_OVERRIDE", "+GL_EXT_texture_filter_anisotropic +GL_ARB_buffer_storage +GL_ARB_clip_control +GL_ARB_shader_draw_parameters +GL_ARB_direct_state_access +GL_ARB_vertex_attrib_binding +GL_ARB_multi_bind +GL_ARB_gpu_shader5 +GL_EXT_clip_cull_distance +GL_ARB_shader_storage_buffer_object +GL_ARB_compute_shader +GL_ARB_explicit_uniform_location " + mdiOverride + " +GL_ARB_texture_query_levels +GL_ARB_conservative_depth +GL_ARB_shader_image_load_store +GL_ARB_shading_language_include +GL_ARB_polygon_offset_clamp +GL_ARB_texture_storage +GL_ARB_arrays_of_arrays +GL_ARB_clear_texture");
         }
 
         String presentMode = forceVsync ? "fifo" : "mailbox";
@@ -198,6 +221,68 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         // Apply Layer 2 compat manifest env overrides last so they are not clobbered by defaults
         if (mCompatEnvVars != null && !mCompatEnvVars.isEmpty()) {
             envMap.putAll(mCompatEnvVars);
+        }
+
+        // Re-apply explicit user settings so compat/list.txt cannot silently override them
+        if (!nativeVulkan) {
+            String glslVer = glslVersionForOverride(glVersionOverride);
+            if (glslVer != null) {
+                envMap.put("MESA_GL_VERSION_OVERRIDE", glVersionOverride);
+                envMap.put("MESA_GLSL_VERSION_OVERRIDE", glslVer);
+                envMap.put("LIBREMOBILE_GL_VERSION_OVERRIDE", glVersionOverride);
+            }
+            if (disableMultidraw) {
+                String existing = envMap.get("MESA_EXTENSION_OVERRIDE");
+                if (existing == null || existing.isEmpty()) {
+                    envMap.put("MESA_EXTENSION_OVERRIDE", "-GL_ARB_multi_draw_indirect");
+                } else if (existing.contains("+GL_ARB_multi_draw_indirect")) {
+                    envMap.put("MESA_EXTENSION_OVERRIDE",
+                            existing.replace("+GL_ARB_multi_draw_indirect", "-GL_ARB_multi_draw_indirect"));
+                } else if (!existing.contains("-GL_ARB_multi_draw_indirect")) {
+                    envMap.put("MESA_EXTENSION_OVERRIDE", existing + " -GL_ARB_multi_draw_indirect");
+                }
+            }
+        }
+        if (!singleFileCache) {
+            applyCacheEnv(envMap, false);
+        }
+        envMap.put("LIBREMOBILE_CAP_MASK", "0x" + Long.toHexString(effectiveCapMask));
+        envMap.put("LIBREMOBILE_GLSL_PRECISION", glslPrecision ? "1" : "0");
+    }
+
+    private long getEffectiveCapabilityMask() {
+        long mask = mCapabilityMask;
+        long precisionBit = git.artdeell.mojo.compat.LibreMobileCompatibilityManager.MASK_AUTO_GLSL_PRECISION;
+        if (LauncherPreferences.PREF_LM_GLSL_PRECISION) {
+            mask |= precisionBit;
+        } else {
+            mask &= ~precisionBit;
+        }
+        return mask;
+    }
+
+    private static void applyCacheEnv(Map<String, String> envMap, boolean enabled) {
+        if (enabled) {
+            envMap.put("MESA_DISK_CACHE_SINGLE_FILE", "1");
+            envMap.put("MESA_SHADER_CACHE_DISABLE", "false");
+            envMap.remove("MESA_DISK_CACHE_DISABLE");
+        } else {
+            envMap.put("MESA_DISK_CACHE_SINGLE_FILE", "0");
+            envMap.put("MESA_DISK_CACHE_DISABLE", "1");
+            envMap.put("MESA_SHADER_CACHE_DISABLE", "true");
+        }
+    }
+
+    private static String glslVersionForOverride(String glVersion) {
+        if (glVersion == null) return null;
+        switch (glVersion) {
+            case "4.6": return "460";
+            case "4.5": return "450";
+            case "4.3": return "430";
+            case "4.1": return "410";
+            case "3.3": return "330";
+            case "3.2": return "320";
+            default: return null;
         }
     }
 
@@ -260,7 +345,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         }
 
         try {
-            nativeSetCapabilityMask(mCapabilityMask);
+            nativeSetCapabilityMask(getEffectiveCapabilityMask());
             nativeSetupMobile(isAdreno, isMali, isXclipse);
         } catch (Throwable t) {
             Log.w("LibreMobile", "Could not apply native mobile tweaks", t);
