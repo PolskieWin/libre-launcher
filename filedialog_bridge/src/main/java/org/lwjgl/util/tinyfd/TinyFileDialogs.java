@@ -2,6 +2,7 @@ package org.lwjgl.util.tinyfd;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,7 +35,19 @@ public class TinyFileDialogs {
         tinyfd_assumeGraphicDisplay = "tinyfd_assumeGraphicDisplay",
         tinyfd_winUtf8 = "tinyfd_winUtf8";
 
+    private static final Map<String, String> globalChars = Collections.synchronizedMap(new HashMap<>());
+    private static final Map<String, Integer> globalInts = Collections.synchronizedMap(new HashMap<>());
+
     static {
+        globalChars.put(tinyfd_version, "3.19.3");
+        globalChars.put(tinyfd_needs, "Android built-in dialogs");
+        globalChars.put(tinyfd_response, "");
+        globalInts.put(tinyfd_verbose, 0);
+        globalInts.put(tinyfd_silent, 1);
+        globalInts.put(tinyfd_allowCursesDialogs, 0);
+        globalInts.put(tinyfd_forceConsole, 0);
+        globalInts.put(tinyfd_assumeGraphicDisplay, 1);
+        globalInts.put(tinyfd_winUtf8, 1);
         try {
             System.loadLibrary("mojort");
         } catch (Throwable t) {
@@ -42,9 +55,6 @@ public class TinyFileDialogs {
             System.err.println("[TinyFileDialogs] Failed to load the launcher bridge library: " + t);
         }
     }
-
-    private static final Map<String, String> globalChars = new HashMap<>();
-    private static final Map<String, Integer> globalInts = new HashMap<>();
 
     protected TinyFileDialogs() {
         throw new UnsupportedOperationException();
