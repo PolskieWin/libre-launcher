@@ -2177,15 +2177,57 @@ static void* fsr1_resolve_gl_proc(const char* name) {
     return resolve_real_gl_symbol(name);
 }
 
+static void* resolve_egl_helper(const char* name) {
+    void* cur = __atomic_load_n(&s_current_egl_handle, __ATOMIC_ACQUIRE);
+    if (cur) {
+        void* fn = dlsym(cur, name);
+        if (fn) return fn;
+    }
+    return dlsym(RTLD_NEXT, name);
+}
+
 extern "C" __attribute__((visibility("default")))
 void libre_fsr1_postprocess_before_swap(void* dpy, void* surf) {
-    (void)dpy;
-    (void)surf;
     if (!is_libre_mobile_active()) return;
     ensure_initialized();
+    refresh_egl_handles();
+
+    using PFNEGLGETCURRENTDISPLAYPROC_T = EGLDisplay (*)(void);
+    using PFNEGLGETCURRENTSURFACEPROC_T = EGLSurface (*)(EGLint);
+    using PFNEGLGETCURRENTCONTEXTPROC_T = EGLContext (*)(void);
+    using PFNEGLQUERYSURFACEPROC_T = EGLBoolean (*)(EGLDisplay, EGLSurface, EGLint, EGLint*);
+
+    EGLDisplay edpy = (EGLDisplay)dpy;
+    EGLSurface esurf = (EGLSurface)surf;
+    void* ectx = NULL;
+    EGLint surf_w = 0;
+    EGLint surf_h = 0;
+
+    static PFNEGLGETCURRENTDISPLAYPROC_T s_pfn_get_dpy = NULL;
+    static PFNEGLGETCURRENTSURFACEPROC_T s_pfn_get_surf = NULL;
+    static PFNEGLGETCURRENTCONTEXTPROC_T s_pfn_get_ctx = NULL;
+    static PFNEGLQUERYSURFACEPROC_T s_pfn_query_surf = NULL;
+    static uint32_t s_egl_helper_epoch = 0;
+
     uint32_t epoch = __atomic_load_n(&s_gl_state_epoch, __ATOMIC_ACQUIRE);
-    bool is_desktop = s_backend_is_desktop_gl.load(std::memory_order_acquire);
-    libre::fsr1_run_before_swap(0, 0, epoch, is_desktop, fsr1_resolve_gl_proc);
+    if (s_egl_helper_epoch != epoch) {
+        s_pfn_get_dpy = (PFNEGLGETCURRENTDISPLAYPROC_T)resolve_egl_helper("eglGetCurrentDisplay");
+        s_pfn_get_surf = (PFNEGLGETCURRENTSURFACEPROC_T)resolve_egl_helper("eglGetCurrentSurface");
+        s_pfn_get_ctx = (PFNEGLGETCURRENTCONTEXTPROC_T)resolve_egl_helper("eglGetCurrentContext");
+        s_pfn_query_surf = (PFNEGLQUERYSURFACEPROC_T)resolve_egl_helper("eglQuerySurface");
+        s_egl_helper_epoch = epoch;
+    }
+
+    if (edpy == EGL_NO_DISPLAY && s_pfn_get_dpy) edpy = s_pfn_get_dpy();
+    if (esurf == EGL_NO_SURFACE && s_pfn_get_surf) esurf = s_pfn_get_surf(EGL_DRAW);
+    if (s_pfn_get_ctx) ectx = (void*)s_pfn_get_ctx();
+    if (edpy != EGL_NO_DISPLAY && esurf != EGL_NO_SURFACE && s_pfn_query_surf) {
+        s_pfn_query_surf(edpy, esurf, EGL_WIDTH, &surf_w);
+        s_pfn_query_surf(edpy, esurf, EGL_HEIGHT, &surf_h);
+    }
+
+    GlBackendCaps caps = get_backend_caps();
+    libre::fsr1_run_before_swap(surf_w, surf_h, epoch, ectx, caps.is_desktop_gl, fsr1_resolve_gl_proc);
 }
 
 extern "C" __attribute__((visibility("default")))
@@ -2581,7 +2623,7 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
     }
     apply_common_mobile_optimizations();
     uint64_t active_caps = LibreMobile_InitCapabilitiesFromEnv();
-    init_user_settings_from_env(true);
+    init_user_settings_from_env(false);
     LOGI("LibreMobile Layer 1 active capability mask: 0x%llx", (unsigned long long)active_caps);
 
     const char* force_vsync = getenv("FORCE_VSYNC");
