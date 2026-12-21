@@ -36,7 +36,7 @@ public class TinyFileDialogs {
 
     static {
         try {
-            System.loadLibrary("pojavexec");
+            System.loadLibrary("mojort");
         } catch (Throwable t) {
             // The bridge calls below will throw UnsatisfiedLinkError individually.
             System.err.println("[TinyFileDialogs] Failed to load the launcher bridge library: " + t);
@@ -273,7 +273,7 @@ public class TinyFileDialogs {
         return hex;
     }
 
-    // --- Bridge into the launcher (implemented in libpojavexec.so) ---
+    // --- Bridge into the launcher (implemented in libmojort.so) ---
 
     private static native String bridgeOpenFileDialog(String title, String defaultPath,
                                                       PointerBuffer filterPatterns,
