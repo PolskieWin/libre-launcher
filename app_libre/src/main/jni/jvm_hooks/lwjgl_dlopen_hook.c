@@ -21,6 +21,13 @@
 #include <mojoexec.h>
 
 extern const void* libre_glGetString(unsigned int name);
+extern void libre_glEnable(unsigned int cap);
+extern void libre_glDisable(unsigned int cap);
+extern void libre_glTexImage1D(unsigned int target, int level, int internalformat, int width, int border, unsigned int format, unsigned int type, const void* pixels);
+extern void libre_glTexImage2D(unsigned int target, int level, int internalformat, int width, int height, int border, unsigned int format, unsigned int type, const void* pixels);
+extern void libre_glTexImage3D(unsigned int target, int level, int internalformat, int width, int height, int depth, int border, unsigned int format, unsigned int type, const void* pixels);
+extern void libre_glGetTexLevelParameteriv(unsigned int target, int level, unsigned int pname, int* params);
+extern void libre_glGetTexLevelParameterfv(unsigned int target, int level, unsigned int pname, float* params);
 extern void* libre_eglGetProcAddress(const char *procname);
 extern void libre_on_present_swap(void);
 extern void libre_swap_scope_enter(void);
@@ -32,10 +39,80 @@ extern unsigned int eglSwapBuffers(void* dpy, void* surf);
 typedef void (*pfn_glfwSwapBuffers_t)(void* window);
 typedef void (*pfn_glfwSwapInterval_t)(int interval);
 typedef bool (*pfn_SDL_GL_SwapWindow_t)(void* window);
+typedef void* (*pfn_glfwGetProcAddress_t)(const char* procname);
+typedef void* (*pfn_SDL_GL_GetProcAddress_t)(const char* procname);
+typedef PFN_vkVoidFunction (*pfn_glfwGetInstanceProcAddress_t)(VkInstance instance, const char* procname);
+typedef void* (*pfn_SDL_Vulkan_GetVkGetInstanceProcAddr_t)(void);
 
 static pfn_glfwSwapBuffers_t s_orig_glfwSwapBuffers = NULL;
 static pfn_glfwSwapInterval_t s_orig_glfwSwapInterval = NULL;
 static pfn_SDL_GL_SwapWindow_t s_orig_SDL_GL_SwapWindow = NULL;
+static pfn_glfwGetProcAddress_t s_orig_glfwGetProcAddress = NULL;
+static pfn_SDL_GL_GetProcAddress_t s_orig_SDL_GL_GetProcAddress = NULL;
+static pfn_glfwGetInstanceProcAddress_t s_orig_glfwGetInstanceProcAddress = NULL;
+static pfn_SDL_Vulkan_GetVkGetInstanceProcAddr_t s_orig_SDL_Vulkan_GetVkGetInstanceProcAddr = NULL;
+
+static bool is_libremobile_env_active(void) {
+    const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
+    return lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0);
+}
+
+static void* libre_intercept_gl_proc(const char* procname) {
+    if (procname == NULL || !is_libremobile_env_active()) return NULL;
+    if (strcmp(procname, "glGetString") == 0) {
+        return (void*)libre_glGetString;
+    }
+    if (strcmp(procname, "eglGetProcAddress") == 0 ||
+        strcmp(procname, "glXGetProcAddress") == 0 ||
+        strcmp(procname, "glXGetProcAddressARB") == 0) {
+        return (void*)libre_eglGetProcAddress;
+    }
+    if (strcmp(procname, "eglSwapBuffers") == 0) {
+        return (void*)eglSwapBuffers;
+    }
+    if (strcmp(procname, "glEnable") == 0) {
+        return (void*)libre_glEnable;
+    }
+    if (strcmp(procname, "glDisable") == 0) {
+        return (void*)libre_glDisable;
+    }
+    if (strcmp(procname, "glTexImage1D") == 0) {
+        return (void*)libre_glTexImage1D;
+    }
+    if (strcmp(procname, "glTexImage2D") == 0) {
+        return (void*)libre_glTexImage2D;
+    }
+    if (strcmp(procname, "glTexImage3D") == 0) {
+        return (void*)libre_glTexImage3D;
+    }
+    if (strcmp(procname, "glGetTexLevelParameteriv") == 0) {
+        return (void*)libre_glGetTexLevelParameteriv;
+    }
+    if (strcmp(procname, "glGetTexLevelParameterfv") == 0) {
+        return (void*)libre_glGetTexLevelParameterfv;
+    }
+    if (strcmp(procname, "glDispatchCompute") == 0 ||
+        strcmp(procname, "glBlitFramebuffer") == 0 ||
+        strcmp(procname, "glLineWidth") == 0 ||
+        strcmp(procname, "glPolygonOffset") == 0 ||
+        strcmp(procname, "glShaderSource") == 0 ||
+        strcmp(procname, "glFinish") == 0) {
+        return libre_eglGetProcAddress(procname);
+    }
+    return NULL;
+}
+
+static void* libre_glfwGetProcAddress(const char* procname) {
+    void* hooked = libre_intercept_gl_proc(procname);
+    if (hooked != NULL) return hooked;
+    return s_orig_glfwGetProcAddress ? s_orig_glfwGetProcAddress(procname) : NULL;
+}
+
+static void* libre_SDL_GL_GetProcAddress(const char* procname) {
+    void* hooked = libre_intercept_gl_proc(procname);
+    if (hooked != NULL) return hooked;
+    return s_orig_SDL_GL_GetProcAddress ? s_orig_SDL_GL_GetProcAddress(procname) : NULL;
+}
 
 static void libre_glfwSwapBuffers(void* window) {
     libre_swap_scope_enter();
@@ -313,11 +390,6 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL libre_vkGetDeviceProcAddr(
     return sym;
 }
 
-static bool is_libremobile_env_active(void) {
-    const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
-    return lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0);
-}
-
 static void libre_apply_vk_branding(VkPhysicalDeviceProperties* pProperties) {
     if (pProperties == NULL || !is_libremobile_env_active()) return;
     size_t prefixLen = strlen(kLibreVulkanBrandingPrefix);
@@ -378,42 +450,71 @@ static VKAPI_ATTR void VKAPI_CALL libre_vkGetPhysicalDeviceProperties2KHR(
 
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL libre_vkGetInstanceProcAddr(
         VkInstance instance,
-        const char* pName) {
-    if (s_orig_vkGetInstanceProcAddr == NULL) return NULL;
-    PFN_vkVoidFunction fn = s_orig_vkGetInstanceProcAddr(instance, pName);
-    if (fn != NULL && pName != NULL) {
-        if (strcmp(pName, "vkGetPhysicalDeviceProperties") == 0) {
-            if ((PFN_vkGetPhysicalDeviceProperties)fn != libre_vkGetPhysicalDeviceProperties) {
-                s_orig_vkGetPhysicalDeviceProperties = (PFN_vkGetPhysicalDeviceProperties)fn;
-            }
-            return (PFN_vkVoidFunction)libre_vkGetPhysicalDeviceProperties;
+        const char* pName);
+
+static PFN_vkVoidFunction wrap_vk_instance_proc(const char* pName, PFN_vkVoidFunction fn) {
+    if (fn == NULL || pName == NULL) return fn;
+    if (strcmp(pName, "vkGetInstanceProcAddr") == 0) {
+        if ((PFN_vkGetInstanceProcAddr)fn != libre_vkGetInstanceProcAddr) {
+            s_orig_vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)fn;
         }
-        if (strcmp(pName, "vkGetPhysicalDeviceProperties2") == 0) {
-            if ((PFN_vkGetPhysicalDeviceProperties2)fn != libre_vkGetPhysicalDeviceProperties2) {
-                s_orig_vkGetPhysicalDeviceProperties2 = (PFN_vkGetPhysicalDeviceProperties2)fn;
-            }
-            return (PFN_vkVoidFunction)libre_vkGetPhysicalDeviceProperties2;
+        return (PFN_vkVoidFunction)libre_vkGetInstanceProcAddr;
+    }
+    if (strcmp(pName, "vkGetPhysicalDeviceProperties") == 0) {
+        if ((PFN_vkGetPhysicalDeviceProperties)fn != libre_vkGetPhysicalDeviceProperties) {
+            s_orig_vkGetPhysicalDeviceProperties = (PFN_vkGetPhysicalDeviceProperties)fn;
         }
-        if (strcmp(pName, "vkGetPhysicalDeviceProperties2KHR") == 0) {
-            if ((PFN_vkGetPhysicalDeviceProperties2)fn != libre_vkGetPhysicalDeviceProperties2KHR) {
-                s_orig_vkGetPhysicalDeviceProperties2KHR = (PFN_vkGetPhysicalDeviceProperties2)fn;
-            }
-            return (PFN_vkVoidFunction)libre_vkGetPhysicalDeviceProperties2KHR;
+        return (PFN_vkVoidFunction)libre_vkGetPhysicalDeviceProperties;
+    }
+    if (strcmp(pName, "vkGetPhysicalDeviceProperties2") == 0) {
+        if ((PFN_vkGetPhysicalDeviceProperties2)fn != libre_vkGetPhysicalDeviceProperties2) {
+            s_orig_vkGetPhysicalDeviceProperties2 = (PFN_vkGetPhysicalDeviceProperties2)fn;
         }
-        if (strcmp(pName, "vkGetDeviceProcAddr") == 0) {
-            if ((PFN_vkGetDeviceProcAddr)fn != libre_vkGetDeviceProcAddr) {
-                s_orig_vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)fn;
-            }
-            return (PFN_vkVoidFunction)libre_vkGetDeviceProcAddr;
+        return (PFN_vkVoidFunction)libre_vkGetPhysicalDeviceProperties2;
+    }
+    if (strcmp(pName, "vkGetPhysicalDeviceProperties2KHR") == 0) {
+        if ((PFN_vkGetPhysicalDeviceProperties2)fn != libre_vkGetPhysicalDeviceProperties2KHR) {
+            s_orig_vkGetPhysicalDeviceProperties2KHR = (PFN_vkGetPhysicalDeviceProperties2)fn;
         }
-        if (strcmp(pName, "vkQueuePresentKHR") == 0) {
-            if ((PFN_vkQueuePresentKHR)fn != libre_vkQueuePresentKHR) {
-                s_orig_vkQueuePresentKHR = (PFN_vkQueuePresentKHR)fn;
-            }
-            return (PFN_vkVoidFunction)libre_vkQueuePresentKHR;
+        return (PFN_vkVoidFunction)libre_vkGetPhysicalDeviceProperties2KHR;
+    }
+    if (strcmp(pName, "vkGetDeviceProcAddr") == 0) {
+        if ((PFN_vkGetDeviceProcAddr)fn != libre_vkGetDeviceProcAddr) {
+            s_orig_vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)fn;
         }
+        return (PFN_vkVoidFunction)libre_vkGetDeviceProcAddr;
+    }
+    if (strcmp(pName, "vkQueuePresentKHR") == 0) {
+        if ((PFN_vkQueuePresentKHR)fn != libre_vkQueuePresentKHR) {
+            s_orig_vkQueuePresentKHR = (PFN_vkQueuePresentKHR)fn;
+        }
+        return (PFN_vkVoidFunction)libre_vkQueuePresentKHR;
     }
     return fn;
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL libre_vkGetInstanceProcAddr(
+        VkInstance instance,
+        const char* pName) {
+    if (s_orig_vkGetInstanceProcAddr == NULL) return NULL;
+    return wrap_vk_instance_proc(pName, s_orig_vkGetInstanceProcAddr(instance, pName));
+}
+
+static PFN_vkVoidFunction libre_glfwGetInstanceProcAddress(
+        VkInstance instance,
+        const char* pName) {
+    if (s_orig_glfwGetInstanceProcAddress == NULL) return NULL;
+    return wrap_vk_instance_proc(pName, s_orig_glfwGetInstanceProcAddress(instance, pName));
+}
+
+static void* libre_SDL_Vulkan_GetVkGetInstanceProcAddr(void) {
+    if (s_orig_SDL_Vulkan_GetVkGetInstanceProcAddr == NULL) return NULL;
+    void* fn = s_orig_SDL_Vulkan_GetVkGetInstanceProcAddr();
+    if (fn == NULL) return NULL;
+    if ((PFN_vkGetInstanceProcAddr)fn != libre_vkGetInstanceProcAddr) {
+        s_orig_vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)fn;
+    }
+    return (void*)libre_vkGetInstanceProcAddr;
 }
 
 static jlong wrap_vk_symbol_if_needed(const char* name, void* sym) {
@@ -435,6 +536,30 @@ static jlong wrap_vk_symbol_if_needed(const char* name, void* sym) {
             s_orig_SDL_GL_SwapWindow = (pfn_SDL_GL_SwapWindow_t)sym;
         }
         return (jlong)(uintptr_t)libre_SDL_GL_SwapWindow;
+    }
+    if (strcmp(name, "glfwGetProcAddress") == 0) {
+        if ((pfn_glfwGetProcAddress_t)sym != libre_glfwGetProcAddress) {
+            s_orig_glfwGetProcAddress = (pfn_glfwGetProcAddress_t)sym;
+        }
+        return (jlong)(uintptr_t)libre_glfwGetProcAddress;
+    }
+    if (strcmp(name, "SDL_GL_GetProcAddress") == 0) {
+        if ((pfn_SDL_GL_GetProcAddress_t)sym != libre_SDL_GL_GetProcAddress) {
+            s_orig_SDL_GL_GetProcAddress = (pfn_SDL_GL_GetProcAddress_t)sym;
+        }
+        return (jlong)(uintptr_t)libre_SDL_GL_GetProcAddress;
+    }
+    if (strcmp(name, "glfwGetInstanceProcAddress") == 0) {
+        if ((pfn_glfwGetInstanceProcAddress_t)sym != libre_glfwGetInstanceProcAddress) {
+            s_orig_glfwGetInstanceProcAddress = (pfn_glfwGetInstanceProcAddress_t)sym;
+        }
+        return (jlong)(uintptr_t)libre_glfwGetInstanceProcAddress;
+    }
+    if (strcmp(name, "SDL_Vulkan_GetVkGetInstanceProcAddr") == 0) {
+        if ((pfn_SDL_Vulkan_GetVkGetInstanceProcAddr_t)sym != libre_SDL_Vulkan_GetVkGetInstanceProcAddr) {
+            s_orig_SDL_Vulkan_GetVkGetInstanceProcAddr = (pfn_SDL_Vulkan_GetVkGetInstanceProcAddr_t)sym;
+        }
+        return (jlong)(uintptr_t)libre_SDL_Vulkan_GetVkGetInstanceProcAddr;
     }
     if (strcmp(name, "vkGetInstanceProcAddr") == 0) {
         if ((PFN_vkGetInstanceProcAddr)sym != libre_vkGetInstanceProcAddr) {
@@ -485,11 +610,36 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
     if(strcmp(name, "glGetString") == 0) {
         return (jlong) libre_glGetString;
     }
-    if(strcmp(name, "eglGetProcAddress") == 0) {
-        return (jlong) libre_eglGetProcAddress;
+    if(strcmp(name, "eglGetProcAddress") == 0 ||
+       strcmp(name, "glXGetProcAddress") == 0 ||
+       strcmp(name, "glXGetProcAddressARB") == 0) {
+        return (jlong)(uintptr_t) libre_eglGetProcAddress;
     }
     if(strcmp(name, "eglSwapBuffers") == 0) {
         return (jlong)(uintptr_t) eglSwapBuffers;
+    }
+    if(is_libremobile_env_active()) {
+        if(strcmp(name, "glEnable") == 0) {
+            return (jlong)(uintptr_t) libre_glEnable;
+        }
+        if(strcmp(name, "glDisable") == 0) {
+            return (jlong)(uintptr_t) libre_glDisable;
+        }
+        if(strcmp(name, "glTexImage1D") == 0) {
+            return (jlong)(uintptr_t) libre_glTexImage1D;
+        }
+        if(strcmp(name, "glTexImage2D") == 0) {
+            return (jlong)(uintptr_t) libre_glTexImage2D;
+        }
+        if(strcmp(name, "glTexImage3D") == 0) {
+            return (jlong)(uintptr_t) libre_glTexImage3D;
+        }
+        if(strcmp(name, "glGetTexLevelParameteriv") == 0) {
+            return (jlong)(uintptr_t) libre_glGetTexLevelParameteriv;
+        }
+        if(strcmp(name, "glGetTexLevelParameterfv") == 0) {
+            return (jlong)(uintptr_t) libre_glGetTexLevelParameterfv;
+        }
     }
 
     void* handle = (void*) (intptr_t) handle_val;

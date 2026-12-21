@@ -27,6 +27,8 @@
 #define GL_VENDOR                   0x1F00u
 #define GL_RENDERER                 0x1F01u
 #define GL_VERSION                  0x1F02u
+#define GL_EXTENSIONS               0x1F03u
+#define GL_NUM_EXTENSIONS           0x821Du
 #define GL_SHADING_LANGUAGE_VERSION 0x8B8Cu
 #define GL_NO_ERROR                 0x0000u
 #define GL_INVALID_OPERATION        0x0502u
@@ -45,6 +47,70 @@
 #define GL_DRAW_FRAMEBUFFER_BINDING         0x8CA6u
 #define GL_DEPTH                            0x1801u
 #define GL_STENCIL                          0x1802u
+
+// Core GLES 3.0+ & Desktop GL capabilities
+#define GL_BLEND                            0x0BE2u
+#define GL_CULL_FACE                        0x0B44u
+#define GL_DEPTH_TEST                       0x0B71u
+#define GL_DITHER                           0x0BD0u
+#define GL_POLYGON_OFFSET_FILL              0x8037u
+#define GL_PRIMITIVE_RESTART_FIXED_INDEX    0x8D69u
+#define GL_RASTERIZER_DISCARD               0x8C89u
+#define GL_SAMPLE_ALPHA_TO_COVERAGE         0x809Eu
+#define GL_SAMPLE_COVERAGE                  0x80A0u
+#define GL_SAMPLE_MASK                      0x8E51u
+#define GL_SCISSOR_TEST                     0x0C11u
+#define GL_STENCIL_TEST                     0x0B90u
+
+// Conditional / Desktop GL capabilities
+#define GL_DEBUG_OUTPUT                     0x92E0u
+#define GL_DEBUG_OUTPUT_SYNCHRONOUS         0x8242u
+#define GL_SAMPLE_SHADING                   0x8C36u
+#define GL_FRAMEBUFFER_SRGB                 0x8DB9u
+#define GL_MULTISAMPLE                      0x809Du
+#define GL_LINE_SMOOTH                      0x0B20u
+#define GL_POINT_SMOOTH                     0x0B10u
+#define GL_POLYGON_SMOOTH                   0x0B41u
+#define GL_TEXTURE_CUBE_MAP_SEAMLESS        0x884Fu
+#define GL_PROGRAM_POINT_SIZE               0x8642u
+#define GL_DEPTH_CLAMP                      0x864Fu
+#define GL_COLOR_LOGIC_OP                   0x0BF2u
+#define GL_PRIMITIVE_RESTART                0x8F9Du
+#define GL_POLYGON_OFFSET_POINT             0x2A01u
+#define GL_POLYGON_OFFSET_LINE              0x2A02u
+#define GL_SAMPLE_ALPHA_TO_ONE              0x809Fu
+#define GL_CLIP_DISTANCE0                   0x3000u
+#define GL_CLIP_DISTANCE1                   0x3001u
+#define GL_CLIP_DISTANCE2                   0x3002u
+#define GL_CLIP_DISTANCE3                   0x3003u
+#define GL_CLIP_DISTANCE4                   0x3004u
+#define GL_CLIP_DISTANCE5                   0x3005u
+#define GL_CLIP_DISTANCE6                   0x3006u
+#define GL_CLIP_DISTANCE7                   0x3007u
+
+// Legacy fixed-function no-op capabilities
+#define GL_TEXTURE_2D                       0x0DE1u
+#define GL_ALPHA_TEST                       0x0BC0u
+#define GL_FOG                              0x0B60u
+#define GL_LIGHTING                         0x0B50u
+#define GL_COLOR_MATERIAL                   0x0B57u
+#define GL_NORMALIZE                        0x0BA1u
+#define GL_RESCALE_NORMAL                   0x803Au
+
+// Proxy texture targets & query enums
+#define GL_PROXY_TEXTURE_1D                 0x8063u
+#define GL_PROXY_TEXTURE_2D                 0x8064u
+#define GL_PROXY_TEXTURE_3D                 0x8070u
+#define GL_PROXY_TEXTURE_CUBE_MAP           0x851Bu
+#define GL_PROXY_TEXTURE_2D_ARRAY           0x8C1Bu
+#define GL_TEXTURE_WIDTH                    0x1000u
+#define GL_TEXTURE_HEIGHT                   0x1001u
+#define GL_TEXTURE_INTERNAL_FORMAT          0x1003u
+#define GL_TEXTURE_DEPTH                    0x8071u
+#define GL_MAX_TEXTURE_SIZE                 0x0D33u
+#define GL_MAX_3D_TEXTURE_SIZE              0x8073u
+#define GL_MAX_CUBE_MAP_TEXTURE_SIZE        0x851Cu
+#define GL_MAX_ARRAY_TEXTURE_LAYERS         0x88FFu
 
 typedef unsigned char GLubyte;
 typedef unsigned int GLenum;
@@ -67,6 +133,14 @@ typedef void (*PFNGLGETINTEGERVPROC)(GLenum, GLint*);
 typedef void (*PFNGLINVALIDATEFRAMEBUFFERPROC)(GLenum, GLsizei, const GLenum*);
 typedef void (*PFNGLFLUSHPROC)(void);
 typedef void (*PFNGLFINISHPROC)(void);
+typedef const GLubyte* (*PFNGLGETSTRINGIPROC)(GLenum, GLint);
+typedef void (*PFNGLENABLEPROC)(GLenum);
+typedef void (*PFNGLDISABLEPROC)(GLenum);
+typedef void (*PFNGLTEXIMAGE1DPROC)(GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const void*);
+typedef void (*PFNGLTEXIMAGE2DPROC)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
+typedef void (*PFNGLTEXIMAGE3DPROC)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
+typedef void (*PFNGLGETTEXLEVELPARAMETERIVPROC)(GLenum, GLint, GLenum, GLint*);
+typedef void (*PFNGLGETTEXLEVELPARAMETERFVPROC)(GLenum, GLint, GLenum, GLfloat*);
 
 // ADPF function prototypes from libandroid.so (API 33+)
 struct APerformanceHintManager;
@@ -110,7 +184,53 @@ static PFNGLGETINTEGERVPROC s_real_glGetIntegerv = NULL;
 static PFNGLINVALIDATEFRAMEBUFFERPROC s_real_glInvalidateFramebuffer = NULL;
 static PFNGLFLUSHPROC s_real_glFlush = NULL;
 static PFNGLFINISHPROC s_real_glFinish = NULL;
+static PFNGLGETSTRINGIPROC s_real_glGetStringi = NULL;
+static PFNGLENABLEPROC s_real_glEnable = NULL;
+static PFNGLDISABLEPROC s_real_glDisable = NULL;
+static PFNGLTEXIMAGE1DPROC s_real_glTexImage1D = NULL;
+static PFNGLTEXIMAGE2DPROC s_real_glTexImage2D = NULL;
+static PFNGLTEXIMAGE3DPROC s_real_glTexImage3D = NULL;
+static PFNGLGETTEXLEVELPARAMETERIVPROC s_real_glGetTexLevelParameteriv = NULL;
+static PFNGLGETTEXLEVELPARAMETERFVPROC s_real_glGetTexLevelParameterfv = NULL;
 static std::atomic<bool> s_is_mali_gpu{false};
+static pthread_mutex_t s_gl_state_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+struct GlBackendCaps {
+    bool is_gles;
+    bool is_desktop_gl;
+    int major_version;
+    int minor_version;
+    bool has_khr_debug;
+    bool has_srgb_write_ctrl;
+    bool has_depth_clamp;
+    bool has_clip_cull_dist;
+    bool has_sample_shading;
+    GLint max_texture_size;
+    GLint max_3d_texture_size;
+    GLint max_cube_map_size;
+    GLint max_array_layers;
+};
+
+static GlBackendCaps s_backend_caps = {
+    true, false, 3, 0, false, false, false, false, false,
+    16384, 2048, 16384, 256
+};
+static bool s_backend_caps_probed = false;
+
+struct ProxyTexState {
+    GLint level;
+    GLint width;
+    GLint height;
+    GLint depth;
+    GLint internal_format;
+};
+
+static constexpr size_t kProxySlotCount = 5;
+static ProxyTexState s_proxy_tex[kProxySlotCount] = {};
+
+static constexpr size_t kMaxLoggedUnhandledCaps = 64;
+static GLenum s_unhandled_caps[kMaxLoggedUnhandledCaps] = {};
+static size_t s_unhandled_cap_count = 0;
 
 extern "C" __attribute__((visibility("default")))
 void LibreMobile_SetCapabilityMask(uint64_t mask) {
@@ -311,6 +431,15 @@ static void refresh_egl_handles() {
         s_real_glInvalidateFramebuffer = NULL;
         s_real_glFlush = NULL;
         s_real_glFinish = NULL;
+        s_real_glGetStringi = NULL;
+        __atomic_store_n(&s_real_glEnable, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_glDisable, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_glTexImage1D, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_glTexImage2D, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_glTexImage3D, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_glGetTexLevelParameteriv, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_real_glGetTexLevelParameterfv, NULL, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_backend_caps_probed, false, __ATOMIC_RELEASE);
         PFNEGLGETPROCADDRESSPROC egpa = (PFNEGLGETPROCADDRESSPROC)dlsym(handle, "eglGetProcAddress");
         if (egpa && egpa != (PFNEGLGETPROCADDRESSPROC)&eglGetProcAddress && egpa != (PFNEGLGETPROCADDRESSPROC)&libre_eglGetProcAddress) {
             s_real_eglGetProcAddress = egpa;
@@ -333,7 +462,444 @@ static void* resolve_real_gl_symbol(const char* name) {
     if (!ptr && s_current_egl_handle) {
         ptr = dlsym(s_current_egl_handle, name);
     }
+    if (!ptr) {
+        static const char* const kGlCandidates[] = {
+            "libGL.so", "libGL.so.1", "libGLESv3.so", "libGLESv2.so"
+        };
+        for (size_t i = 0; i < sizeof(kGlCandidates) / sizeof(kGlCandidates[0]); ++i) {
+            void* h = dlopen(kGlCandidates[i], RTLD_NOLOAD);
+            if (!h) continue;
+            ptr = dlsym(h, name);
+            if (ptr) break;
+        }
+    }
+    if (!ptr) {
+        ptr = dlsym(RTLD_NEXT, name);
+    }
     return ptr;
+}
+
+static bool is_libre_mobile_active() {
+    if (s_libre_mobile_active) return true;
+    const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
+    if (lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0)) {
+        s_libre_mobile_active = true;
+        return true;
+    }
+    return false;
+}
+
+static bool has_extension_token(const char* ext_list, const char* ext) {
+    if (!ext_list || !ext || !ext[0]) return false;
+    size_t ext_len = strlen(ext);
+    const char* p = ext_list;
+    while ((p = strstr(p, ext)) != NULL) {
+        bool left_ok = (p == ext_list || p[-1] == ' ' || p[-1] == '\t');
+        char right = p[ext_len];
+        bool right_ok = (right == '\0' || right == ' ' || right == '\t');
+        if (left_ok && right_ok) return true;
+        p += ext_len;
+    }
+    return false;
+}
+
+static void parse_gl_version(const char* ver, int* out_major, int* out_minor) {
+    *out_major = 0;
+    *out_minor = 0;
+    if (!ver) return;
+    const char* p = ver;
+    while (*p != '\0' && (*p < '0' || *p > '9')) ++p;
+    if (*p == '\0') return;
+    int major = 0;
+    int minor = 0;
+    if (sscanf(p, "%d.%d", &major, &minor) >= 1) {
+        *out_major = major;
+        *out_minor = minor;
+    }
+}
+
+static void query_real_ext_flags(bool is_gles,
+                                 bool* has_khr_debug,
+                                 bool* has_srgb_write_ctrl,
+                                 bool* has_depth_clamp,
+                                 bool* has_clip_cull_dist,
+                                 bool* has_sample_shading) {
+    *has_khr_debug = false;
+    *has_srgb_write_ctrl = false;
+    *has_depth_clamp = false;
+    *has_clip_cull_dist = false;
+    *has_sample_shading = false;
+
+    if (!s_real_glGetIntegerv) {
+        s_real_glGetIntegerv = (PFNGLGETINTEGERVPROC)resolve_real_gl_symbol("glGetIntegerv");
+    }
+    if (!s_real_glGetStringi) {
+        s_real_glGetStringi = (PFNGLGETSTRINGIPROC)resolve_real_gl_symbol("glGetStringi");
+    }
+
+    GLint num_exts = 0;
+    if (s_real_glGetIntegerv && s_real_glGetStringi) {
+        s_real_glGetIntegerv(GL_NUM_EXTENSIONS, &num_exts);
+        if (num_exts > 0) {
+            for (GLint i = 0; i < num_exts; ++i) {
+                const char* ext = (const char*)s_real_glGetStringi(GL_EXTENSIONS, i);
+                if (!ext) continue;
+                if (strcmp(ext, "GL_KHR_debug") == 0) *has_khr_debug = true;
+                else if (strcmp(ext, "GL_EXT_sRGB_write_control") == 0 ||
+                         strcmp(ext, "GL_ARB_framebuffer_sRGB") == 0 ||
+                         strcmp(ext, "GL_EXT_framebuffer_sRGB") == 0) *has_srgb_write_ctrl = true;
+                else if (strcmp(ext, "GL_EXT_depth_clamp") == 0 ||
+                         strcmp(ext, "GL_ARB_depth_clamp") == 0) *has_depth_clamp = true;
+                else if (strcmp(ext, "GL_EXT_clip_cull_distance") == 0 ||
+                         strcmp(ext, "GL_ANGLE_clip_cull_distance") == 0) *has_clip_cull_dist = true;
+                else if (strcmp(ext, "GL_OES_sample_shading") == 0 ||
+                         strcmp(ext, "GL_ARB_sample_shading") == 0) *has_sample_shading = true;
+            }
+            return;
+        }
+    }
+
+    if (is_gles && num_exts <= 0 && s_real_glGetString) {
+        const char* ext_str = (const char*)s_real_glGetString(GL_EXTENSIONS);
+        if (ext_str && ext_str[0] != '\0') {
+            if (has_extension_token(ext_str, "GL_KHR_debug")) *has_khr_debug = true;
+            if (has_extension_token(ext_str, "GL_EXT_sRGB_write_control") ||
+                has_extension_token(ext_str, "GL_ARB_framebuffer_sRGB") ||
+                has_extension_token(ext_str, "GL_EXT_framebuffer_sRGB")) *has_srgb_write_ctrl = true;
+            if (has_extension_token(ext_str, "GL_EXT_depth_clamp") ||
+                has_extension_token(ext_str, "GL_ARB_depth_clamp")) *has_depth_clamp = true;
+            if (has_extension_token(ext_str, "GL_EXT_clip_cull_distance") ||
+                has_extension_token(ext_str, "GL_ANGLE_clip_cull_distance")) *has_clip_cull_dist = true;
+            if (has_extension_token(ext_str, "GL_OES_sample_shading") ||
+                has_extension_token(ext_str, "GL_ARB_sample_shading")) *has_sample_shading = true;
+        }
+    }
+}
+
+static bool is_mobileglues_env_or_loaded() {
+    const char* backend = getenv("LIBRE_SODIUM_BACKEND");
+    if (backend && strcasecmp(backend, "mobileglues") == 0) return true;
+    if (dlopen("libmobileglues.so", RTLD_NOLOAD) != NULL) return true;
+    const char* libgl_gles = getenv("LIBGL_GLES");
+    if (libgl_gles && strcasestr(libgl_gles, "mobileglues") != NULL) return true;
+    const char* libgl_egl = getenv("LIBGL_EGL");
+    if (libgl_egl && strcasestr(libgl_egl, "mobileglues") != NULL) return true;
+    return false;
+}
+
+static void ensure_initialized();
+
+static GlBackendCaps get_backend_caps() {
+    if (__atomic_load_n(&s_backend_caps_probed, __ATOMIC_ACQUIRE)) {
+        return s_backend_caps;
+    }
+
+    ensure_initialized();
+    refresh_egl_handles();
+
+    pthread_mutex_lock(&s_gl_state_mutex);
+    if (__atomic_load_n(&s_backend_caps_probed, __ATOMIC_RELAXED)) {
+        GlBackendCaps cached = s_backend_caps;
+        pthread_mutex_unlock(&s_gl_state_mutex);
+        return cached;
+    }
+
+    GlBackendCaps caps = {
+        true, false, 3, 0, false, false, false, false, false,
+        16384, 2048, 16384, 256
+    };
+
+    if (!s_real_glGetString) {
+        void* fn = resolve_real_gl_symbol("glGetString");
+        if (fn && fn != (void*)&glGetString && fn != (void*)&libre_glGetString) {
+            s_real_glGetString = (PFNGLGETSTRINGPROC)fn;
+        }
+    }
+
+    const char* ver = s_real_glGetString ? (const char*)s_real_glGetString(GL_VERSION) : NULL;
+    if (!ver || ver[0] == '\0') {
+        pthread_mutex_unlock(&s_gl_state_mutex);
+        return caps;
+    }
+
+    const char* renderer = s_real_glGetString ? (const char*)s_real_glGetString(GL_RENDERER) : NULL;
+
+    bool is_mg = is_mobileglues_env_or_loaded() ||
+                 (ver && strcasestr(ver, "MobileGlues") != NULL) ||
+                 (renderer && strcasestr(renderer, "MobileGlues") != NULL);
+    bool is_gles = is_mg ||
+                   (ver && strcasestr(ver, "OpenGL ES") != NULL) ||
+                   (renderer && strcasestr(renderer, "ANGLE") != NULL);
+    bool is_desktop_gl = !is_gles && (ver && ver[0] != '\0');
+
+    int major = 0;
+    int minor = 0;
+    parse_gl_version(ver, &major, &minor);
+
+    bool ext_khr_debug = false;
+    bool ext_srgb_write_ctrl = false;
+    bool ext_depth_clamp = false;
+    bool ext_clip_cull_dist = false;
+    bool ext_sample_shading = false;
+    query_real_ext_flags(is_gles, &ext_khr_debug, &ext_srgb_write_ctrl,
+                         &ext_depth_clamp, &ext_clip_cull_dist, &ext_sample_shading);
+
+    caps.is_gles = is_gles;
+    caps.is_desktop_gl = is_desktop_gl;
+    caps.major_version = major;
+    caps.minor_version = minor;
+    caps.has_khr_debug = (is_desktop_gl && (major > 4 || (major == 4 && minor >= 3))) ||
+                         (is_gles && !is_mg && (major > 3 || (major == 3 && minor >= 2))) ||
+                         (!is_mg && ext_khr_debug);
+    caps.has_sample_shading = (is_desktop_gl && major >= 4) ||
+                              (is_gles && !is_mg && (major > 3 || (major == 3 && minor >= 2))) ||
+                              (!is_mg && ext_sample_shading);
+    caps.has_srgb_write_ctrl = is_desktop_gl || (!is_mg && ext_srgb_write_ctrl);
+    caps.has_depth_clamp = is_desktop_gl || (!is_mg && ext_depth_clamp);
+    caps.has_clip_cull_dist = is_desktop_gl || (!is_mg && ext_clip_cull_dist);
+
+    if (!s_real_glGetIntegerv) {
+        s_real_glGetIntegerv = (PFNGLGETINTEGERVPROC)resolve_real_gl_symbol("glGetIntegerv");
+    }
+    if (s_real_glGetIntegerv) {
+        GLint val = 0;
+        s_real_glGetIntegerv(GL_MAX_TEXTURE_SIZE, &val);
+        caps.max_texture_size = (val > 0) ? val : 16384;
+
+        val = 0;
+        s_real_glGetIntegerv(GL_MAX_3D_TEXTURE_SIZE, &val);
+        caps.max_3d_texture_size = (val > 0) ? val : 2048;
+
+        val = 0;
+        s_real_glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &val);
+        caps.max_cube_map_size = (val > 0) ? val : caps.max_texture_size;
+
+        val = 0;
+        s_real_glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &val);
+        caps.max_array_layers = (val > 0) ? val : 256;
+    }
+
+    s_backend_caps = caps;
+    __atomic_store_n(&s_backend_caps_probed, true, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&s_gl_state_mutex);
+    return caps;
+}
+
+static void log_unhandled_cap_once(GLenum cap, bool enable) {
+    bool should_log = false;
+    pthread_mutex_lock(&s_gl_state_mutex);
+    bool seen = false;
+    for (size_t i = 0; i < s_unhandled_cap_count; ++i) {
+        if (s_unhandled_caps[i] == cap) {
+            seen = true;
+            break;
+        }
+    }
+    if (!seen && s_unhandled_cap_count < kMaxLoggedUnhandledCaps) {
+        s_unhandled_caps[s_unhandled_cap_count++] = cap;
+        should_log = true;
+    }
+    pthread_mutex_unlock(&s_gl_state_mutex);
+
+    if (should_log) {
+        LOGW("gl%s: ignoring unhandled capability 0x%04x", enable ? "Enable" : "Disable", cap);
+    }
+}
+
+static PFNGLENABLEPROC resolve_real_glEnable() {
+    PFNGLENABLEPROC fn = __atomic_load_n(&s_real_glEnable, __ATOMIC_ACQUIRE);
+    if (fn) return fn;
+    ensure_initialized();
+    refresh_egl_handles();
+    PFNGLENABLEPROC resolved = (PFNGLENABLEPROC)resolve_real_gl_symbol("glEnable");
+    if (resolved && resolved != &libre_glEnable) {
+        __atomic_store_n(&s_real_glEnable, resolved, __ATOMIC_RELEASE);
+        return resolved;
+    }
+    return NULL;
+}
+
+static PFNGLDISABLEPROC resolve_real_glDisable() {
+    PFNGLDISABLEPROC fn = __atomic_load_n(&s_real_glDisable, __ATOMIC_ACQUIRE);
+    if (fn) return fn;
+    ensure_initialized();
+    refresh_egl_handles();
+    PFNGLDISABLEPROC resolved = (PFNGLDISABLEPROC)resolve_real_gl_symbol("glDisable");
+    if (resolved && resolved != &libre_glDisable) {
+        __atomic_store_n(&s_real_glDisable, resolved, __ATOMIC_RELEASE);
+        return resolved;
+    }
+    return NULL;
+}
+
+static void handle_gl_cap_toggle(GLenum cap, bool enable) {
+    PFNGLENABLEPROC real_fn = enable ? resolve_real_glEnable() : resolve_real_glDisable();
+    if (!is_libre_mobile_active()) {
+        if (real_fn) real_fn(cap);
+        return;
+    }
+
+    const GlBackendCaps caps = get_backend_caps();
+
+    switch (cap) {
+        // Core GLES 3.0+ & Desktop GL capabilities
+        case GL_BLEND:
+        case GL_CULL_FACE:
+        case GL_DEPTH_TEST:
+        case GL_DITHER:
+        case GL_POLYGON_OFFSET_FILL:
+        case GL_PRIMITIVE_RESTART_FIXED_INDEX:
+        case GL_RASTERIZER_DISCARD:
+        case GL_SAMPLE_ALPHA_TO_COVERAGE:
+        case GL_SAMPLE_COVERAGE:
+        case GL_SAMPLE_MASK:
+        case GL_SCISSOR_TEST:
+        case GL_STENCIL_TEST:
+            if (real_fn) real_fn(cap);
+            return;
+
+        // Map desktop GL_PRIMITIVE_RESTART cleanly on GLES
+        case GL_PRIMITIVE_RESTART:
+            if (real_fn) {
+                real_fn(caps.is_desktop_gl ? GL_PRIMITIVE_RESTART : GL_PRIMITIVE_RESTART_FIXED_INDEX);
+            }
+            return;
+
+        // Extension/version-gated capabilities
+        case GL_DEBUG_OUTPUT:
+        case GL_DEBUG_OUTPUT_SYNCHRONOUS:
+            if (caps.has_khr_debug && real_fn) real_fn(cap);
+            return;
+
+        case GL_SAMPLE_SHADING:
+            if (caps.has_sample_shading && real_fn) real_fn(cap);
+            return;
+
+        case GL_FRAMEBUFFER_SRGB:
+            if (caps.has_srgb_write_ctrl && real_fn) real_fn(cap);
+            return;
+
+        case GL_DEPTH_CLAMP:
+            if (caps.has_depth_clamp && real_fn) real_fn(cap);
+            return;
+
+        case GL_CLIP_DISTANCE0:
+        case GL_CLIP_DISTANCE1:
+        case GL_CLIP_DISTANCE2:
+        case GL_CLIP_DISTANCE3:
+        case GL_CLIP_DISTANCE4:
+        case GL_CLIP_DISTANCE5:
+        case GL_CLIP_DISTANCE6:
+        case GL_CLIP_DISTANCE7:
+            if (caps.has_clip_cull_dist && real_fn) real_fn(cap);
+            return;
+
+        // Desktop-only capabilities (clean no-op on GLES)
+        case GL_MULTISAMPLE:
+        case GL_LINE_SMOOTH:
+        case GL_TEXTURE_CUBE_MAP_SEAMLESS:
+        case GL_PROGRAM_POINT_SIZE:
+        case GL_COLOR_LOGIC_OP:
+        case GL_POLYGON_OFFSET_POINT:
+        case GL_POLYGON_OFFSET_LINE:
+        case GL_SAMPLE_ALPHA_TO_ONE:
+            if (caps.is_desktop_gl && real_fn) real_fn(cap);
+            return;
+
+        // Legacy fixed-function no-op capabilities
+        case GL_POINT_SMOOTH:
+        case GL_POLYGON_SMOOTH:
+        case GL_TEXTURE_2D:
+        case GL_ALPHA_TEST:
+        case GL_FOG:
+        case GL_LIGHTING:
+        case GL_COLOR_MATERIAL:
+        case GL_NORMALIZE:
+        case GL_RESCALE_NORMAL:
+            return;
+
+        default:
+            log_unhandled_cap_once(cap, enable);
+            return;
+    }
+}
+
+static int proxy_slot_index(GLenum target) {
+    switch (target) {
+        case GL_PROXY_TEXTURE_1D: return 0;
+        case GL_PROXY_TEXTURE_2D: return 1;
+        case GL_PROXY_TEXTURE_3D: return 2;
+        case GL_PROXY_TEXTURE_CUBE_MAP: return 3;
+        case GL_PROXY_TEXTURE_2D_ARRAY: return 4;
+        default: return -1;
+    }
+}
+
+static void store_proxy_tex_state(GLenum target, GLint level, GLint internalformat,
+                                  GLsizei width, GLsizei height, GLsizei depth, GLint border) {
+    int slot = proxy_slot_index(target);
+    if (slot < 0) return;
+
+    GlBackendCaps caps = get_backend_caps();
+    GLint max_tex = caps.max_texture_size > 0 ? caps.max_texture_size : 16384;
+    GLint max_3d = caps.max_3d_texture_size > 0 ? caps.max_3d_texture_size : 2048;
+    GLint max_cube = caps.max_cube_map_size > 0 ? caps.max_cube_map_size : max_tex;
+    GLint max_layers = caps.max_array_layers > 0 ? caps.max_array_layers : 256;
+
+    bool valid = (border == 0 && level >= 0 && level < 31 &&
+                  width > 0 && height > 0 && depth > 0);
+    if (valid) {
+        switch (target) {
+            case GL_PROXY_TEXTURE_1D:
+                valid = (width <= (max_tex >> level));
+                break;
+            case GL_PROXY_TEXTURE_2D:
+                valid = (width <= (max_tex >> level) && height <= (max_tex >> level));
+                break;
+            case GL_PROXY_TEXTURE_CUBE_MAP:
+                valid = (width <= (max_cube >> level) && height <= (max_cube >> level) && width == height);
+                break;
+            case GL_PROXY_TEXTURE_3D:
+                valid = (width <= (max_3d >> level) && height <= (max_3d >> level) && depth <= (max_3d >> level));
+                break;
+            case GL_PROXY_TEXTURE_2D_ARRAY:
+                valid = (width <= (max_tex >> level) && height <= (max_tex >> level) && depth <= max_layers);
+                break;
+            default:
+                valid = false;
+                break;
+        }
+    }
+
+    pthread_mutex_lock(&s_gl_state_mutex);
+    if (valid) {
+        s_proxy_tex[slot] = { level, width, height, depth, internalformat };
+    } else {
+        s_proxy_tex[slot] = { level, 0, 0, 0, 0 };
+    }
+    pthread_mutex_unlock(&s_gl_state_mutex);
+}
+
+static bool query_proxy_tex_param(GLenum target, GLint level, GLenum pname, GLint* out_val) {
+    int slot = proxy_slot_index(target);
+    if (slot < 0) return false;
+
+    pthread_mutex_lock(&s_gl_state_mutex);
+    ProxyTexState st = s_proxy_tex[slot];
+    pthread_mutex_unlock(&s_gl_state_mutex);
+
+    GLint val = 0;
+    if (level >= 0 && level == st.level) {
+        switch (pname) {
+            case GL_TEXTURE_WIDTH: val = st.width; break;
+            case GL_TEXTURE_HEIGHT: val = st.height; break;
+            case GL_TEXTURE_DEPTH: val = st.depth; break;
+            case GL_TEXTURE_INTERNAL_FORMAT: val = st.internal_format; break;
+            default: val = 0; break;
+        }
+    }
+    if (out_val) *out_val = val;
+    return true;
 }
 
 static void libre_cap_glDispatchCompute(GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z) {
@@ -573,6 +1139,7 @@ const unsigned char* libre_glGetString(unsigned int name) {
         PFNGLGETSTRINGPROC resolved = NULL;
         void* gl_handle = dlopen("libGL.so", RTLD_NOLOAD);
         if (!gl_handle) gl_handle = dlopen("libGL.so.1", RTLD_NOLOAD);
+        if (!gl_handle) gl_handle = dlopen("libGLESv3.so", RTLD_NOLOAD);
         if (!gl_handle) gl_handle = dlopen("libGLESv2.so", RTLD_NOLOAD);
         if (gl_handle) {
             resolved = (PFNGLGETSTRINGPROC)dlsym(gl_handle, "glGetString");
@@ -669,6 +1236,125 @@ const unsigned char* glGetString(unsigned int name) {
 }
 
 extern "C" __attribute__((visibility("default")))
+void libre_glEnable(unsigned int cap) {
+    handle_gl_cap_toggle(cap, true);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDisable(unsigned int cap) {
+    handle_gl_cap_toggle(cap, false);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glTexImage1D(unsigned int target, int level, int internalformat,
+                        int width, int border, unsigned int format,
+                        unsigned int type, const void* pixels) {
+    if (is_libre_mobile_active() && proxy_slot_index(target) >= 0) {
+        store_proxy_tex_state(target, level, internalformat, width, 1, 1, border);
+        return;
+    }
+    PFNGLTEXIMAGE1DPROC fn = __atomic_load_n(&s_real_glTexImage1D, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLTEXIMAGE1DPROC resolved = (PFNGLTEXIMAGE1DPROC)resolve_real_gl_symbol("glTexImage1D");
+        if (resolved && resolved != &libre_glTexImage1D) {
+            __atomic_store_n(&s_real_glTexImage1D, resolved, __ATOMIC_RELEASE);
+            fn = resolved;
+        }
+    }
+    if (fn) fn(target, level, internalformat, width, border, format, type, pixels);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glTexImage2D(unsigned int target, int level, int internalformat,
+                        int width, int height, int border, unsigned int format,
+                        unsigned int type, const void* pixels) {
+    if (is_libre_mobile_active() && proxy_slot_index(target) >= 0) {
+        store_proxy_tex_state(target, level, internalformat, width, height, 1, border);
+        return;
+    }
+    PFNGLTEXIMAGE2DPROC fn = __atomic_load_n(&s_real_glTexImage2D, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLTEXIMAGE2DPROC resolved = (PFNGLTEXIMAGE2DPROC)resolve_real_gl_symbol("glTexImage2D");
+        if (resolved && resolved != &libre_glTexImage2D) {
+            __atomic_store_n(&s_real_glTexImage2D, resolved, __ATOMIC_RELEASE);
+            fn = resolved;
+        }
+    }
+    if (fn) fn(target, level, internalformat, width, height, border, format, type, pixels);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glTexImage3D(unsigned int target, int level, int internalformat,
+                        int width, int height, int depth, int border,
+                        unsigned int format, unsigned int type, const void* pixels) {
+    if (is_libre_mobile_active() && proxy_slot_index(target) >= 0) {
+        store_proxy_tex_state(target, level, internalformat, width, height, depth, border);
+        return;
+    }
+    PFNGLTEXIMAGE3DPROC fn = __atomic_load_n(&s_real_glTexImage3D, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLTEXIMAGE3DPROC resolved = (PFNGLTEXIMAGE3DPROC)resolve_real_gl_symbol("glTexImage3D");
+        if (resolved && resolved != &libre_glTexImage3D) {
+            __atomic_store_n(&s_real_glTexImage3D, resolved, __ATOMIC_RELEASE);
+            fn = resolved;
+        }
+    }
+    if (fn) fn(target, level, internalformat, width, height, depth, border, format, type, pixels);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glGetTexLevelParameteriv(unsigned int target, int level,
+                                    unsigned int pname, int* params) {
+    GLint proxy_val = 0;
+    if (is_libre_mobile_active() && query_proxy_tex_param(target, level, pname, &proxy_val)) {
+        if (params) *params = proxy_val;
+        return;
+    }
+    PFNGLGETTEXLEVELPARAMETERIVPROC fn = __atomic_load_n(&s_real_glGetTexLevelParameteriv, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLGETTEXLEVELPARAMETERIVPROC resolved =
+            (PFNGLGETTEXLEVELPARAMETERIVPROC)resolve_real_gl_symbol("glGetTexLevelParameteriv");
+        if (resolved && resolved != &libre_glGetTexLevelParameteriv) {
+            __atomic_store_n(&s_real_glGetTexLevelParameteriv, resolved, __ATOMIC_RELEASE);
+            fn = resolved;
+        }
+    }
+    if (fn) fn(target, level, pname, params);
+    else if (params) *params = 0;
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glGetTexLevelParameterfv(unsigned int target, int level,
+                                    unsigned int pname, float* params) {
+    GLint proxy_val = 0;
+    if (is_libre_mobile_active() && query_proxy_tex_param(target, level, pname, &proxy_val)) {
+        if (params) *params = (float)proxy_val;
+        return;
+    }
+    PFNGLGETTEXLEVELPARAMETERFVPROC fn = __atomic_load_n(&s_real_glGetTexLevelParameterfv, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLGETTEXLEVELPARAMETERFVPROC resolved =
+            (PFNGLGETTEXLEVELPARAMETERFVPROC)resolve_real_gl_symbol("glGetTexLevelParameterfv");
+        if (resolved && resolved != &libre_glGetTexLevelParameterfv) {
+            __atomic_store_n(&s_real_glGetTexLevelParameterfv, resolved, __ATOMIC_RELEASE);
+            fn = resolved;
+        }
+    }
+    if (fn) fn(target, level, pname, params);
+    else if (params) *params = 0.0f;
+}
+
+extern "C" __attribute__((visibility("default")))
 void libre_adpf_report_swap() {
     ensure_initialized();
     tbdr_invalidate_default_depth_stencil();
@@ -756,8 +1442,33 @@ void* libre_eglGetProcAddress(const char* procname) {
     if (strcmp(procname, "eglSwapBuffers") == 0) {
         return (void*)&eglSwapBuffers;
     }
-    if (strcmp(procname, "eglGetProcAddress") == 0) {
+    if (strcmp(procname, "eglGetProcAddress") == 0 ||
+        strcmp(procname, "glXGetProcAddress") == 0 ||
+        strcmp(procname, "glXGetProcAddressARB") == 0) {
         return (void*)&libre_eglGetProcAddress;
+    }
+    if (is_libre_mobile_active()) {
+        if (strcmp(procname, "glEnable") == 0) {
+            return (void*)&libre_glEnable;
+        }
+        if (strcmp(procname, "glDisable") == 0) {
+            return (void*)&libre_glDisable;
+        }
+        if (strcmp(procname, "glTexImage1D") == 0) {
+            return (void*)&libre_glTexImage1D;
+        }
+        if (strcmp(procname, "glTexImage2D") == 0) {
+            return (void*)&libre_glTexImage2D;
+        }
+        if (strcmp(procname, "glTexImage3D") == 0) {
+            return (void*)&libre_glTexImage3D;
+        }
+        if (strcmp(procname, "glGetTexLevelParameteriv") == 0) {
+            return (void*)&libre_glGetTexLevelParameteriv;
+        }
+        if (strcmp(procname, "glGetTexLevelParameterfv") == 0) {
+            return (void*)&libre_glGetTexLevelParameterfv;
+        }
     }
 
     uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
