@@ -558,8 +558,11 @@ public class GameRunner {
             git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec libreSpec =
                     (git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec) renderer;
             libreSpec.setCompatibilityContext(compatCtx.getCapabilityMask(), compatCtx.getExtraEnvVars());
+            boolean hasVulkanMod = hasVulkanMod(gamedir)
+                    || "1".equals(compatCtx.getExtraEnvVars().get("LIBRE_VULKANMOD_ACTIVE"));
+            libreSpec.setHasVulkanMod(hasVulkanMod);
             libreSpec.setNativeVulkanMode(
-                    git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec.isPreferredVulkanBackend(gamedir));
+                    hasVulkanMod || git.artdeell.mojo.game.renderer.impl.LibreMobileRenderSpec.isPreferredVulkanBackend(gamedir));
             if ("1".equals(compatCtx.getExtraEnvVars().get("LIBRE_DESKTOP_AWT_STUB"))) {
                 javaArgList.add("-Dlibre.desktop.awt.stub=1");
             }

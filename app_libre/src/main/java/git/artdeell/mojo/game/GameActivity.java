@@ -197,10 +197,15 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         }
 
         boolean hasVulkanMod = GameRunner.hasVulkanMod(instance.getGameDirectory());
-        if(!PREF_ZINK_PREFER_SYSTEM_DRIVER || hasVulkanMod) {
-            mGameRenderer.overrideVulkanDriver(instance.getLaunchDriver());
+        String launchDriver = instance.getLaunchDriver();
+        boolean explicitCustomDriver = launchDriver != null && !launchDriver.isEmpty()
+                && !"builtin".equalsIgnoreCase(launchDriver);
+        if (!PREF_ZINK_PREFER_SYSTEM_DRIVER || (hasVulkanMod && explicitCustomDriver)) {
+            mGameRenderer.overrideVulkanDriver(launchDriver);
+        } else {
+            mGameRenderer.clearCustomVulkanDriver();
         }
-        if(hasVulkanMod) {
+        if (hasVulkanMod && System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
             git.artdeell.mojoexec.MojoExec.preloadVulkan();
         }
 

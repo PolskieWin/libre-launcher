@@ -2476,6 +2476,13 @@ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char* procname)
     return (__eglMustCastToProperFunctionPointerType)libre_eglGetProcAddress(procname);
 }
 
+static bool is_direct_vulkan_env() {
+    const char* gfx_api = getenv("LIBRE_GRAPHICS_API");
+    return (gfx_api && strcasecmp(gfx_api, "vulkan") == 0)
+        || env_is_truthy(getenv("LIBRE_VULKANMOD_ACTIVE"))
+        || env_is_truthy(getenv("LIBRE_VULKANMOD_ICD_BYPASS"));
+}
+
 static void apply_common_mobile_optimizations() {
     make_big_core_affine();
     setpriority(PRIO_PROCESS, 0, -10);
@@ -2503,8 +2510,7 @@ static void apply_common_mobile_optimizations() {
 
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
-    const char* gfx_api = getenv("LIBRE_GRAPHICS_API");
-    bool native_vulkan = gfx_api && strcasecmp(gfx_api, "vulkan") == 0;
+    bool native_vulkan = is_direct_vulkan_env();
     bool is_xclipse_env = s_is_xclipse_gpu.load(std::memory_order_acquire);
     const char* default_cache_size = is_xclipse_env ? "1024M" : "512M";
 
@@ -2649,7 +2655,11 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
         setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
-        setenv("ZINK_DEBUG", "compact", 0);
+        if (!is_direct_vulkan_env()) {
+            setenv("ZINK_DEBUG", "compact", 0);
+        } else {
+            unsetenv("ZINK_DEBUG");
+        }
     } else if (isXclipse) {
         s_is_xclipse_gpu.store(true, std::memory_order_release);
         LOGI("Configuring Samsung Xclipse profile (present=%s)", present_mode);

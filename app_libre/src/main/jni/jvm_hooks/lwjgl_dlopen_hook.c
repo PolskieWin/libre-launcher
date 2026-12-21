@@ -2,6 +2,7 @@
 // Created by maks on 06.01.2025.
 //
 
+#define _GNU_SOURCE
 #include "jvm_hooks.h"
 
 #include <android/api-level.h>
@@ -187,6 +188,7 @@ static bool libre_SDL_GL_SwapWindow(void* window) {
 
 static void* s_shaderc_handle = NULL;
 static void* s_spvc_handle = NULL;
+static void* s_vulkan_handle = NULL;
 
 const char* mojo_get_native_lib_dir(void) {
     const char* nativeLibDir = getenv("POJAV_NATIVE_LIB_DIR");
@@ -265,10 +267,56 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
     const char* filename = (const char*) filename_ptr;
     if(filename == NULL) return 0;
 
-    // Override vulkan loading to let us load vulkan ourselves
+    // Override vulkan loading only when a compatible custom driver was explicitly configured.
+    // On non-Adreno GPUs (e.g. Mali/Immortalis) or default builtin mode, load system libvulkan.so.
     if(strstr(filename, "libvulkan.so") != NULL || strcmp(filename, "vulkan") == 0) {
-        printf("LWJGL linkerhook: replacing load for %s with custom driver\n", filename);
-        return (jlong) mojoexec_acq_vulkan_handle();
+        const char* customVk = getenv("LIBRE_CUSTOM_VULKAN_DRIVER");
+        bool usedCustom = false;
+        void* vkHandle = NULL;
+        if (customVk != NULL && customVk[0] != '\0') {
+            vkHandle = mojoexec_acq_vulkan_handle();
+            if (vkHandle != NULL) {
+                usedCustom = true;
+            } else {
+                const char* err = dlerror();
+                LOGW("LWJGL linkerhook: custom Vulkan driver '%s' returned NULL (%s); falling back to system libvulkan.so",
+                     customVk, err ? err : "unknown");
+                printf("LWJGL linkerhook: custom Vulkan driver '%s' returned NULL (%s); falling back to system libvulkan.so\n",
+                       customVk, err ? err : "unknown");
+            }
+        }
+        if (vkHandle == NULL) {
+#if defined(__LP64__)
+            const char* sysVkPath = "/system/lib64/libvulkan.so";
+#else
+            const char* sysVkPath = "/system/lib/libvulkan.so";
+#endif
+            vkHandle = dlopen(sysVkPath, RTLD_NOW | RTLD_LOCAL);
+            if (vkHandle == NULL) {
+                const char* err1 = dlerror();
+                vkHandle = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+                if (vkHandle == NULL) {
+                    const char* err2 = dlerror();
+                    LOGE("LWJGL linkerhook: failed to load system Vulkan (%s: %s; libvulkan.so: %s)",
+                         sysVkPath, err1 ? err1 : "unknown", err2 ? err2 : "unknown");
+                    printf("LWJGL linkerhook: failed to load system Vulkan (%s: %s; libvulkan.so: %s)\n",
+                           sysVkPath, err1 ? err1 : "unknown", err2 ? err2 : "unknown");
+                    return 0;
+                }
+            }
+        }
+        s_vulkan_handle = vkHandle;
+        const char* resolvedPath = "unknown";
+        Dl_info dli;
+        void* gipaSym = dlsym(vkHandle, "vkGetInstanceProcAddr");
+        if (gipaSym != NULL && dladdr(gipaSym, &dli) != 0 && dli.dli_fname != NULL) {
+            resolvedPath = dli.dli_fname;
+        }
+        LOGI("LWJGL linkerhook: Vulkan request='%s' custom=%d resolved='%s' handle=%p",
+             filename, usedCustom ? 1 : 0, resolvedPath, vkHandle);
+        printf("LWJGL linkerhook: Vulkan request='%s' custom=%d resolved='%s' handle=%p\n",
+               filename, usedCustom ? 1 : 0, resolvedPath, vkHandle);
+        return (jlong) vkHandle;
     }
     // Load renderer using egl_acquire
     if(strstr(filename, "libGLMojo.so") != NULL) {
@@ -398,6 +446,73 @@ static PFN_vkQueuePresentKHR s_orig_vkQueuePresentKHR = NULL;
 static PFN_vkGetPhysicalDeviceProperties s_orig_vkGetPhysicalDeviceProperties = NULL;
 static PFN_vkGetPhysicalDeviceProperties2 s_orig_vkGetPhysicalDeviceProperties2 = NULL;
 static PFN_vkGetPhysicalDeviceProperties2 s_orig_vkGetPhysicalDeviceProperties2KHR = NULL;
+static PFN_vkEnumeratePhysicalDevices s_orig_vkEnumeratePhysicalDevices = NULL;
+
+static VKAPI_ATTR VkResult VKAPI_CALL libre_vkEnumeratePhysicalDevices(
+        VkInstance instance,
+        uint32_t* pPhysicalDeviceCount,
+        VkPhysicalDevice* pPhysicalDevices) {
+    if (!s_orig_vkEnumeratePhysicalDevices) {
+        LOGE("vkEnumeratePhysicalDevices: original symbol is NULL");
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    VkResult res = s_orig_vkEnumeratePhysicalDevices(instance, pPhysicalDeviceCount, pPhysicalDevices);
+    uint32_t count = pPhysicalDeviceCount ? *pPhysicalDeviceCount : 0;
+    LOGI("vkEnumeratePhysicalDevices(list=%d) -> VkResult=%d count=%u",
+         pPhysicalDevices != NULL ? 1 : 0, (int)res, count);
+    printf("LWJGL vkdiag: vkEnumeratePhysicalDevices(list=%d) -> VkResult=%d count=%u\n",
+           pPhysicalDevices != NULL ? 1 : 0, (int)res, count);
+    if ((res == VK_SUCCESS || res == VK_INCOMPLETE) && pPhysicalDevices != NULL && count > 0) {
+        PFN_vkGetPhysicalDeviceProperties fnProps = s_orig_vkGetPhysicalDeviceProperties;
+        if (!fnProps && s_orig_vkGetInstanceProcAddr) {
+            fnProps = (PFN_vkGetPhysicalDeviceProperties)s_orig_vkGetInstanceProcAddr(
+                instance, "vkGetPhysicalDeviceProperties");
+        }
+        if (!fnProps && s_vulkan_handle) {
+            fnProps = (PFN_vkGetPhysicalDeviceProperties)dlsym(
+                s_vulkan_handle, "vkGetPhysicalDeviceProperties");
+        }
+        PFN_vkGetPhysicalDeviceQueueFamilyProperties fnQueues = NULL;
+        if (s_orig_vkGetInstanceProcAddr) {
+            fnQueues = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)s_orig_vkGetInstanceProcAddr(
+                instance, "vkGetPhysicalDeviceQueueFamilyProperties");
+        }
+        if (!fnQueues && s_vulkan_handle) {
+            fnQueues = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)dlsym(
+                s_vulkan_handle, "vkGetPhysicalDeviceQueueFamilyProperties");
+        }
+        uint32_t inspect = count > 8 ? 8 : count;
+        for (uint32_t i = 0; i < inspect; i++) {
+            VkPhysicalDeviceProperties props;
+            memset(&props, 0, sizeof(props));
+            if (fnProps) fnProps(pPhysicalDevices[i], &props);
+            uint32_t qCount = 0;
+            uint32_t qFlagsOr = 0;
+            if (fnQueues) {
+                fnQueues(pPhysicalDevices[i], &qCount, NULL);
+                if (qCount > 0) {
+                    uint32_t cap = qCount > 16 ? 16 : qCount;
+                    VkQueueFamilyProperties qProps[16];
+                    fnQueues(pPhysicalDevices[i], &cap, qProps);
+                    for (uint32_t q = 0; q < cap; q++) {
+                        qFlagsOr |= qProps[q].queueFlags;
+                    }
+                }
+            }
+            LOGI("  GPU[%u]: name='%s' type=%u api=%u.%u.%u vendor=0x%04x device=0x%04x queues=%u queueFlags=0x%x",
+                 i, props.deviceName, (unsigned)props.deviceType,
+                 VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
+                 VK_VERSION_PATCH(props.apiVersion), props.vendorID, props.deviceID,
+                 qCount, qFlagsOr);
+            printf("LWJGL vkdiag: GPU[%u]: name='%s' type=%u api=%u.%u.%u vendor=0x%04x device=0x%04x queues=%u queueFlags=0x%x\n",
+                   i, props.deviceName, (unsigned)props.deviceType,
+                   VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
+                   VK_VERSION_PATCH(props.apiVersion), props.vendorID, props.deviceID,
+                   qCount, qFlagsOr);
+        }
+    }
+    return res;
+}
 
 static VKAPI_ATTR VkResult VKAPI_CALL libre_vkQueuePresentKHR(
         VkQueue queue,
@@ -496,6 +611,12 @@ static PFN_vkVoidFunction wrap_vk_instance_proc(const char* pName, PFN_vkVoidFun
             s_orig_vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)fn;
         }
         return (PFN_vkVoidFunction)libre_vkGetInstanceProcAddr;
+    }
+    if (strcmp(pName, "vkEnumeratePhysicalDevices") == 0) {
+        if ((PFN_vkEnumeratePhysicalDevices)fn != libre_vkEnumeratePhysicalDevices) {
+            s_orig_vkEnumeratePhysicalDevices = (PFN_vkEnumeratePhysicalDevices)fn;
+        }
+        return (PFN_vkVoidFunction)libre_vkEnumeratePhysicalDevices;
     }
     if (strcmp(pName, "vkGetPhysicalDeviceProperties") == 0) {
         if ((PFN_vkGetPhysicalDeviceProperties)fn != libre_vkGetPhysicalDeviceProperties) {
@@ -615,6 +736,12 @@ static jlong wrap_vk_symbol_if_needed(const char* name, void* sym) {
             s_orig_vkQueuePresentKHR = (PFN_vkQueuePresentKHR)sym;
         }
         return (jlong)(uintptr_t)libre_vkQueuePresentKHR;
+    }
+    if (strcmp(name, "vkEnumeratePhysicalDevices") == 0) {
+        if ((PFN_vkEnumeratePhysicalDevices)sym != libre_vkEnumeratePhysicalDevices) {
+            s_orig_vkEnumeratePhysicalDevices = (PFN_vkEnumeratePhysicalDevices)sym;
+        }
+        return (jlong)(uintptr_t)libre_vkEnumeratePhysicalDevices;
     }
     if (strcmp(name, "vkGetPhysicalDeviceProperties") == 0) {
         if ((PFN_vkGetPhysicalDeviceProperties)sym != libre_vkGetPhysicalDeviceProperties) {

@@ -26,9 +26,13 @@ import git.artdeell.mojo.utils.plugins.PluginManager;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
+import git.artdeell.mojo.utils.GpuUtils;
 import git.artdeell.mojo.vulkan.DriverManager;
+import git.artdeell.mojo.vulkan.driver.AdrenoDriver;
+import git.artdeell.mojo.vulkan.driver.BuiltinDriver;
 import git.artdeell.mojo.vulkan.driver.Driver;
 import git.artdeell.mojoexec.MojoExec;
 
@@ -207,6 +211,9 @@ public class GameRenderer {
                 "LIBGL_EGL",
                 "LIBGL_GLES",
                 "LIBRE_MOBILE_ACTIVE",
+                "LIBRE_GRAPHICS_API",
+                "LIBRE_VULKANMOD_ACTIVE",
+                "LIBRE_VULKANMOD_ICD_BYPASS",
                 "LIBREMOBILE_CAP_MASK",
                 "LIBREMOBILE_GL_VERSION_OVERRIDE",
                 "LIBREMOBILE_DISABLE_MULTIDRAW",
@@ -221,6 +228,8 @@ public class GameRenderer {
                 "MESA_DISK_CACHE_DISABLE",
                 "MESA_SHADER_CACHE_DISABLE",
                 "MESA_EXTENSION_OVERRIDE",
+                "ZINK_DESCRIPTORS",
+                "ZINK_DEBUG",
                 "SFPEW_EGL",
                 "POJAV_RENDERER"
         };
@@ -276,20 +285,77 @@ public class GameRenderer {
         overrideVulkanDriver(null);
     }
 
-    public void overrideVulkanDriver(String driverHash) {
-        StringBuilder tuDebug = new StringBuilder();
-        if(LauncherPreferences.PREF_FREEDRENO_SYSMEM) tuDebug.append("sysmem,");
-        if(LauncherPreferences.PREF_TU_DEBUG_NOBIN) tuDebug.append("nobin,");
-        if(tuDebug.length() > 0) {
-            tuDebug.setLength(tuDebug.length() - 1);
-            environment.put("TU_DEBUG", tuDebug.toString());
+    private static boolean isAdrenoOnlyDriver(Driver driver) {
+        if (driver instanceof BuiltinDriver || driver instanceof AdrenoDriver) {
+            return true;
         }
-        if(LauncherPreferences.PREF_UBWC_WORKAROUND) environment.put("FD_DEV_FEATURES", "enable_tp_ubwc_flag_hint=1");
+        String lib = driver.getMainLibrary();
+        if (lib != null) {
+            String lower = lib.toLowerCase(Locale.ROOT);
+            if (lower.contains("freedreno") || lower.contains("turnip")
+                    || lower.contains("adreno") || lower.contains("qgl")) {
+                return true;
+            }
+        }
+        String name = driver.getName();
+        if (name != null) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.contains("freedreno") || lower.contains("turnip")
+                    || lower.contains("adreno") || lower.contains("qgl")) {
+                return true;
+            }
+        }
+        return false;
+    }
 
+    public void clearCustomVulkanDriver() {
+        MojoExec.configureCustomVulkanDriver(null, null);
+        if (environment != null) {
+            environment.remove("LIBRE_CUSTOM_VULKAN_DRIVER");
+            environment.remove("TU_DEBUG");
+            environment.remove("FD_DEV_FEATURES");
+        }
+        try {
+            Os.unsetenv("LIBRE_CUSTOM_VULKAN_DRIVER");
+        } catch (Throwable ignored) {}
+    }
+
+    public void overrideVulkanDriver(String driverHash) {
+        boolean isAdreno = GpuUtils.getGlInfo().isAdreno();
         Driver driver = driverHash != null ? DriverManager.getDriver(driverHash) : DriverManager.getPreferredDriver();
+        String mainLib = driver != null ? driver.getMainLibrary() : null;
+        if (driver == null || mainLib == null || mainLib.isEmpty()
+                || (!isAdreno && isAdrenoOnlyDriver(driver))) {
+            Log.i(TAG, "Skipping custom Vulkan driver (isAdreno=" + isAdreno
+                    + ", driver=" + (driver != null ? driver.getName() : "none")
+                    + "); using system libvulkan.so");
+            clearCustomVulkanDriver();
+            return;
+        }
+
+        if (isAdreno && environment != null) {
+            StringBuilder tuDebug = new StringBuilder();
+            if(LauncherPreferences.PREF_FREEDRENO_SYSMEM) tuDebug.append("sysmem,");
+            if(LauncherPreferences.PREF_TU_DEBUG_NOBIN) tuDebug.append("nobin,");
+            if(tuDebug.length() > 0) {
+                tuDebug.setLength(tuDebug.length() - 1);
+                environment.put("TU_DEBUG", tuDebug.toString());
+            }
+            if(LauncherPreferences.PREF_UBWC_WORKAROUND) environment.put("FD_DEV_FEATURES", "enable_tp_ubwc_flag_hint=1");
+        }
+
         File root = DriverManager.getDriverRoot(driver);
-        File config = new File(Tools.DIR_GAME_HOME, "qgl_config.txt");
-        if(config.exists() && config.isFile()) MojoExec.setQglConfigPath(config.getAbsolutePath());
-        MojoExec.configureCustomVulkanDriver(driver.getMainLibrary(), root == null ? null : root.getAbsolutePath());
+        if (isAdreno) {
+            File config = new File(Tools.DIR_GAME_HOME, "qgl_config.txt");
+            if(config.exists() && config.isFile()) MojoExec.setQglConfigPath(config.getAbsolutePath());
+        }
+        MojoExec.configureCustomVulkanDriver(mainLib, root == null ? null : root.getAbsolutePath());
+        String customSpec = root != null ? new File(root, mainLib).getAbsolutePath() : mainLib;
+        if (environment != null) {
+            environment.put("LIBRE_CUSTOM_VULKAN_DRIVER", customSpec);
+        }
+        try {
+            Os.setenv("LIBRE_CUSTOM_VULKAN_DRIVER", customSpec, true);
+        } catch (Throwable ignored) {}
     }
 }

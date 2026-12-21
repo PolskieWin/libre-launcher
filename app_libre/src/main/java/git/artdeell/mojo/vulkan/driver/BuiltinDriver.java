@@ -23,6 +23,7 @@ public final class BuiltinDriver implements Driver {
     }
 
     public static boolean deviceHasDriver(){
+        if (!GpuUtils.getGlInfo().isAdreno()) return false;
         if (Tools.NATIVE_LIB_DIR == null) return false;
         return new File(Tools.NATIVE_LIB_DIR, DRIVER_LIB).exists();
     }

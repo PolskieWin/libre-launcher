@@ -42,6 +42,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
     private long mCapabilityMask = 0L;
     private Map<String, String> mCompatEnvVars = null;
     private boolean mNativeVulkanMode = false;
+    private boolean mHasVulkanMod = false;
 
     public void setCompatibilityContext(long capabilityMask, Map<String, String> extraEnvVars) {
         this.mCapabilityMask = capabilityMask;
@@ -50,6 +51,18 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
 
     public void setNativeVulkanMode(boolean nativeVulkanMode) {
         this.mNativeVulkanMode = nativeVulkanMode;
+    }
+
+    public void setHasVulkanMod(boolean hasVulkanMod) {
+        this.mHasVulkanMod = hasVulkanMod;
+    }
+
+    private boolean isDirectVulkanMode() {
+        return mHasVulkanMod
+                || mNativeVulkanMode
+                || (mCompatEnvVars != null
+                    && ("vulkan".equalsIgnoreCase(mCompatEnvVars.get("LIBRE_GRAPHICS_API"))
+                        || "1".equals(mCompatEnvVars.get("LIBRE_VULKANMOD_ACTIVE"))));
     }
 
     /**
@@ -102,8 +115,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         boolean isXclipse = glInfo.renderer != null && (glInfo.renderer.contains("Xclipse") || glInfo.renderer.contains("AMD"));
         boolean forceVsync = LauncherPreferences.PREF_FORCE_VSYNC;
 
-        boolean nativeVulkan = mNativeVulkanMode
-                || (mCompatEnvVars != null && "vulkan".equalsIgnoreCase(mCompatEnvVars.get("LIBRE_GRAPHICS_API")));
+        boolean nativeVulkan = isDirectVulkanMode();
 
         boolean glslPrecision = LauncherPreferences.PREF_LM_GLSL_PRECISION;
         boolean singleFileCache = LauncherPreferences.PREF_LM_SINGLE_FILE_CACHE;
@@ -135,9 +147,12 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         envMap.put("FORCE_VSYNC", forceVsync ? "1" : "0");
 
         if (nativeVulkan) {
-            // Minecraft 26.2+ native Vulkan backend: talk directly to the Vulkan driver without Zink/GL overrides
+            // Native Vulkan backend (VulkanMod or MC 26.2+): talk directly to Vulkan driver without Zink/GL overrides
             envMap.put("LIBRE_GRAPHICS_API", "vulkan");
             envMap.put("LIBRE_VULKANMOD_ICD_BYPASS", "1");
+            if (mHasVulkanMod) {
+                envMap.put("LIBRE_VULKANMOD_ACTIVE", "1");
+            }
             envMap.remove("MESA_LOADER_DRIVER_OVERRIDE");
             envMap.remove("MESA_GLSL_VERSION_OVERRIDE");
             envMap.remove("MESA_GL_VERSION_OVERRIDE");
@@ -153,6 +168,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         } else {
             // Universal Core 4.6 profile over Zink with 26.4 snapshots support
             envMap.remove("LIBRE_GRAPHICS_API");
+            envMap.remove("LIBRE_VULKANMOD_ACTIVE");
             envMap.remove("LIBRE_VULKANMOD_ICD_BYPASS");
             envMap.put("MESA_LOADER_DRIVER_OVERRIDE", "zink");
             envMap.put("MESA_GLSL_VERSION_OVERRIDE", "460");
@@ -193,7 +209,11 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
             envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
-            envMap.put("ZINK_DEBUG", "compact");
+            if (!nativeVulkan) {
+                envMap.put("ZINK_DEBUG", "compact");
+            } else {
+                envMap.remove("ZINK_DEBUG");
+            }
         } else if (isXclipse) {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
@@ -221,6 +241,15 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         // Apply Layer 2 compat manifest env overrides last so they are not clobbered by defaults
         if (mCompatEnvVars != null && !mCompatEnvVars.isEmpty()) {
             envMap.putAll(mCompatEnvVars);
+        }
+
+        if (nativeVulkan) {
+            envMap.remove("MESA_LOADER_DRIVER_OVERRIDE");
+            envMap.remove("MESA_GL_VERSION_OVERRIDE");
+            envMap.remove("MESA_GLSL_VERSION_OVERRIDE");
+            envMap.remove("MESA_EXTENSION_OVERRIDE");
+            envMap.remove("ZINK_DESCRIPTORS");
+            envMap.remove("ZINK_DEBUG");
         }
 
         // Re-apply explicit user settings so compat/list.txt cannot silently override them
@@ -337,7 +366,12 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
                 if (bestTurnip != null) {
                     DriverManager.setPreferredDriver(bestTurnip);
                     File root = DriverManager.getDriverRoot(bestTurnip);
-                    MojoExec.configureCustomVulkanDriver(bestTurnip.getMainLibrary(), root == null ? null : root.getAbsolutePath());
+                    String mainLib = bestTurnip.getMainLibrary();
+                    MojoExec.configureCustomVulkanDriver(mainLib, root == null ? null : root.getAbsolutePath());
+                    String customSpec = root != null ? new File(root, mainLib).getAbsolutePath() : mainLib;
+                    try {
+                        android.system.Os.setenv("LIBRE_CUSTOM_VULKAN_DRIVER", customSpec, true);
+                    } catch (Throwable ignored) {}
                 }
             } catch (Throwable t) {
                 Log.w("LibreMobile", "Failed to auto-select Turnip driver", t);
@@ -350,7 +384,13 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         } catch (Throwable t) {
             Log.w("LibreMobile", "Could not apply native mobile tweaks", t);
         }
-        MojoExec.preloadVulkan();
+        if (System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
+            MojoExec.preloadVulkan();
+        }
+        if (isDirectVulkanMode()) {
+            Log.i("LibreMobile", "Direct Vulkan / VulkanMod passthrough active: skipping libEGL_mesa.so preload");
+            return true;
+        }
         return super.setupRenderer();
     }
 
