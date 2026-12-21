@@ -93,7 +93,7 @@ set_source_files_properties(
         libremobile/libremobile.cpp
         libremobile/glsl_patcher.cpp
         libremobile/shader_cache_prewarm.cpp
-        PROPERTIES COMPILE_FLAGS "-Oz -flto -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti -fno-exceptions"
+        PROPERTIES COMPILE_FLAGS "-Oz -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti -fno-exceptions"
 )
 
 target_include_directories(mojort PRIVATE . mojoexec/include mojoexec)
