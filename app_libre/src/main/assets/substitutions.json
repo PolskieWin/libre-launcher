@@ -928,6 +928,77 @@
     "org.lwjgl:lwjgl-vma:3.4.1:natives-linux": {
       "skip": true
     },
+    "org.lwjgl:lwjgl-vulkan:3.3.3": {
+      "name": "org.lwjgl:lwjgl-vulkan:3.3.3",
+      "downloads": {
+        "artifact": {
+          "path": "org/lwjgl/lwjgl-vulkan/3.3.3/lwjgl-vulkan-3.3.3.jar",
+          "sha1": "6d579cf2fa74edc474c5b96e5bf648838c6e66dc",
+          "size": 6112318,
+          "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vulkan-3.3.3.jar"
+        }
+      }
+    },
+    "org.lwjgl:lwjgl-shaderc:3.3.3": {
+      "name": "org.lwjgl:lwjgl-shaderc:3.3.3",
+      "downloads": {
+        "artifact": {
+          "path": "org/lwjgl/lwjgl-shaderc/3.3.3/lwjgl-shaderc-3.3.3.jar",
+          "sha1": "6bb3d4eb10105fd67fc98c3a30bd4a87d5f4207e",
+          "size": 23505,
+          "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-shaderc-3.3.3.jar"
+        }
+      }
+    },
+    "org.lwjgl:lwjgl-shaderc:3.3.3:natives-linux": {
+      "skip": true
+    },
+    "org.lwjgl:lwjgl-vma:3.3.3:natives-linux": {
+      "skip": true
+    },
+    "org.lwjgl:lwjgl-vma:3.3.3": {
+      "name": "org.lwjgl:lwjgl-vma:3.3.3",
+      "natives": {
+        "android-arm": "natives-linux-arm32",
+        "android-x86_64": "natives-linux",
+        "android-arm64": "natives-linux-arm64",
+        "android-x86": "natives-linux-x86"
+      },
+      "downloads": {
+        "artifact": {
+          "path": "org/lwjgl/lwjgl-vma/3.3.3/lwjgl-vma-3.3.3.jar",
+          "sha1": "9b4382da66b483dbbd8e771483272a736769e0a9",
+          "size": 100635,
+          "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-3.3.3.jar"
+        },
+        "classifiers": {
+          "natives-linux-arm32": {
+            "path": "org/lwjgl/lwjgl-vma/3.3.3/lwjgl-vma-natives-linux-arm32-3.3.3.jar",
+            "sha1": "adbc81ab74a331ee5e45e3939a6da035dfe16232",
+            "size": 241199,
+            "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-natives-linux-arm32-3.3.3.jar"
+          },
+          "natives-linux-arm64": {
+            "path": "org/lwjgl/lwjgl-vma/3.3.3/lwjgl-vma-natives-linux-arm64-3.3.3.jar",
+            "sha1": "35d6f9e80375257ae195a1838ff3fe43d40402f7",
+            "size": 278224,
+            "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-natives-linux-arm64-3.3.3.jar"
+          },
+          "natives-linux-x86": {
+            "path": "org/lwjgl/lwjgl-vma/3.3.3/lwjgl-vma-natives-linux-x86-3.3.3.jar",
+            "sha1": "ea0b17dd6236ec2674c5b8b64c960f9c4fbb11f1",
+            "size": 317965,
+            "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-natives-linux-x86-3.3.3.jar"
+          },
+          "natives-linux": {
+            "path": "org/lwjgl/lwjgl-vma/3.3.3/lwjgl-vma-natives-linux-3.3.3.jar",
+            "sha1": "87dd89696e22adb9b74587991beb7a9117e4873b",
+            "size": 293576,
+            "url": "https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-natives-linux-3.3.3.jar"
+          }
+        }
+      }
+    },
     "org.lwjgl:lwjgl-jemalloc:3.3.2:natives-linux": {
       "skip": true
     },

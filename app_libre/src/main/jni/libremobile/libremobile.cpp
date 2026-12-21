@@ -2511,6 +2511,39 @@ static void apply_common_mobile_optimizations() {
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
     bool native_vulkan = is_direct_vulkan_env();
+    setenv("vblank_mode", vsync_forced ? "1" : "0", 0);
+    setenv("LIBRE_UNCAPPED_FPS", vsync_forced ? "0" : "1", 0);
+
+    if (native_vulkan) {
+        setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
+        static const char* const kStripKeys[] = {
+            "MESA_LOADER_DRIVER_OVERRIDE",
+            "MESA_GLSL_VERSION_OVERRIDE",
+            "MESA_GL_VERSION_OVERRIDE",
+            "MESA_EXTENSION_OVERRIDE",
+            "MESA_DISK_CACHE_SINGLE_FILE",
+            "MESA_DISK_CACHE_DISABLE",
+            "MESA_SHADER_CACHE_DISABLE",
+            "MESA_SHADER_CACHE_DIR",
+            "MESA_SHADER_CACHE_MAX_SIZE",
+            "MESA_GLSL_CACHE_DIR",
+            "MESA_GLSL_CACHE_MAX_SIZE",
+            "MESA_VK_WSI_PRESENT_MODE",
+            "MESA_NO_ERROR",
+            "ZINK_DESCRIPTORS",
+            "ZINK_DEBUG",
+            "LIBGL_NOERROR",
+            "mesa_glthread",
+            "allow_higher_compat_version",
+            "allow_glsl_extension_directive_midshader",
+            "glsl_zero_init"
+        };
+        for (const char* key : kStripKeys) {
+            unsetenv(key);
+        }
+        return;
+    }
+
     bool is_xclipse_env = s_is_xclipse_gpu.load(std::memory_order_acquire);
     const char* default_cache_size = is_xclipse_env ? "1024M" : "512M";
 
@@ -2522,25 +2555,6 @@ static void apply_common_mobile_optimizations() {
         setenv("MESA_GLSL_CACHE_MAX_SIZE", default_cache_size, 0);
         setenv("MESA_SHADER_CACHE_DISABLE", "false", 0);
         libre::start_shader_cache_prewarm();
-    }
-    setenv("vblank_mode", vsync_forced ? "1" : "0", 0);
-    setenv("LIBRE_UNCAPPED_FPS", vsync_forced ? "0" : "1", 0);
-
-    if (native_vulkan) {
-        setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
-        unsetenv("MESA_LOADER_DRIVER_OVERRIDE");
-        unsetenv("MESA_GLSL_VERSION_OVERRIDE");
-        unsetenv("MESA_GL_VERSION_OVERRIDE");
-        unsetenv("MESA_EXTENSION_OVERRIDE");
-        unsetenv("ZINK_DESCRIPTORS");
-        unsetenv("ZINK_DEBUG");
-        unsetenv("MESA_NO_ERROR");
-        unsetenv("LIBGL_NOERROR");
-        unsetenv("mesa_glthread");
-        unsetenv("allow_higher_compat_version");
-        unsetenv("allow_glsl_extension_directive_midshader");
-        unsetenv("glsl_zero_init");
-        return;
     }
 
     // Use overwrite=0 so Layer 2 compat manifest overrides from setupEnvironment() are preserved
@@ -2635,6 +2649,7 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
     const char* present_mode = vsync_forced ? "fifo" : "mailbox";
+    bool direct_vk = is_direct_vulkan_env();
 
     if (isAdreno) {
         s_is_adreno_gpu.store(true, std::memory_order_release);
@@ -2643,7 +2658,11 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
 
         LOGI("Configuring %s Snapdragon Turnip profile (7xx/8xx=%d, present=%s)",
              isFlagship ? "Flagship" : "Mid-Range", is7xx8xx, present_mode);
-        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        if (!direct_vk) {
+            setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        } else {
+            unsetenv("MESA_VK_WSI_PRESENT_MODE");
+        }
         unsetenv("FD_DEV_FEATURES");
         const char* existing_tu = getenv("TU_DEBUG");
         if (!existing_tu || existing_tu[0] == '\0') {
@@ -2654,10 +2673,11 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
         LOGI("Configuring MediaTek / ARM Mali-Immortalis profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
-        if (!is_direct_vulkan_env()) {
+        if (!direct_vk) {
+            setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
             setenv("ZINK_DEBUG", "compact", 0);
         } else {
+            unsetenv("MESA_VK_WSI_PRESENT_MODE");
             unsetenv("ZINK_DEBUG");
         }
     } else if (isXclipse) {
@@ -2667,11 +2687,19 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
         unsetenv("TU_DEBUG");
         unsetenv("ZINK_DEBUG");
         unsetenv("RADV_DEBUG");
-        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        if (!direct_vk) {
+            setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        } else {
+            unsetenv("MESA_VK_WSI_PRESENT_MODE");
+        }
     } else {
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        if (!direct_vk) {
+            setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
+        } else {
+            unsetenv("MESA_VK_WSI_PRESENT_MODE");
+        }
     }
 
     return JNI_TRUE;

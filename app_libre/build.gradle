@@ -191,6 +191,7 @@ android {
         pickFirst '**/libGLESv2_angle.so'
         pickFirst '**/libSimpleFPEWrapper.so'
         pickFirst '**/libVkLayer_khronos_timeline_semaphore.so'
+        pickFirst '**/liblwjgl_vma_333.so'
     }
 
     buildFeatures {

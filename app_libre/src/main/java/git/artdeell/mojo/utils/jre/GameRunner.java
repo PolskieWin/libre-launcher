@@ -491,6 +491,8 @@ public class GameRunner {
             }
         }
 
+        prepareVmaNativeForClasspath(versionSpecificNativesDir, nativeLibDir, launchClassPath, hasVulkanMod(gamedir));
+
         List<String> validLibDirs = new ArrayList<>();
         if (versionSpecificNativesDir.isDirectory()) {
             validLibDirs.add(versionSpecificNativesDir.getAbsolutePath());
@@ -528,13 +530,6 @@ public class GameRunner {
             }
             if (spvcFile.exists()) {
                 javaArgList.add("-Dorg.lwjgl.spvc.libname=" + spvcFile.getAbsolutePath());
-            }
-            File vmaFile = new File(nativeLibDir, "liblwjgl_vma.so");
-            if (!vmaFile.exists()) {
-                vmaFile = new File(nativeLibDir, "libvma.so");
-            }
-            if (vmaFile.exists()) {
-                javaArgList.add("-Dorg.lwjgl.vma.libname=" + vmaFile.getAbsolutePath());
             }
         }
 
@@ -636,6 +631,52 @@ public class GameRunner {
             }
         }
         return false;
+    }
+
+    private static void prepareVmaNativeForClasspath(File versionSpecificNativesDir,
+                                                     String nativeLibDir,
+                                                     List<String> launchClassPath,
+                                                     boolean hasVulkanMod) {
+        if (versionSpecificNativesDir == null) return;
+        File stagedVma = new File(versionSpecificNativesDir, "liblwjgl_vma.so");
+        boolean isLwjgl34 = false;
+        for (String entry : launchClassPath) {
+            if (entry != null && (entry.contains("lwjgl-3.4.") || entry.contains("lwjgl-vma-3.4."))) {
+                isLwjgl34 = true;
+                break;
+            }
+        }
+        // Always remove any previous symlink/file (File.exists() returns false for broken symlinks)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                java.nio.file.Files.deleteIfExists(stagedVma.toPath());
+            } else {
+                stagedVma.delete();
+            }
+        } catch (Throwable ignored) {
+            stagedVma.delete();
+        }
+        if (hasVulkanMod && !isLwjgl34 && nativeLibDir != null && !nativeLibDir.isEmpty()) {
+            File vma333 = new File(nativeLibDir, "liblwjgl_vma_333.so");
+            if (vma333.isFile()) {
+                try {
+                    android.system.Os.symlink(vma333.getAbsolutePath(), stagedVma.getAbsolutePath());
+                    Log.i("GameRunner", "Staged LWJGL 3.3.3 liblwjgl_vma.so symlink for VulkanMod from " + vma333.getAbsolutePath());
+                } catch (Throwable symErr) {
+                    try (InputStream in = new java.io.FileInputStream(vma333);
+                         OutputStream out = new FileOutputStream(stagedVma)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                        stagedVma.setReadable(true, false);
+                        stagedVma.setExecutable(true, false);
+                        Log.i("GameRunner", "Copied LWJGL 3.3.3 liblwjgl_vma.so for VulkanMod from " + vma333.getAbsolutePath());
+                    } catch (Throwable copyErr) {
+                        Log.w("GameRunner", "Failed to stage liblwjgl_vma_333.so", copyErr);
+                    }
+                }
+            }
+        }
     }
 
     static File ensureWritableDirectory(File primary, File fallback) throws IOException {

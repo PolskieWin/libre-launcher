@@ -141,30 +141,21 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         envMap.put("LIBREMOBILE_FSR1_SHARPNESS", String.format(Locale.ROOT, "%.2f", fsr1Sharpness));
         envMap.put("LIBREMOBILE_GL_VERSION_OVERRIDE", nativeVulkan ? "auto" : glVersionOverride);
 
-        applyCacheEnv(envMap, singleFileCache);
+        if (!nativeVulkan) {
+            applyCacheEnv(envMap, singleFileCache);
+        }
         envMap.put("vblank_mode", forceVsync ? "1" : "0");
         envMap.put("LIBRE_UNCAPPED_FPS", forceVsync ? "0" : "1");
         envMap.put("FORCE_VSYNC", forceVsync ? "1" : "0");
 
         if (nativeVulkan) {
-            // Native Vulkan backend (VulkanMod or MC 26.2+): talk directly to Vulkan driver without Zink/GL overrides
+            // Native Vulkan backend (VulkanMod or MC 26.2+): talk directly to Vulkan driver without Zink/Mesa overrides
             envMap.put("LIBRE_GRAPHICS_API", "vulkan");
             envMap.put("LIBRE_VULKANMOD_ICD_BYPASS", "1");
             if (mHasVulkanMod) {
                 envMap.put("LIBRE_VULKANMOD_ACTIVE", "1");
             }
-            envMap.remove("MESA_LOADER_DRIVER_OVERRIDE");
-            envMap.remove("MESA_GLSL_VERSION_OVERRIDE");
-            envMap.remove("MESA_GL_VERSION_OVERRIDE");
-            envMap.remove("MESA_EXTENSION_OVERRIDE");
-            envMap.remove("ZINK_DESCRIPTORS");
-            envMap.remove("ZINK_DEBUG");
-            envMap.remove("MESA_NO_ERROR");
-            envMap.remove("LIBGL_NOERROR");
-            envMap.remove("mesa_glthread");
-            envMap.remove("allow_higher_compat_version");
-            envMap.remove("allow_glsl_extension_directive_midshader");
-            envMap.remove("glsl_zero_init");
+            stripMesaAndZinkEnv(envMap);
         } else {
             // Universal Core 4.6 profile over Zink with 26.4 snapshots support
             envMap.remove("LIBRE_GRAPHICS_API");
@@ -203,15 +194,20 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             } else {
                 envMap.remove("TU_DEBUG");
             }
-            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            if (!nativeVulkan) {
+                envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            } else {
+                envMap.remove("MESA_VK_WSI_PRESENT_MODE");
+            }
             envMap.remove("FD_DEV_FEATURES");
         } else if (isMali) {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
-            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
             if (!nativeVulkan) {
+                envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
                 envMap.put("ZINK_DEBUG", "compact");
             } else {
+                envMap.remove("MESA_VK_WSI_PRESENT_MODE");
                 envMap.remove("ZINK_DEBUG");
             }
         } else if (isXclipse) {
@@ -219,23 +215,33 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             envMap.remove("TU_DEBUG");
             envMap.remove("ZINK_DEBUG");
             envMap.remove("RADV_DEBUG");
-            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            if (!nativeVulkan) {
+                envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            } else {
+                envMap.remove("MESA_VK_WSI_PRESENT_MODE");
+            }
         } else {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
-            envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            if (!nativeVulkan) {
+                envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
+            } else {
+                envMap.remove("MESA_VK_WSI_PRESENT_MODE");
+            }
         }
 
         // 512M (1024M on Xclipse IMR) Single-File Persistent Shader Cache (compat/list.txt overrides for DH/Voxy)
-        File cacheDir = Tools.DIR_CACHE;
-        if (cacheDir != null) {
-            File shaderDir = new File(cacheDir, "libre_shaders");
-            if (!shaderDir.exists()) shaderDir.mkdirs();
-            String cacheSize = isXclipse ? "1024M" : "512M";
-            envMap.put("MESA_GLSL_CACHE_DIR", shaderDir.getAbsolutePath());
-            envMap.put("MESA_SHADER_CACHE_DIR", shaderDir.getAbsolutePath());
-            envMap.put("MESA_SHADER_CACHE_MAX_SIZE", cacheSize);
-            envMap.put("MESA_GLSL_CACHE_MAX_SIZE", cacheSize);
+        if (!nativeVulkan) {
+            File cacheDir = Tools.DIR_CACHE;
+            if (cacheDir != null) {
+                File shaderDir = new File(cacheDir, "libre_shaders");
+                if (!shaderDir.exists()) shaderDir.mkdirs();
+                String cacheSize = isXclipse ? "1024M" : "512M";
+                envMap.put("MESA_GLSL_CACHE_DIR", shaderDir.getAbsolutePath());
+                envMap.put("MESA_SHADER_CACHE_DIR", shaderDir.getAbsolutePath());
+                envMap.put("MESA_SHADER_CACHE_MAX_SIZE", cacheSize);
+                envMap.put("MESA_GLSL_CACHE_MAX_SIZE", cacheSize);
+            }
         }
 
         // Apply Layer 2 compat manifest env overrides last so they are not clobbered by defaults
@@ -244,12 +250,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         }
 
         if (nativeVulkan) {
-            envMap.remove("MESA_LOADER_DRIVER_OVERRIDE");
-            envMap.remove("MESA_GL_VERSION_OVERRIDE");
-            envMap.remove("MESA_GLSL_VERSION_OVERRIDE");
-            envMap.remove("MESA_EXTENSION_OVERRIDE");
-            envMap.remove("ZINK_DESCRIPTORS");
-            envMap.remove("ZINK_DEBUG");
+            stripMesaAndZinkEnv(envMap);
         }
 
         // Re-apply explicit user settings so compat/list.txt cannot silently override them
@@ -272,11 +273,39 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
                 }
             }
         }
-        if (!singleFileCache) {
+        if (!nativeVulkan && !singleFileCache) {
             applyCacheEnv(envMap, false);
         }
         envMap.put("LIBREMOBILE_CAP_MASK", "0x" + Long.toHexString(effectiveCapMask));
         envMap.put("LIBREMOBILE_GLSL_PRECISION", glslPrecision ? "1" : "0");
+    }
+
+    private static void stripMesaAndZinkEnv(Map<String, String> envMap) {
+        String[] keys = new String[] {
+                "MESA_LOADER_DRIVER_OVERRIDE",
+                "MESA_GLSL_VERSION_OVERRIDE",
+                "MESA_GL_VERSION_OVERRIDE",
+                "MESA_EXTENSION_OVERRIDE",
+                "MESA_NO_ERROR",
+                "MESA_DISK_CACHE_SINGLE_FILE",
+                "MESA_DISK_CACHE_DISABLE",
+                "MESA_SHADER_CACHE_DISABLE",
+                "MESA_SHADER_CACHE_DIR",
+                "MESA_SHADER_CACHE_MAX_SIZE",
+                "MESA_GLSL_CACHE_DIR",
+                "MESA_GLSL_CACHE_MAX_SIZE",
+                "MESA_VK_WSI_PRESENT_MODE",
+                "ZINK_DESCRIPTORS",
+                "ZINK_DEBUG",
+                "LIBGL_NOERROR",
+                "mesa_glthread",
+                "allow_higher_compat_version",
+                "allow_glsl_extension_directive_midshader",
+                "glsl_zero_init"
+        };
+        for (String key : keys) {
+            envMap.remove(key);
+        }
     }
 
     private long getEffectiveCapabilityMask() {

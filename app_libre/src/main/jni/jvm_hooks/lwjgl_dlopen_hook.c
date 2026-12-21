@@ -380,25 +380,16 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
                 }
             }
 
-            // 3. Known aliases for other libraries (vma, SDL)
-            if(handle == NULL && (strstr(baseName, "vma") != NULL || strstr(baseName, "lwjgl_vma") != NULL)) {
-                snprintf(pathBuf, sizeof(pathBuf), "%s/liblwjgl_vma.so", nativeLibDir);
-                handle = mojo_try_dlopen(pathBuf, mode);
-                if(handle == NULL) {
-                    snprintf(pathBuf, sizeof(pathBuf), "%s/libvma.so", nativeLibDir);
-                    handle = mojo_try_dlopen(pathBuf, mode);
-                }
-            }
+            // 3. Known aliases for other libraries (SDL)
             if(handle == NULL && (strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL)) {
                 snprintf(pathBuf, sizeof(pathBuf), "%s/libSDL3.so", nativeLibDir);
                 handle = mojo_try_dlopen(pathBuf, mode);
             }
         }
 
-        // 4. Global process fallback for other bootstrap libraries (excluding shaderc and spvc)
+        // 4. Global process fallback for other bootstrap libraries (excluding shaderc, spvc, and vma)
         if(handle == NULL) {
-            if(strstr(baseName, "vma") != NULL || strstr(baseName, "lwjgl_vma") != NULL ||
-               strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL) {
+            if(strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL) {
                 handle = dlopen(NULL, RTLD_NOW);
                 if(handle != NULL) {
                     printf("LWJGL linkerhook: fell back to global handle for %s\n", filename);

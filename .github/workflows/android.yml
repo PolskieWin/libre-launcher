@@ -167,6 +167,38 @@ jobs:
             rm -rf "$WORKDIR"
           fi
 
+      - name: Get LWJGL 3.3.3 VMA (arm64 + arm32)
+        run: |
+          set -euo pipefail
+          mkdir -p app_libre/libs
+          if [ ! -f app_libre/libs/lwjgl-vma-333.aar ]; then
+            VMA64_URL="https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-natives-linux-arm64-3.3.3.jar"
+            VMA64_SHA256="59cd5c001f2968722970932d4088788ab63c1696eb7ef81089ad0111b122bb40"
+            VMA32_URL="https://github.com/MojoLauncher/unilwjgl3-builder/releases/download/v3.3.3-r6/lwjgl-vma-natives-linux-arm32-3.3.3.jar"
+            VMA32_SHA256="f311bd36f3cddb19428f0a81aa4abedd6def759ba9b3b1b152a68840d47bfd55"
+            WORKDIR="${RUNNER_TEMP:-/tmp}/vma333_aar_build"
+            rm -rf "$WORKDIR"
+            mkdir -p "$WORKDIR/arm64" "$WORKDIR/arm32" "$WORKDIR/jni/arm64-v8a" "$WORKDIR/jni/armeabi-v7a" "$WORKDIR/emptyjar/META-INF"
+            curl -fsSL -o "$WORKDIR/vma64.jar" "$VMA64_URL"
+            echo "$VMA64_SHA256  $WORKDIR/vma64.jar" | sha256sum -c -
+            curl -fsSL -o "$WORKDIR/vma32.jar" "$VMA32_URL"
+            echo "$VMA32_SHA256  $WORKDIR/vma32.jar" | sha256sum -c -
+            unzip -q "$WORKDIR/vma64.jar" "linux/arm64/org/lwjgl/vma/liblwjgl_vma.so" -d "$WORKDIR/arm64"
+            unzip -q "$WORKDIR/vma32.jar" "linux/arm32/org/lwjgl/vma/liblwjgl_vma.so" -d "$WORKDIR/arm32"
+            cp "$WORKDIR/arm64/linux/arm64/org/lwjgl/vma/liblwjgl_vma.so" "$WORKDIR/jni/arm64-v8a/liblwjgl_vma_333.so"
+            cp "$WORKDIR/arm32/linux/arm32/org/lwjgl/vma/liblwjgl_vma.so" "$WORKDIR/jni/armeabi-v7a/liblwjgl_vma_333.so"
+            cat > "$WORKDIR/AndroidManifest.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="org.libre.launcher.lwjgl.vma333">
+          </manifest>
+          EOF
+            printf 'Manifest-Version: 1.0\n' > "$WORKDIR/emptyjar/META-INF/MANIFEST.MF"
+            ( cd "$WORKDIR/emptyjar" && zip -q -X ../classes.jar META-INF/MANIFEST.MF )
+            ( cd "$WORKDIR" && zip -qr -X "$GITHUB_WORKSPACE/app_libre/libs/lwjgl-vma-333.aar" AndroidManifest.xml classes.jar jni )
+            rm -rf "$WORKDIR"
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

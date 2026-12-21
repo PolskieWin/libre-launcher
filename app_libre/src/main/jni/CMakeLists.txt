@@ -159,28 +159,6 @@ target_link_libraries(mobileglues_info_getter
         dl
 )
 
-# ------ LWJGL 3.4.3 / Minecraft 26.3+ Native Libraries (vma) ------
-
-add_library(lwjgl_vma SHARED
-        vma/vma_shim.c
-)
-set_target_properties(lwjgl_vma PROPERTIES
-        OUTPUT_NAME "lwjgl_vma"
-)
-target_compile_options(lwjgl_vma PRIVATE -Oz -fdata-sections -ffunction-sections)
-target_link_options(lwjgl_vma PRIVATE -Wl,--gc-sections -Wl,--strip-all)
-target_link_libraries(lwjgl_vma PRIVATE log)
-
-add_library(vma SHARED
-        vma/vma_shim.c
-)
-set_target_properties(vma PROPERTIES
-        OUTPUT_NAME "vma"
-)
-target_compile_options(vma PRIVATE -Oz -fdata-sections -ffunction-sections)
-target_link_options(vma PRIVATE -Wl,--gc-sections -Wl,--strip-all)
-target_link_libraries(vma PRIVATE log)
-
 # ------ LWJGL 3.4.3 / Minecraft 26.3+ Native Libraries (shaderc) ------
 
 if(NOT DEFINED ANDROID_NDK)
