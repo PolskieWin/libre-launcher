@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <dlfcn.h>
 #include <stdint.h>
 #include <math.h>
@@ -1286,6 +1287,328 @@ static inline void ensure_initialized() {
     pthread_once(&s_init_once, init_libremobile_pointers_internal);
 }
 
+static bool str_starts_with_ci(const char* s, const char* prefix) {
+    if (!s || !prefix) return false;
+    while (*prefix != '\0') {
+        if (*s == '\0') return false;
+        if (tolower(static_cast<unsigned char>(*s)) !=
+            tolower(static_cast<unsigned char>(*prefix))) {
+            return false;
+        }
+        ++s;
+        ++prefix;
+    }
+    return true;
+}
+
+static bool str_equals_ci_n(const char* s, size_t len, const char* lit) {
+    size_t l = strlen(lit);
+    if (len != l) return false;
+    for (size_t i = 0; i < l; ++i) {
+        if (tolower(static_cast<unsigned char>(s[i])) !=
+            tolower(static_cast<unsigned char>(lit[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool str_starts_with_ci_n(const char* s, size_t len, const char* lit) {
+    size_t l = strlen(lit);
+    if (len < l) return false;
+    for (size_t i = 0; i < l; ++i) {
+        if (tolower(static_cast<unsigned char>(s[i])) !=
+            tolower(static_cast<unsigned char>(lit[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool str_contains_ci_n(const char* s, size_t len, const char* needle) {
+    size_t nlen = strlen(needle);
+    if (nlen == 0) return true;
+    if (len < nlen) return false;
+    for (size_t i = 0; i + nlen <= len; ++i) {
+        bool match = true;
+        for (size_t j = 0; j < nlen; ++j) {
+            if (tolower(static_cast<unsigned char>(s[i + j])) !=
+                tolower(static_cast<unsigned char>(needle[j]))) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+static void trim_inplace(char* s) {
+    if (!s) return;
+    size_t start = 0;
+    while (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n') {
+        ++start;
+    }
+    size_t len = strlen(s + start);
+    while (len > 0) {
+        char c = s[start + len - 1];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            --len;
+        } else {
+            break;
+        }
+    }
+    if (start > 0 && len > 0) {
+        memmove(s, s + start, len);
+    }
+    s[len] = '\0';
+}
+
+static void extract_vulkan_version_token(const char* raw_c, char* out, size_t out_cap) {
+    if (!out || out_cap == 0) return;
+    out[0] = '\0';
+    if (!raw_c) return;
+
+    size_t raw_len = strlen(raw_c);
+    size_t best_ver_len = 0;
+    const char* best_ver_start = NULL;
+
+    for (size_t i = 0; i + 7 < raw_len; ++i) {
+        if (!str_starts_with_ci_n(raw_c + i, raw_len - i, "Vulkan ")) continue;
+        const char* p = raw_c + i + 7;
+        while (*p == ' ' || *p == '\t') ++p;
+        if (!isdigit(static_cast<unsigned char>(*p))) continue;
+        const char* vstart = p;
+        while (isdigit(static_cast<unsigned char>(*p))) ++p;
+        while (*p == '.' && isdigit(static_cast<unsigned char>(p[1]))) {
+            ++p;
+            while (isdigit(static_cast<unsigned char>(*p))) ++p;
+        }
+        size_t vlen = static_cast<size_t>(p - vstart);
+        if (vlen > best_ver_len) {
+            best_ver_len = vlen;
+            best_ver_start = vstart;
+        }
+    }
+
+    if (best_ver_start && best_ver_len > 0) {
+        size_t max_v = (out_cap > 8) ? (out_cap - 8) : 0;
+        if (best_ver_len > max_v) best_ver_len = max_v;
+        snprintf(out, out_cap, "Vulkan %.*s", static_cast<int>(best_ver_len), best_ver_start);
+    }
+}
+
+static void format_short_gl_renderer(const char* raw_c, char* out, size_t out_cap) {
+    if (!out || out_cap == 0) return;
+    if (!raw_c || raw_c[0] == '\0') {
+        snprintf(out, out_cap, "LibreMobile-%s", LIBREMOBILE_BRAND_VERSION);
+        return;
+    }
+
+    char vk_ver[48];
+    extract_vulkan_version_token(raw_c, vk_ver, sizeof(vk_ver));
+
+    char work[512];
+    snprintf(work, sizeof(work), "%s", raw_c);
+    trim_inplace(work);
+
+    if (strncmp(work, "LibreMobile-", 12) == 0) {
+        const char* pipe = strstr(work, " | ");
+        if (pipe) {
+            size_t tail_len = strlen(pipe + 3);
+            memmove(work, pipe + 3, tail_len + 1);
+            trim_inplace(work);
+        } else {
+            snprintf(out, out_cap, "%s", work);
+            return;
+        }
+    }
+
+    if (str_starts_with_ci(work, "zink ")) {
+        size_t wlen = strlen(work);
+        const char* first_open = strchr(work, '(');
+        if (first_open && wlen > 0 && work[wlen - 1] == ')') {
+            const char* last_close = work + wlen - 1;
+            if (last_close > first_open + 1) {
+                size_t inner_len = static_cast<size_t>(last_close - (first_open + 1));
+                memmove(work, first_open + 1, inner_len);
+                work[inner_len] = '\0';
+                trim_inplace(work);
+            }
+        }
+    }
+
+    static const char* const kDriverTags[] = {
+        "_PROPRIETARY",
+        "MESA_",
+        "MALI_",
+        "QUALCOMM_",
+        "SAMSUNG_",
+        "RADV_",
+        "TURNIP",
+        "LLVMPIPE",
+        "ZINK"
+    };
+
+    while (true) {
+        size_t wlen = strlen(work);
+        if (wlen == 0 || work[wlen - 1] != ')') break;
+
+        int depth = 0;
+        size_t open_idx = wlen;
+        for (size_t i = wlen; i > 0; --i) {
+            char c = work[i - 1];
+            if (c == ')') {
+                ++depth;
+            } else if (c == '(') {
+                --depth;
+                if (depth == 0) {
+                    open_idx = i - 1;
+                    break;
+                }
+            }
+        }
+        if (open_idx >= wlen) break;
+
+        size_t prefix_len = open_idx;
+        while (prefix_len > 0 && (work[prefix_len - 1] == ' ' || work[prefix_len - 1] == '\t')) {
+            --prefix_len;
+        }
+        if (prefix_len == 0) break;
+
+        const char* inner = work + open_idx + 1;
+        size_t inner_len = (wlen - 1) - (open_idx + 1);
+        while (inner_len > 0 && (inner[0] == ' ' || inner[0] == '\t')) {
+            ++inner;
+            --inner_len;
+        }
+        while (inner_len > 0 && (inner[inner_len - 1] == ' ' || inner[inner_len - 1] == '\t')) {
+            --inner_len;
+        }
+
+        bool strip = str_contains_ci_n(inner, inner_len, "Vulkan ");
+        if (!strip) {
+            for (const char* tag : kDriverTags) {
+                if (str_contains_ci_n(inner, inner_len, tag)) {
+                    strip = true;
+                    break;
+                }
+            }
+        }
+        if (!strip && inner_len >= prefix_len) {
+            bool dup = true;
+            for (size_t i = 0; i < prefix_len; ++i) {
+                if (tolower(static_cast<unsigned char>(inner[i])) !=
+                    tolower(static_cast<unsigned char>(work[i]))) {
+                    dup = false;
+                    break;
+                }
+            }
+            if (dup) strip = true;
+        }
+
+        if (!strip) break;
+        work[prefix_len] = '\0';
+        trim_inplace(work);
+    }
+
+    if (work[0] == '\0') {
+        snprintf(work, sizeof(work), "%s", raw_c);
+        trim_inplace(work);
+    }
+
+    if (vk_ver[0] != '\0' && strcasestr(work, "Vulkan ") == NULL) {
+        snprintf(out, out_cap, "%s (%s)", work, vk_ver);
+    } else {
+        snprintf(out, out_cap, "%s", work);
+    }
+}
+
+static void format_short_gl_version(const char* raw_c, bool force_core_330, char* out, size_t out_cap) {
+    if (!out || out_cap == 0) return;
+    if (!raw_c || raw_c[0] == '\0') {
+        snprintf(out, out_cap, "%s LibreMobile-%s",
+                 force_core_330 ? "3.3.0" : "4.6.0", LIBREMOBILE_BRAND_VERSION);
+        return;
+    }
+
+    char lead_ver[32];
+    const char* rest = raw_c;
+    if (raw_c[0] >= '0' && raw_c[0] <= '9') {
+        size_t i = 0;
+        while (raw_c[i] != '\0' && raw_c[i] != ' ' && raw_c[i] != '\t' && i < sizeof(lead_ver) - 1) {
+            lead_ver[i] = raw_c[i];
+            ++i;
+        }
+        lead_ver[i] = '\0';
+        rest = raw_c + i;
+        while (*rest == ' ' || *rest == '\t') ++rest;
+    } else {
+        snprintf(lead_ver, sizeof(lead_ver), "%s", force_core_330 ? "3.3.0" : "4.6.0");
+    }
+
+    char detail[256];
+    size_t dw = 0;
+    bool pending_space = false;
+    const char* p = rest;
+    while (*p != '\0') {
+        if (*p == ' ' || *p == '\t') {
+            if (dw > 0) pending_space = true;
+            ++p;
+            continue;
+        }
+        if (*p == '(') {
+            int depth = 0;
+            const char* q = p;
+            while (*q != '\0') {
+                if (*q == '(') ++depth;
+                else if (*q == ')') {
+                    --depth;
+                    if (depth == 0) break;
+                }
+                ++q;
+            }
+            if (*q == ')') {
+                const char* inner = p + 1;
+                size_t inner_len = static_cast<size_t>(q - inner);
+                while (inner_len > 0 && (inner[0] == ' ' || inner[0] == '\t')) {
+                    ++inner;
+                    --inner_len;
+                }
+                while (inner_len > 0 && (inner[inner_len - 1] == ' ' || inner[inner_len - 1] == '\t')) {
+                    --inner_len;
+                }
+                bool drop = str_equals_ci_n(inner, inner_len, "Core Profile") ||
+                            str_equals_ci_n(inner, inner_len, "Compatibility Profile") ||
+                            str_starts_with_ci_n(inner, inner_len, "git-") ||
+                            str_starts_with_ci_n(inner, inner_len, "git ");
+                if (drop) {
+                    p = q + 1;
+                    continue;
+                }
+            }
+        }
+        if (pending_space && dw + 1 < sizeof(detail)) {
+            detail[dw++] = ' ';
+            pending_space = false;
+        }
+        if (dw + 1 < sizeof(detail)) {
+            detail[dw++] = *p;
+        }
+        ++p;
+    }
+    while (dw > 0 && (detail[dw - 1] == ' ' || detail[dw - 1] == '\t')) {
+        --dw;
+    }
+    detail[dw] = '\0';
+
+    if (detail[0] != '\0') {
+        snprintf(out, out_cap, "%s LibreMobile-%s (%s)", lead_ver, LIBREMOBILE_BRAND_VERSION, detail);
+    } else {
+        snprintf(out, out_cap, "%s LibreMobile-%s", lead_ver, LIBREMOBILE_BRAND_VERSION);
+    }
+}
+
 extern "C" __attribute__((visibility("default")))
 const unsigned char* libre_glGetString(unsigned int name) {
     ensure_initialized();
@@ -1341,16 +1664,8 @@ const unsigned char* libre_glGetString(unsigned int name) {
             if (strcasestr(raw_c, "Xclipse") != NULL || strcasestr(raw_c, "AMD") != NULL || strcasestr(raw_c, "Samsung") != NULL) {
                 s_is_xclipse_gpu.store(true, std::memory_order_release);
             }
-            if (strstr(raw_c, "LibreMobile-") != NULL) {
-                snprintf(s_branded_renderer, sizeof(s_branded_renderer), "%s", raw_c);
-            } else {
-                snprintf(s_branded_renderer, sizeof(s_branded_renderer),
-                         "LibreMobile-%s (%s)", LIBREMOBILE_BRAND_VERSION, raw_c);
-            }
-        } else {
-            snprintf(s_branded_renderer, sizeof(s_branded_renderer),
-                     "LibreMobile-%s", LIBREMOBILE_BRAND_VERSION);
         }
+        format_short_gl_renderer(raw_c, s_branded_renderer, sizeof(s_branded_renderer));
         pthread_mutex_unlock(&s_branding_mutex);
         return (const unsigned char*)s_branded_renderer;
     }
@@ -1358,21 +1673,9 @@ const unsigned char* libre_glGetString(unsigned int name) {
     if (s_libre_mobile_active && name == GL_VERSION && raw != NULL) {
         const char* raw_c = (const char*)raw;
         if (raw_c[0] != '\0' && strstr(raw_c, "LibreMobile-") == NULL) {
-            // Preserve leading numeric OpenGL version token for LWJGL 3 / Sodium / Iris parsers
-            char lead_ver[32] = "4.6.0";
-            if (raw_c[0] >= '0' && raw_c[0] <= '9') {
-                size_t i = 0;
-                while (raw_c[i] != '\0' && raw_c[i] != ' ' && i < sizeof(lead_ver) - 1) {
-                    lead_ver[i] = raw_c[i];
-                    i++;
-                }
-                lead_ver[i] = '\0';
-            } else if (s_capability_mask.load(std::memory_order_acquire) & CAP_FORCE_CORE_PROFILE_330) {
-                snprintf(lead_ver, sizeof(lead_ver), "3.3.0");
-            }
+            bool force_core_330 = (s_capability_mask.load(std::memory_order_acquire) & CAP_FORCE_CORE_PROFILE_330) != 0;
             pthread_mutex_lock(&s_branding_mutex);
-            snprintf(s_branded_version, sizeof(s_branded_version),
-                     "%s LibreMobile-%s (%s)", lead_ver, LIBREMOBILE_BRAND_VERSION, raw_c);
+            format_short_gl_version(raw_c, force_core_330, s_branded_version, sizeof(s_branded_version));
             pthread_mutex_unlock(&s_branding_mutex);
             return (const unsigned char*)s_branded_version;
         }
