@@ -16,7 +16,12 @@ void libre_glTexImage2D(unsigned int target, int level, int internalformat, int 
 void libre_glTexImage3D(unsigned int target, int level, int internalformat, int width, int height, int depth, int border, unsigned int format, unsigned int type, const void* pixels);
 void libre_glGetTexLevelParameteriv(unsigned int target, int level, unsigned int pname, int* params);
 void libre_glGetTexLevelParameterfv(unsigned int target, int level, unsigned int pname, float* params);
+void libre_glBindFramebuffer(unsigned int target, unsigned int framebuffer);
+void libre_glDeleteFramebuffers(int n, const unsigned int* framebuffers);
+void libre_glPopAttrib(void);
+void libre_tbdr_invalidate_if_default_fbo(void);
 void* libre_eglGetProcAddress(const char* procname);
+unsigned int libre_eglMakeCurrent(void* dpy, void* draw, void* read, void* ctx);
 void libre_adpf_report_swap();
 
 JNIEXPORT jboolean JNICALL

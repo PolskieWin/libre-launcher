@@ -62,12 +62,40 @@ static void create_affinity_set() {
     CPU_ZERO(&bigcore_affinity_set);
     unsigned int set_count = 0;
 
-    // Select all performance + prime cores (strictly above efficiency min_freq).
-    // Avoids the midpoint trap on 1+3+4 Snapdragon & MediaTek Dimensity SoCs where
-    // (min+max)/2 can exclude the 3 big cores and pin everything to 1 prime core.
+    // Select Prime + Big cores:
+    // - On >= 4-tier SoCs (e.g. Exynos 2400 1+2+3+4, Snapdragon 8 Gen 3 1+3+2+2),
+    //   use the top 2 tiers so the Render thread avoids slower mid cores.
+    // - On 2/3-tier SoCs (e.g. 1+3+4, 2+6, 4+4), keep all cores strictly above min_freq.
     if (min_freq != ~0UL && max_freq > min_freq) {
+        unsigned long tiers[MAX_CORES];
+        unsigned int tier_count = 0;
+        memset(tiers, 0, sizeof(tiers));
         for(unsigned int i = 0; i < corecnt; i++) {
-            if(core_freq[i] > min_freq) {
+            unsigned long f = core_freq[i];
+            if (f == 0) continue;
+            bool exists = false;
+            for (unsigned int t = 0; t < tier_count; t++) {
+                if (tiers[t] == f) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists && tier_count < MAX_CORES) {
+                tiers[tier_count++] = f;
+            }
+        }
+        for (unsigned int i = 1; i < tier_count; i++) {
+            unsigned long key = tiers[i];
+            int j = (int)i - 1;
+            while (j >= 0 && tiers[j] < key) {
+                tiers[j + 1] = tiers[j];
+                j--;
+            }
+            tiers[j + 1] = key;
+        }
+        unsigned long floor_freq = (tier_count >= 4) ? tiers[1] : (min_freq + 1);
+        for(unsigned int i = 0; i < corecnt; i++) {
+            if(core_freq[i] >= floor_freq) {
                 CPU_SET(i, &bigcore_affinity_set);
                 set_count++;
             }

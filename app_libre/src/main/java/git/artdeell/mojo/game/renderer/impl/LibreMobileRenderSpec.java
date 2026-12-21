@@ -174,23 +174,25 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         } else if (isXclipse) {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
+            envMap.remove("ZINK_DEBUG");
+            envMap.remove("RADV_DEBUG");
             envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
-            envMap.put("RADV_DEBUG", "nocompact");
         } else {
             envMap.remove("FD_DEV_FEATURES");
             envMap.remove("TU_DEBUG");
             envMap.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
         }
 
-        // 512M High-Performance Single-File Persistent Shader Cache (compat/list.txt overrides to 1G for DH/Voxy)
+        // 512M (1024M on Xclipse IMR) Single-File Persistent Shader Cache (compat/list.txt overrides for DH/Voxy)
         File cacheDir = Tools.DIR_CACHE;
         if (cacheDir != null) {
             File shaderDir = new File(cacheDir, "libre_shaders");
             if (!shaderDir.exists()) shaderDir.mkdirs();
+            String cacheSize = isXclipse ? "1024M" : "512M";
             envMap.put("MESA_GLSL_CACHE_DIR", shaderDir.getAbsolutePath());
             envMap.put("MESA_SHADER_CACHE_DIR", shaderDir.getAbsolutePath());
-            envMap.put("MESA_SHADER_CACHE_MAX_SIZE", "512M");
-            envMap.put("MESA_GLSL_CACHE_MAX_SIZE", "512M");
+            envMap.put("MESA_SHADER_CACHE_MAX_SIZE", cacheSize);
+            envMap.put("MESA_GLSL_CACHE_MAX_SIZE", cacheSize);
         }
 
         // Apply Layer 2 compat manifest env overrides last so they are not clobbered by defaults

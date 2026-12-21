@@ -28,7 +28,12 @@ extern void libre_glTexImage2D(unsigned int target, int level, int internalforma
 extern void libre_glTexImage3D(unsigned int target, int level, int internalformat, int width, int height, int depth, int border, unsigned int format, unsigned int type, const void* pixels);
 extern void libre_glGetTexLevelParameteriv(unsigned int target, int level, unsigned int pname, int* params);
 extern void libre_glGetTexLevelParameterfv(unsigned int target, int level, unsigned int pname, float* params);
+extern void libre_glBindFramebuffer(unsigned int target, unsigned int framebuffer);
+extern void libre_glDeleteFramebuffers(int n, const unsigned int* framebuffers);
+extern void libre_glPopAttrib(void);
+extern void libre_tbdr_invalidate_if_default_fbo(void);
 extern void* libre_eglGetProcAddress(const char *procname);
+extern unsigned int libre_eglMakeCurrent(void* dpy, void* draw, void* read, void* ctx);
 extern void libre_on_present_swap(void);
 extern void libre_swap_scope_enter(void);
 extern void libre_swap_scope_exit(void);
@@ -91,6 +96,19 @@ static void* libre_intercept_gl_proc(const char* procname) {
     if (strcmp(procname, "glGetTexLevelParameterfv") == 0) {
         return (void*)libre_glGetTexLevelParameterfv;
     }
+    if (strcmp(procname, "glBindFramebuffer") == 0) {
+        return (void*)libre_glBindFramebuffer;
+    }
+    if (strcmp(procname, "glDeleteFramebuffers") == 0 ||
+        strcmp(procname, "glDeleteFramebuffersEXT") == 0) {
+        return (void*)libre_glDeleteFramebuffers;
+    }
+    if (strcmp(procname, "glPopAttrib") == 0) {
+        return (void*)libre_glPopAttrib;
+    }
+    if (strcmp(procname, "eglMakeCurrent") == 0) {
+        return (void*)libre_eglMakeCurrent;
+    }
     if (strcmp(procname, "glDispatchCompute") == 0 ||
         strcmp(procname, "glBlitFramebuffer") == 0 ||
         strcmp(procname, "glLineWidth") == 0 ||
@@ -115,6 +133,9 @@ static void* libre_SDL_GL_GetProcAddress(const char* procname) {
 }
 
 static void libre_glfwSwapBuffers(void* window) {
+    if (is_libremobile_env_active()) {
+        libre_tbdr_invalidate_if_default_fbo();
+    }
     libre_swap_scope_enter();
     if (s_orig_glfwSwapBuffers) {
         s_orig_glfwSwapBuffers(window);
@@ -137,6 +158,9 @@ static void libre_glfwSwapInterval(int interval) {
 }
 
 static bool libre_SDL_GL_SwapWindow(void* window) {
+    if (is_libremobile_env_active()) {
+        libre_tbdr_invalidate_if_default_fbo();
+    }
     libre_swap_scope_enter();
     bool ok = false;
     if (s_orig_SDL_GL_SwapWindow) {
@@ -639,6 +663,19 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
         }
         if(strcmp(name, "glGetTexLevelParameterfv") == 0) {
             return (jlong)(uintptr_t) libre_glGetTexLevelParameterfv;
+        }
+        if(strcmp(name, "glBindFramebuffer") == 0) {
+            return (jlong)(uintptr_t) libre_glBindFramebuffer;
+        }
+        if(strcmp(name, "glDeleteFramebuffers") == 0 ||
+           strcmp(name, "glDeleteFramebuffersEXT") == 0) {
+            return (jlong)(uintptr_t) libre_glDeleteFramebuffers;
+        }
+        if(strcmp(name, "glPopAttrib") == 0) {
+            return (jlong)(uintptr_t) libre_glPopAttrib;
+        }
+        if(strcmp(name, "eglMakeCurrent") == 0) {
+            return (jlong)(uintptr_t) libre_eglMakeCurrent;
         }
     }
 
