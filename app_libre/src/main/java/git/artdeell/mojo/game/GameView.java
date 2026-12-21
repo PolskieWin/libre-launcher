@@ -12,12 +12,14 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Build;
 import android.util.AttributeSet;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
 import androidx.annotation.RequiresApi;
@@ -70,6 +72,9 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     private int mCustomWidth = 0;
     private int mCustomHeight = 0;
     private boolean mForceSurfaceUpdate = false;
+    private Runnable mResolutionChangedListener = null;
+    private ViewTreeObserver.OnGlobalLayoutListener mOneShotLayoutListener = null;
+    private boolean mInitialLayoutApplied = false;
     double cursorRatioX = 0;
     double cursorRatioY = 0;
 
@@ -114,10 +119,47 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         if (Tools.isAndroid8OrHigher()) setUpPointerCapture();
         mInGUIProcessor.setAbstractTouchpad(mCursorView);
         mRefreshOnly = isAlreadyRunning;
+        updateResolutionState(0, 0);
         mSurface = mSurfaceProvider.create(getContext(), this);
         this.addView(mSurface);
         this.mCursorView.bringToFront();
+        installOneShotGlobalLayoutFallback();
         this.requestFocus();
+    }
+
+    public void setResolutionChangedListener(Runnable listener) {
+        mResolutionChangedListener = listener;
+    }
+
+    private void installOneShotGlobalLayoutFallback() {
+        if (mInitialLayoutApplied) return;
+        removeOneShotGlobalLayoutFallback();
+        mOneShotLayoutListener = new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                if (getWidth() > 0 && getHeight() > 0) {
+                    removeOneShotGlobalLayoutFallback();
+                    mInitialLayoutApplied = true;
+                    reapplyCurrentResolution();
+                }
+            }
+        };
+        getViewTreeObserver().addOnGlobalLayoutListener(mOneShotLayoutListener);
+    }
+
+    private void removeOneShotGlobalLayoutFallback() {
+        if (mOneShotLayoutListener == null) return;
+        ViewTreeObserver vto = getViewTreeObserver();
+        if (vto != null && vto.isAlive()) {
+            vto.removeOnGlobalLayoutListener(mOneShotLayoutListener);
+        }
+        mOneShotLayoutListener = null;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeOneShotGlobalLayoutFallback();
+        super.onDetachedFromWindow();
     }
 
     /**
@@ -299,45 +341,58 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         }
         mCustomWidth = width;
         mCustomHeight = height;
-        mForceSurfaceUpdate = true;
-        refreshSize(true);
-        if (PLATFORM != null) {
-            PLATFORM.surfaceUpdated();
-        }
+        applyResolution(true, true);
     }
 
     /** Restore native/scaler resolution live without restarting the game. */
     public void clearCustomResolution() {
         mCustomWidth = 0;
         mCustomHeight = 0;
-        mForceSurfaceUpdate = true;
-        refreshSize(true);
-        if (PLATFORM != null) {
-            PLATFORM.surfaceUpdated();
-        }
+        applyResolution(true, true);
     }
 
     public boolean hasCustomResolution() {
         return mCustomWidth > 0 && mCustomHeight > 0;
     }
 
-    /** Same as refreshSize, but allows you to force an immediate size update **/
-    public void refreshSize(boolean immediate) {
-        if(isInLayout() && !immediate) {
-            post(this::refreshSize);
-            return;
-        }
-        int viewW = getWidth();
-        int viewH = getHeight();
-        if (viewW < 1 || viewH < 1) {
-            return;
-        }
+    /** Re-apply the active resolution (including surface buffer size) and notify the backend. */
+    public void reapplyCurrentResolution() {
+        applyResolution(true, true);
+    }
+
+    /** One-shot sync triggered once Platform switches from DummyBackend to GLFW/SDL. */
+    public void onPlatformBackendReady() {
+        applyResolution(true, true);
+    }
+
+    private boolean updateResolutionState(int fallbackViewW, int fallbackViewH) {
+        int viewW = getWidth() > 0 ? getWidth() : fallbackViewW;
+        int viewH = getHeight() > 0 ? getHeight() : fallbackViewH;
+
         int newWidth;
         int newHeight;
         if (mCustomWidth > 0 && mCustomHeight > 0) {
-            newWidth = Math.max(320, Math.min(mCustomWidth, viewW * 2));
-            newHeight = Math.max(240, Math.min(mCustomHeight, viewH * 2));
+            int refW = viewW;
+            int refH = viewH;
+            DisplayMetrics dm = Tools.currentDisplayMetrics;
+            if (refW < 1 || refH < 1) {
+                if (dm != null && dm.widthPixels > 0 && dm.heightPixels > 0) {
+                    refW = Math.max(dm.widthPixels, dm.heightPixels);
+                    refH = Math.min(dm.widthPixels, dm.heightPixels);
+                } else {
+                    refW = mCustomWidth;
+                    refH = mCustomHeight;
+                }
+            } else if (refW < refH && dm != null && dm.widthPixels > 0 && dm.heightPixels > 0) {
+                refW = Math.max(refW, Math.max(dm.widthPixels, dm.heightPixels));
+                refH = Math.max(refH, Math.min(dm.widthPixels, dm.heightPixels));
+            }
+            newWidth = Math.max(320, Math.min(mCustomWidth, refW * 2));
+            newHeight = Math.max(240, Math.min(mCustomHeight, refH * 2));
         } else {
+            if (viewW < 1 || viewH < 1) {
+                return false;
+            }
             // Use the width and height of the View instead of display dimensions to avoid
             // getting squiched/stretched due to inconsistencies between the layout and
             // screen dimensions.
@@ -346,33 +401,61 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         }
         if (newHeight < 1 || newWidth < 1) {
             Log.e("MGLSurface", String.format("Impossible resolution : %dx%d", newWidth, newHeight));
-            return;
+            return false;
         }
         boolean sizeChanged = (newWidth != windowWidth || newHeight != windowHeight);
         windowWidth = newWidth;
         windowHeight = newHeight;
 
-        sCurrentViewWidth = viewW;
-        sCurrentViewHeight = viewH;
+        if (viewW > 0 && viewH > 0) {
+            sCurrentViewWidth = viewW;
+            sCurrentViewHeight = viewH;
 
-        // Update cursor ratio values and stretched touch scale state
-        // Mouse events are sent in the full view coordinate space, the game accepts them only in the window space
-        this.cursorRatioX = (double) viewW / windowWidth;
-        this.cursorRatioY = (double) viewH / windowHeight;
-        org.libre.launcher.TouchScaleState.update(windowWidth, windowHeight, viewW, viewH);
+            // Update cursor ratio values and stretched touch scale state
+            // Mouse events are sent in the full view coordinate space, the game accepts them only in the window space
+            this.cursorRatioX = (double) viewW / windowWidth;
+            this.cursorRatioY = (double) viewH / windowHeight;
+            org.libre.launcher.TouchScaleState.update(windowWidth, windowHeight, viewW, viewH);
+        }
 
-        if(mSurface == null){
-            Log.w("MGLSurface", "Attempt to refresh size on null surface");
+        android.view.Display display = (mSurface != null) ? mSurface.getDisplay() : getDisplay();
+        if (display != null) {
+            windowRate = display.getRefreshRate();
+        }
+        try {
+            MojoExec.setDisplayParams(windowWidth, windowHeight, windowRate);
+        } catch (UnsatisfiedLinkError ignored) {}
+        return sizeChanged;
+    }
+
+    private void applyResolution(boolean forceSurfaceUpdate, boolean notifyPlatform) {
+        boolean sizeChanged = updateResolutionState(0, 0);
+        if (windowWidth <= 0 || windowHeight <= 0) {
             return;
         }
-        if (mSurface.getDisplay() != null) {
-            windowRate = mSurface.getDisplay().getRefreshRate();
+        if (mSurface != null) {
+            if (sizeChanged || forceSurfaceUpdate || mForceSurfaceUpdate) {
+                mForceSurfaceUpdate = false;
+                mSurfaceProvider.updateSize();
+            }
+        } else if (forceSurfaceUpdate || sizeChanged) {
+            mForceSurfaceUpdate = true;
         }
-        MojoExec.setDisplayParams(windowWidth, windowHeight, windowRate);
-        if (sizeChanged || mForceSurfaceUpdate) {
-            mForceSurfaceUpdate = false;
-            mSurfaceProvider.updateSize();
+        if (notifyPlatform && PLATFORM != null) {
+            PLATFORM.surfaceUpdated();
         }
+        if ((sizeChanged || forceSurfaceUpdate) && mResolutionChangedListener != null) {
+            mResolutionChangedListener.run();
+        }
+    }
+
+    /** Same as refreshSize, but allows you to force an immediate size update **/
+    public void refreshSize(boolean immediate) {
+        if(isInLayout() && !immediate) {
+            post(this::refreshSize);
+            return;
+        }
+        applyResolution(false, false);
     }
 
     @Override
@@ -383,7 +466,7 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         if (changed || w != mLastWidth || h != mLastHeight) {
             mLastWidth = w;
             mLastHeight = h;
-            refreshSize(true);
+            applyResolution(hasCustomResolution(), true);
         }
     }
 
@@ -393,7 +476,7 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         if (w != oldw || h != oldh) {
             mLastWidth = w;
             mLastHeight = h;
-            refreshSize(true);
+            applyResolution(hasCustomResolution(), true);
         }
     }
 
@@ -442,6 +525,11 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     }
 
     @Override
+    public void onPrepareSurfaceSize(int fallbackWidth, int fallbackHeight) {
+        updateResolutionState(fallbackWidth, fallbackHeight);
+    }
+
+    @Override
     public void onSurfaceAvailable(Surface surface) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && surface != null && surface.isValid()) {
             try {
@@ -451,16 +539,29 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
                 Log.w("GameView", "Failed to setFrameRate on surface", t);
             }
         }
+        applyResolution(false, false);
         Platform.updateSurface(surface);
-        if(mRefreshOnly) return;
+        if (mRefreshOnly) {
+            if (PLATFORM != null) PLATFORM.surfaceUpdated();
+            return;
+        }
         realStart();
         mRefreshOnly = true;
     }
 
     @Override
-    public void onSurfaceResized() {
-        refreshSize(true);
-        if(PLATFORM != null)
+    public void onSurfaceResized(int surfaceWidth, int surfaceHeight) {
+        updateResolutionState(surfaceWidth, surfaceHeight);
+        if (mResolutionChangedListener != null) {
+            mResolutionChangedListener.run();
+        }
+        if (PLATFORM != null)
+            PLATFORM.surfaceUpdated();
+    }
+
+    @Override
+    public void onSurfaceBufferUpdated() {
+        if (PLATFORM != null)
             PLATFORM.surfaceUpdated();
     }
 

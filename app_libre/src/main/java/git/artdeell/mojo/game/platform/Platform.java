@@ -93,6 +93,9 @@ public class Platform {
         Platform.setPlatformLibrary(impl);
         Log.i("Platform", "Init backend : " + impl.backendName());
         ContextExecutor.executeActivity(activity -> ((GameActivity) activity).hideLoadingScreen());
+        if (mHostView != null) {
+            mHostView.post(mHostView::onPlatformBackendReady);
+        }
         resetCursorPosition();
     }
 
@@ -265,8 +268,10 @@ public class Platform {
         if(PLATFORM != null) PLATFORM.surfaceDestroyed();
         PLATFORM = backend;
         // To be picked by platform library
-        if (mPendingSurface != null)
+        if (mPendingSurface != null) {
             PLATFORM.surfaceCreated(mPendingSurface);
+            PLATFORM.surfaceUpdated();
+        }
     }
 
     /**

@@ -18,14 +18,16 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
     public View create(Context context, SurfaceCallback callback) {
         mSurfaceView = new SurfaceView(context);
         mSurfaceView.getHolder().addCallback(new CallbackAdapter(callback));
-        if(windowWidth != 0 && windowHeight != 0)
+        callback.onPrepareSurfaceSize(0, 0);
+        if (windowWidth > 0 && windowHeight > 0)
             mSurfaceView.getHolder().setFixedSize(windowWidth, windowHeight);
         return mSurfaceView;
     }
 
     @Override
     public void updateSize() {
-        mSurfaceView.getHolder().setFixedSize(windowWidth, windowHeight);
+        if (mSurfaceView != null && windowWidth > 0 && windowHeight > 0)
+            mSurfaceView.getHolder().setFixedSize(windowWidth, windowHeight);
     }
 
     private static class CallbackAdapter implements SurfaceHolder.Callback {
@@ -43,7 +45,11 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
                     surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
                 } catch (Throwable ignored) {}
             }
-            mCallback.onSurfaceResized();
+            mCallback.onPrepareSurfaceSize(width, height);
+            if (windowWidth > 0 && windowHeight > 0 && (width != windowWidth || height != windowHeight)) {
+                surfaceHolder.setFixedSize(windowWidth, windowHeight);
+            }
+            mCallback.onSurfaceResized(width, height);
         }
 
         @Override
@@ -53,6 +59,10 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
                 try {
                     surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
                 } catch (Throwable ignored) {}
+            }
+            mCallback.onPrepareSurfaceSize(0, 0);
+            if (windowWidth > 0 && windowHeight > 0) {
+                surfaceHolder.setFixedSize(windowWidth, windowHeight);
             }
             mCallback.onSurfaceAvailable(surface);
         }

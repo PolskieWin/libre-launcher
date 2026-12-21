@@ -471,6 +471,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             }
             return null;
         });
+        launcherGLView.setResolutionChangedListener(() -> {
+            if (mHotbarView != null) mHotbarView.onResolutionChanged();
+        });
         if (instance != null && instance.customResolutionWidth > 0 && instance.customResolutionHeight > 0) {
             launcherGLView.setCustomResolution(instance.customResolutionWidth, instance.customResolutionHeight);
         }
@@ -617,7 +620,11 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         mControlLayout.requestLayout();
         mControlLayout.post(()->{
             // Child of mControlLayout, so refreshing size here is correct
-            launcherGLView.refreshSize();
+            if (launcherGLView.hasCustomResolution()) {
+                launcherGLView.reapplyCurrentResolution();
+            } else {
+                launcherGLView.refreshSize();
+            }
             mControlLayout.refreshControlButtonPositions();
         });
     }
@@ -627,7 +634,13 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         super.onPostResume();
         if(mLoadingScreen != null && !(PLATFORM instanceof DummyBackend)) hideLoadingScreen();
         if(launcherGLView != null)  // Useful when backing out of the app
-            Tools.MAIN_HANDLER.postDelayed(() -> launcherGLView.refreshSize(), 500);
+            Tools.MAIN_HANDLER.postDelayed(() -> {
+                if (launcherGLView.hasCustomResolution()) {
+                    launcherGLView.reapplyCurrentResolution();
+                } else {
+                    launcherGLView.refreshSize();
+                }
+            }, 500);
     }
 
     @Override

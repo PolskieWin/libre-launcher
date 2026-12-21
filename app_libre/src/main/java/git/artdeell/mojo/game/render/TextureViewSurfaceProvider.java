@@ -25,15 +25,19 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
         mTextureView.setOpaque(true);
         mTextureView.setAlpha(1.0f);
         mTextureView.setSurfaceTextureListener(new CallbackAdapter());
+        callback.onPrepareSurfaceSize(0, 0);
         return mTextureView;
     }
 
     @Override
     public void updateSize() {
+        if (mTextureView == null || windowWidth <= 0 || windowHeight <= 0) return;
         SurfaceTexture surfaceTexture = mTextureView.getSurfaceTexture();
-        if(surfaceTexture != null) {
+        if (surfaceTexture != null) {
             surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
-            Tools.runOnUiThread(()->mCallback.onSurfaceResized());
+            Tools.runOnUiThread(() -> {
+                if (mCallback != null) mCallback.onSurfaceBufferUpdated();
+            });
         }
     }
 
@@ -41,7 +45,8 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
 
         @Override
         public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surfaceTexture, int i, int i1) {
-            if(windowWidth != 0 && windowHeight != 0)
+            mCallback.onPrepareSurfaceSize(i, i1);
+            if (windowWidth > 0 && windowHeight > 0)
                 surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
             Surface surface = new Surface(surfaceTexture);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && surface.isValid()) {
@@ -60,7 +65,11 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
 
         @Override
         public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surfaceTexture, int i, int i1) {
-            mCallback.onSurfaceResized();
+            mCallback.onPrepareSurfaceSize(i, i1);
+            if (windowWidth > 0 && windowHeight > 0) {
+                surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
+            }
+            mCallback.onSurfaceResized(windowWidth, windowHeight);
         }
 
         @Override
