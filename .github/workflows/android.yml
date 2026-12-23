@@ -2,6 +2,8 @@ name: Android CI
 
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
   pull_request:
     types: [labeled]
@@ -17,12 +19,25 @@ jobs:
       MOJOPUB_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_NEXT_KEYSTORE_PASSWORD }}
       CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
       GRADLE_OPTS: "-Dorg.gradle.workers.max=4 -Dorg.gradle.jvmargs=-Xmx4096M"
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
           submodules: true
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: libre-core-${{ runner.os }}
+          max-size: 1G
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
 
       - name: Get LTW (latest)
         uses: dawidd6/action-download-artifact@v6
@@ -226,7 +241,7 @@ jobs:
           path: |
             /usr/local/lib/android/sdk/ndk/*/sources/third_party/shaderc/libs
             /usr/local/lib/android/sdk/ndk/*/sources/third_party/shaderc/obj
-          key: shaderc-ndk-v2-${{ runner.os }}-${{ hashFiles('app_libre/src/main/jni/CMakeLists.txt') }}
+          key: shaderc-ndk-v3-arm64-${{ runner.os }}-${{ hashFiles('app_libre/src/main/jni/CMakeLists.txt') }}
 
       - name: Pre-build Shaderc Static Libraries
         if: steps.cache-shaderc.outputs.cache-hit != 'true'
@@ -241,7 +256,7 @@ jobs:
               NDK_PROJECT_PATH=. \
               APP_BUILD_SCRIPT=Android.mk \
               APP_STL:=c++_static \
-              APP_ABI="arm64-v8a armeabi-v7a" \
+              APP_ABI="arm64-v8a" \
               APP_PLATFORM=android-23 \
               libshaderc_combined -j$(nproc)
           fi
@@ -258,8 +273,8 @@ jobs:
             NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
           fi
           TOOLCHAIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          rustup target add aarch64-linux-android armv7-linux-androideabi
-          mkdir -p app_libre/src/main/jniLibs/arm64-v8a app_libre/src/main/jniLibs/armeabi-v7a
+          rustup target add aarch64-linux-android
+          mkdir -p app_libre/src/main/jniLibs/arm64-v8a
           export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android23-clang"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar"
@@ -278,10 +293,8 @@ jobs:
             (
               cd "$crate_dir"
               cargo build --release --target aarch64-linux-android
-              cargo build --release --target armv7-linux-androideabi
             )
             cp "$crate_dir/target/aarch64-linux-android/release/$lib_name" app_libre/src/main/jniLibs/arm64-v8a/
-            cp "$crate_dir/target/armv7-linux-androideabi/release/$lib_name" app_libre/src/main/jniLibs/armeabi-v7a/
           done
 
       # Release APKs are built on every branch of the main repo (not for pull requests, they don't get secrets)
@@ -292,7 +305,7 @@ jobs:
             echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app_libre/libre_release_next.jks
           fi
 
-      - name: Build 3 release APKs (full, noruntime, stripped)
+      - name: Build arm64-v8a stripped release APK
         run: |
           mkdir -p out
 
@@ -302,9 +315,9 @@ jobs:
           fi
 
           if [ "$IS_OWNER" = "true" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
-            TASKS=":app_libre:assembleFullPubRelease :app_libre:assembleNoruntimePubRelease :app_libre:assembleStrippedPubRelease"
+            TASKS=":app_libre:assembleStrippedPubRelease"
           else
-            TASKS=":app_libre:assembleFullRelease :app_libre:assembleNoruntimeRelease :app_libre:assembleStrippedRelease"
+            TASKS=":app_libre:assembleStrippedRelease"
           fi
 
           echo "Building tasks: $TASKS"
@@ -352,6 +365,7 @@ jobs:
           fi
 
       - name: Upload all build artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: LibreLauncher-all
@@ -359,7 +373,7 @@ jobs:
 
       # Only v3_openjdk publishes the nightly release, other branches just upload the APK as an artifact
       - name: Release Nightly APK
-        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && github.ref == 'refs/heads/v3_openjdk'
+        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           name: Libre Launcher Nightly Builds
@@ -369,8 +383,6 @@ jobs:
             Libre Launcher nightly build (3 APKs: full, noruntime, stripped).
             Commit hash: ${{ github.sha }}
           files: |
-            out/LibreLauncher-release.apk
-            out/LibreLauncher-noruntime-release.apk
             out/LibreLauncher-stripped-release.apk
             out/*.md5
 

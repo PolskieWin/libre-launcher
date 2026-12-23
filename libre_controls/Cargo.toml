@@ -11,8 +11,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 
 [profile.release]
-opt-level = 3
-lto = true
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
-panic = "unwind"
-strip = true
+panic = "abort"
+strip = "symbols"
