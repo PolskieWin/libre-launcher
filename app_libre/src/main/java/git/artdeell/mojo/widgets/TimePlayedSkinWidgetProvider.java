@@ -20,7 +20,7 @@ import git.artdeell.mojo.authenticator.accounts.Accounts;
 import git.artdeell.mojo.prefs.LauncherPreferences;
 import git.artdeell.mojo.utils.PlayTimeTracker;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class TimePlayedSkinWidgetProvider extends AppWidgetProvider {
@@ -107,14 +107,19 @@ public class TimePlayedSkinWidgetProvider extends AppWidgetProvider {
 
         RemoteViews views;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Map<android.util.SizeF, RemoteViews> map = new HashMap<>();
-            map.put(new android.util.SizeF(120f, 60f), buildRemoteViews(context, R.layout.widget_time_played, currentAccount, pendingIntent));
-            map.put(new android.util.SizeF(120f, 110f), buildRemoteViews(context, R.layout.widget_time_played_tall, currentAccount, pendingIntent));
+            Map<android.util.SizeF, RemoteViews> map = new LinkedHashMap<>();
+            map.put(new android.util.SizeF(WidgetSizing.MINI_W, WidgetSizing.MINI_H),
+                    buildRemoteViews(context, R.layout.widget_time_played_mini, currentAccount, pendingIntent));
+            map.put(new android.util.SizeF(WidgetSizing.WIDE_W, WidgetSizing.WIDE_H),
+                    buildRemoteViews(context, R.layout.widget_time_played, currentAccount, pendingIntent));
+            map.put(new android.util.SizeF(WidgetSizing.FULL_W, WidgetSizing.FULL_H),
+                    buildRemoteViews(context, R.layout.widget_time_played_tall, currentAccount, pendingIntent));
             views = new RemoteViews(map);
         } else {
-            Bundle options = appWidgetManager.getAppWidgetOptions(appWidgetId);
-            int minHeight = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) : 0;
-            int layoutId = minHeight >= 110 ? R.layout.widget_time_played_tall : R.layout.widget_time_played;
+            int mode = WidgetSizing.modeFromOptions(appWidgetManager, appWidgetId);
+            int layoutId = mode == WidgetSizing.FULL ? R.layout.widget_time_played_tall
+                    : mode == WidgetSizing.WIDE ? R.layout.widget_time_played
+                    : R.layout.widget_time_played_mini;
             views = buildRemoteViews(context, layoutId, currentAccount, pendingIntent);
         }
 

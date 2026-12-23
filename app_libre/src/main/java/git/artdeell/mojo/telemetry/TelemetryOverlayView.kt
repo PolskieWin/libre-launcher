@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import git.artdeell.mojo.Tools
+import git.artdeell.mojo.utils.PillDrag
 import git.artdeell.mojo.utils.ThemeColors
 import java.util.Locale
 
@@ -31,12 +32,6 @@ class TelemetryOverlayView @JvmOverloads constructor(
 
     private var isRunning = false
 
-    // Touch Dragging state
-    private var dX = 0f
-    private var dY = 0f
-    private var startRawX = 0f
-    private var startRawY = 0f
-    private var isDragging = false
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -91,6 +86,8 @@ class TelemetryOverlayView @JvmOverloads constructor(
             text = "-- FPS | 1% -- | ---MB | --%"
         }
 
+        PillDrag.lockSingleLine(tvDragHandle)
+        PillDrag.lockSingleLine(tvMetrics)
         addView(tvDragHandle)
         addView(tvMetrics)
 
@@ -118,38 +115,7 @@ class TelemetryOverlayView @JvmOverloads constructor(
     }
 
     private fun setupDragTouch() {
-        setOnTouchListener { view, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    dX = view.x - event.rawX
-                    dY = view.y - event.rawY
-                    startRawX = event.rawX
-                    startRawY = event.rawY
-                    isDragging = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val moveX = Math.abs(event.rawX - startRawX)
-                    val moveY = Math.abs(event.rawY - startRawY)
-                    if (moveX > 10 || moveY > 10) {
-                        isDragging = true
-                        view.animate()
-                            .x(event.rawX + dX)
-                            .y(event.rawY + dY)
-                            .setDuration(0)
-                            .start()
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!isDragging) {
-                        view.performClick()
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
+        PillDrag.install(this, null)
     }
 
     fun start() {

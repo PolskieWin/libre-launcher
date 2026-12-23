@@ -34,6 +34,10 @@ public class LayoutConverter {
         try {
             JSONObject layoutJobj = new JSONObject(jsonLayoutData);
 
+            if (layoutJobj.has("editorVersion") && layoutJobj.has("layers")) {
+                return convertZalithLayout(size, jsonLayoutData);
+            }
+
             if (!layoutJobj.has("version")) {
                 // Fixed conversion, layout object is completely rebuilt
                 return LayoutConverter.convertV1Layout(size, layoutJobj);
@@ -70,6 +74,24 @@ public class LayoutConverter {
         }
     }
 
+
+    /**
+     * Convert a Zalith Launcher 2 layout (layers, styles, percentage positions) to a v9 layout.
+     * The conversion itself lives in the native libre_extractor library.
+     */
+    private static CustomControls convertZalithLayout(Point size, String zalithJson) throws JsonSyntaxException, JSONException {
+        if (!org.libre.launcher.RustControlConverter.isAvailable())
+            throw new JsonSyntaxException("Zalith layouts need the native converter, which failed to load");
+        String out = org.libre.launcher.RustControlConverter.convertZalith(
+                zalithJson, size.x, size.y, Tools.dpToPx(1f), java.util.Locale.getDefault().toLanguageTag());
+        if (out == null) throw new JsonSyntaxException("Zalith layout conversion failed");
+        JSONObject outJson = new JSONObject(out);
+        if (outJson.has("error"))
+            throw new JsonSyntaxException("Zalith layout conversion failed: " + outJson.getString("error"));
+        CustomControls layout = Tools.GLOBAL_GSON.fromJson(out, CustomControls.class);
+        convertV8Layout(layout);
+        return layout;
+    }
 
     /**
      * Normalize the layout to v8 from v6/7. An issue from the joystick height and position has to be fixed.

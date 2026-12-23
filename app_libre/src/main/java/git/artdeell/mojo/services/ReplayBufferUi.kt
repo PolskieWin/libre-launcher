@@ -23,6 +23,7 @@ import androidx.core.graphics.ColorUtils
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import git.artdeell.mojo.R
 import git.artdeell.mojo.Tools
+import git.artdeell.mojo.utils.PillDrag
 import git.artdeell.mojo.utils.ThemeColors
 
 /**
@@ -62,11 +63,6 @@ class ReplayBufferUi(
     private val quickPillBg: GradientDrawable
 
     private var inEditor: Boolean = false
-    private var dX = 0f
-    private var dY = 0f
-    private var startRawX = 0f
-    private var startRawY = 0f
-    private var isDragging = false
 
     init {
         val surfaceContainer = ThemeColors.surfaceContainer(context)
@@ -105,38 +101,11 @@ class ReplayBufferUi(
             addView(quickPillText)
         }
 
-        pill.setOnTouchListener { view, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    dX = view.x - event.rawX
-                    dY = view.y - event.rawY
-                    startRawX = event.rawX
-                    startRawY = event.rawY
-                    isDragging = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val moveX = Math.abs(event.rawX - startRawX)
-                    val moveY = Math.abs(event.rawY - startRawY)
-                    if (moveX > 10 || moveY > 10) {
-                        isDragging = true
-                        view.animate()
-                            .x(event.rawX + dX)
-                            .y(event.rawY + dY)
-                            .setDuration(0)
-                            .start()
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!isDragging) {
-                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        onSaveClip(false)
-                    }
-                    true
-                }
-                else -> false
-            }
+        PillDrag.lockSingleLine(quickPillHandle)
+        PillDrag.lockSingleLine(quickPillText)
+        PillDrag.install(pill) {
+            pill.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            onSaveClip(false)
         }
         quickActionPill = pill
 

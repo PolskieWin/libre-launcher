@@ -9,8 +9,13 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.util.Log;
+import android.util.SizeF;
 import android.widget.RemoteViews;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import git.artdeell.mojo.R;
 import git.artdeell.mojo.TestStorageActivity;
@@ -22,6 +27,7 @@ import git.artdeell.mojo.instances.Instances;
 import git.artdeell.mojo.prefs.LauncherPreferences;
 import git.artdeell.mojo.utils.PlayTimeTracker;
 
+/** Quick launch widget with full, wide (4x1) and mini (2x1) layouts. */
 public class QuickInstanceWidgetProvider extends AppWidgetProvider {
     private static final String TAG = "QuickInstanceWidget";
     private static final int ICON_SIZE_PX = 128;
@@ -32,6 +38,12 @@ public class QuickInstanceWidgetProvider extends AppWidgetProvider {
         for (int appWidgetId : appWidgetIds) {
             updateAppWidget(context, appWidgetManager, appWidgetId);
         }
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager, int appWidgetId, Bundle newOptions) {
+        ensureInitialized(context);
+        updateAppWidget(context, appWidgetManager, appWidgetId);
     }
 
     public static void ensureInitialized(Context context) {
@@ -50,14 +62,30 @@ public class QuickInstanceWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    public static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
-        ensureInitialized(context);
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quick_instance);
+    private static int layoutFor(int mode) {
+        switch (mode) {
+            case WidgetSizing.FULL: return R.layout.widget_quick_instance;
+            case WidgetSizing.WIDE: return R.layout.widget_quick_instance_wide;
+            default: return R.layout.widget_quick_instance_mini;
+        }
+    }
 
-        Instance instance = null;
+    private static Bitmap renderIcon(Context context, Instance instance) {
+        if (instance == null) return null;
         try {
-            instance = Instances.loadSelectedInstance();
-        } catch (Throwable ignored) {}
+            Drawable drawable = InstanceIconProvider.fetchIcon(context.getResources(), instance);
+            Bitmap bitmap = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            drawable.setBounds(0, 0, ICON_SIZE_PX, ICON_SIZE_PX);
+            drawable.draw(canvas);
+            return bitmap;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static RemoteViews build(Context context, int layoutId, Instance instance, Bitmap icon, PendingIntent click) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
 
         if (instance != null) {
             String name = Tools.isValidString(instance.name) ? instance.name : instance.getKey();
@@ -65,53 +93,56 @@ public class QuickInstanceWidgetProvider extends AppWidgetProvider {
 
             String version = Tools.validOrNullString(instance.versionId);
             String playTime = PlayTimeTracker.getFormattedInstanceTime(context, instance.getKey());
-            String subtitle = (version != null ? version + " • " : "") + playTime;
-            views.setTextViewText(R.id.widget_instance_version, subtitle);
-
-            try {
-                Drawable drawable = InstanceIconProvider.fetchIcon(context.getResources(), instance);
-                Bitmap bitmap = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888);
-                Canvas canvas = new Canvas(bitmap);
-                drawable.setBounds(0, 0, ICON_SIZE_PX, ICON_SIZE_PX);
-                drawable.draw(canvas);
-                views.setImageViewBitmap(R.id.widget_instance_icon, bitmap);
-            } catch (Throwable t) {
-                views.setImageViewResource(R.id.widget_instance_icon, R.drawable.ic_libre_full);
-            }
-
-            Intent launchIntent = new Intent(context, TestStorageActivity.class);
-            launchIntent.setAction(InstanceShortcut.ACTION_LAUNCH_INSTANCE);
-            launchIntent.putExtra(InstanceShortcut.EXTRA_INSTANCE_KEY, instance.getKey());
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-
-            PendingIntent pendingIntent = PendingIntent.getActivity(
-                    context,
-                    appWidgetId,
-                    launchIntent,
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                            ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                            : PendingIntent.FLAG_UPDATE_CURRENT
-            );
-
-            views.setOnClickPendingIntent(R.id.widget_quick_instance_root, pendingIntent);
-            views.setOnClickPendingIntent(R.id.widget_launch_button, pendingIntent);
+            views.setTextViewText(R.id.widget_instance_version,
+                    (version != null ? version + " \u2022 " : "") + playTime);
         } else {
             views.setTextViewText(R.id.widget_instance_name, context.getString(R.string.app_short_name));
             views.setTextViewText(R.id.widget_instance_version, context.getString(R.string.home_instance_missing));
-            views.setImageViewResource(R.id.widget_instance_icon, R.drawable.ic_libre_full);
+        }
 
-            Intent openLauncher = new Intent(context, TestStorageActivity.class);
-            openLauncher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            PendingIntent pendingIntent = PendingIntent.getActivity(
-                    context,
-                    appWidgetId,
-                    openLauncher,
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                            ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                            : PendingIntent.FLAG_UPDATE_CURRENT
-            );
-            views.setOnClickPendingIntent(R.id.widget_quick_instance_root, pendingIntent);
-            views.setOnClickPendingIntent(R.id.widget_launch_button, pendingIntent);
+        if (icon != null) {
+            views.setImageViewBitmap(R.id.widget_instance_icon, icon);
+        } else {
+            views.setImageViewResource(R.id.widget_instance_icon, R.drawable.ic_libre_full);
+        }
+
+        views.setOnClickPendingIntent(R.id.widget_quick_instance_root, click);
+        views.setOnClickPendingIntent(R.id.widget_launch_button, click);
+        return views;
+    }
+
+    public static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
+        ensureInitialized(context);
+
+        Instance instance = null;
+        try {
+            instance = Instances.loadSelectedInstance();
+        } catch (Throwable ignored) {}
+
+        Intent intent = new Intent(context, TestStorageActivity.class);
+        if (instance != null) {
+            intent.setAction(InstanceShortcut.ACTION_LAUNCH_INSTANCE);
+            intent.putExtra(InstanceShortcut.EXTRA_INSTANCE_KEY, instance.getKey());
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        } else {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        }
+        PendingIntent click = WidgetSizing.activity(context, appWidgetId, intent);
+        Bitmap icon = renderIcon(context, instance);
+
+        RemoteViews views;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Map<SizeF, RemoteViews> map = new LinkedHashMap<>();
+            map.put(new SizeF(WidgetSizing.MINI_W, WidgetSizing.MINI_H),
+                    build(context, layoutFor(WidgetSizing.MINI), instance, icon, click));
+            map.put(new SizeF(WidgetSizing.WIDE_W, WidgetSizing.WIDE_H),
+                    build(context, layoutFor(WidgetSizing.WIDE), instance, icon, click));
+            map.put(new SizeF(WidgetSizing.FULL_W, WidgetSizing.FULL_H),
+                    build(context, layoutFor(WidgetSizing.FULL), instance, icon, click));
+            views = new RemoteViews(map);
+        } else {
+            int mode = WidgetSizing.modeFromOptions(appWidgetManager, appWidgetId);
+            views = build(context, layoutFor(mode), instance, icon, click);
         }
 
         appWidgetManager.updateAppWidget(appWidgetId, views);

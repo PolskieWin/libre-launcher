@@ -1,5 +1,6 @@
 pub mod manifest;
 pub mod verifier;
+pub mod controls;
 
 use jni::objects::{JClass, JString};
 use jni::sys::jint;
