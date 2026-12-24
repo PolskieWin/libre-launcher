@@ -1,3 +1,4 @@
+pub mod mrpack;
 mod launch_args;
 pub mod manifest;
 pub mod verifier;
@@ -324,4 +325,17 @@ mod tests {
 
         let _ = fs::remove_dir_all(&base);
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_detectMrpackDependenciesJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    versions_dir: jni::objects::JString,
+    version_id: jni::objects::JString,
+) -> jni::sys::jstring {
+    let dir: String = env.get_string(&versions_dir).map(|s| s.into()).unwrap_or_default();
+    let vid: String = env.get_string(&version_id).map(|s| s.into()).unwrap_or_default();
+    let json = crate::mrpack::detect_dependencies_json(&dir, &vid);
+    env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }

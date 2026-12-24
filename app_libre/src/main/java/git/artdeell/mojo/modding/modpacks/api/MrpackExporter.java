@@ -321,46 +321,12 @@ public class MrpackExporter {
     public static Map<String, String> detectDependencies(@Nullable String versionId) {
         Map<String, String> dependencies = new LinkedHashMap<>();
         if (versionId == null || versionId.isEmpty()) return dependencies;
-        if (Instance.VERSION_LATEST_RELEASE.equals(versionId) || Instance.VERSION_LATEST_SNAPSHOT.equals(versionId)) {
-            // These are launch-time placeholders, not on-disk version ids — there is no local
-            // version JSON to read inheritsFrom from. The caller surfaces a warning in this case.
-            return dependencies;
-        }
-
-        String minecraftVersion = resolveMinecraftVersion(versionId);
-        if (minecraftVersion != null) dependencies.put("minecraft", minecraftVersion);
-
-        if (versionId.contains("-forge-")) {
-            int index = versionId.indexOf("-forge-");
-            dependencies.put("forge", versionId.substring(index + "-forge-".length()));
-        } else if (versionId.startsWith("fabric-loader-")) {
-            String rest = versionId.substring("fabric-loader-".length());
-            int lastDash = rest.lastIndexOf('-');
-            if (lastDash > 0) dependencies.put("fabric-loader", rest.substring(0, lastDash));
-        } else if (versionId.startsWith("quilt-loader-")) {
-            String rest = versionId.substring("quilt-loader-".length());
-            int lastDash = rest.lastIndexOf('-');
-            if (lastDash > 0) dependencies.put("quilt-loader", rest.substring(0, lastDash));
-        } else if (versionId.startsWith("neoforge-")) {
-            dependencies.put("neoforge", versionId.substring("neoforge-".length()));
-        }
-
+        String json = org.libre.launcher.RustManifestParser.detectMrpackDependenciesJson(
+                Tools.DIR_HOME_VERSION, versionId);
+        if (json == null || json.isEmpty()) return dependencies;
+        Map<String, String> parsed = Tools.GLOBAL_GSON.fromJson(
+                json, new com.google.gson.reflect.TypeToken>() {}.getType());
+        if (parsed != null) dependencies.putAll(parsed);
         return dependencies;
-    }
-
-    @Nullable
-    private static String resolveMinecraftVersion(String versionId) {
-        File versionJsonFile = new File(Tools.DIR_HOME_VERSION, versionId + "/" + versionId + ".json");
-        if (!versionJsonFile.exists()) return versionId;
-        try {
-            JVersionList.Version version = Tools.GLOBAL_GSON.fromJson(
-                    Tools.read(versionJsonFile), JVersionList.Version.class);
-            if (version == null) return versionId;
-            if (version.inheritsFrom != null && !version.inheritsFrom.isEmpty()) return version.inheritsFrom;
-            return versionId;
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to read version JSON for " + versionId, e);
-            return versionId;
-        }
     }
 }

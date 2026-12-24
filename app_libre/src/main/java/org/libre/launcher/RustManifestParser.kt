@@ -50,6 +50,9 @@ object RustManifestParser {
     external fun ensureForgeNeoForgeArgsJson(argsJson: String, versionId: String, targetJava: Int): String?
 
     @JvmStatic
+    external fun detectMrpackDependenciesJson(versionsDir: String, versionId: String): String?
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
