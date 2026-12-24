@@ -743,6 +743,203 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_scanModsDir(
     .unwrap_or_else(|_| std::ptr::null_mut())
 }
 
+
+fn parse_ver_part(part: &str) -> u32 {
+    let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<u32>().unwrap_or(0)
+}
+
+fn preprocess_library_value(lib: &mut Value) {
+    const MAVEN_CENTRAL: &str = "https://maven-central-eu.storage-download.googleapis.com/maven2/";
+    let Some(name_str) = lib.get("name").and_then(|v| v.as_str()).map(|s| s.to_string()) else {
+        return;
+    };
+    let parts: Vec<&str> = name_str.split(':').collect();
+    if parts.len() < 3 {
+        return;
+    }
+    let (provider, module, ver) = (parts[0], parts[1], parts[2]);
+    let vparts: Vec<&str> = ver.split('.').collect();
+    let major = vparts.first().map(|s| parse_ver_part(s)).unwrap_or(0);
+    let minor = vparts.get(1).map(|s| parse_ver_part(s)).unwrap_or(0);
+
+    if provider == "net.java.dev.jna" && module == "jna" {
+        if major > 5 || (major == 5 && minor >= 13) {
+            return;
+        }
+        lib["name"] = Value::String("net.java.dev.jna:jna:5.13.0".to_string());
+        lib["replaced"] = Value::Bool(true);
+        lib["downloads"] = serde_json::json!({
+            "artifact": {
+                "path": "net/java/dev/jna/jna/5.13.0/jna-5.13.0.jar",
+                "sha1": "1200e7ebeedbe0d10062093f32925a912020e747",
+                "url": format!("{MAVEN_CENTRAL}net/java/dev/jna/jna/5.13.0/jna-5.13.0.jar"),
+                "size": 1879325
+            }
+        });
+    } else if provider == "com.github.oshi" && module == "oshi-core" {
+        if major != 6 || minor != 2 {
+            return;
+        }
+        lib["name"] = Value::String("com.github.oshi:oshi-core:6.3.0".to_string());
+        lib["replaced"] = Value::Bool(true);
+        lib["downloads"] = serde_json::json!({
+            "artifact": {
+                "path": "com/github/oshi/oshi-core/6.3.0/oshi-core-6.3.0.jar",
+                "sha1": "9e98cf55be371cafdb9c70c35d04ec2a8c2b42ac",
+                "url": format!("{MAVEN_CENTRAL}com/github/oshi/oshi-core/6.3.0/oshi-core-6.3.0.jar"),
+                "size": 957945
+            }
+        });
+    }
+}
+
+pub fn resolve_version_json(
+    versions_dir: &str,
+    version_name: &str,
+    skip_inheriting: bool,
+) -> Result<String, String> {
+    use std::collections::HashSet;
+    use std::fs;
+    use std::path::Path;
+
+    let custom_path = Path::new(versions_dir)
+        .join(version_name)
+        .join(format!("{version_name}.json"));
+    let custom_raw = fs::read_to_string(&custom_path).map_err(|e| format!("io_error: {e}"))?;
+    let custom: Value =
+        serde_json::from_str(&custom_raw).map_err(|e| format!("json_error: {e}"))?;
+
+    let inherits_from = custom
+        .get("inheritsFrom")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let custom_id = custom
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let mut result = if !skip_inheriting
+        && inherits_from.is_some()
+        && inherits_from != custom_id
+    {
+        let parent_name = inherits_from.unwrap();
+        let parent_path = Path::new(versions_dir)
+            .join(&parent_name)
+            .join(format!("{parent_name}.json"));
+        let parent_raw =
+            fs::read_to_string(&parent_path).map_err(|e| format!("missing_parent: {e}"))?;
+        let mut parent: Value =
+            serde_json::from_str(&parent_raw).map_err(|e| format!("json_error: {e}"))?;
+
+        parent["inheritsFrom"] = Value::String(parent_name);
+
+        let keys = [
+            "assetIndex",
+            "assets",
+            "id",
+            "mainClass",
+            "minecraftArguments",
+            "releaseTime",
+            "time",
+            "type",
+            "environment",
+            "disableRendererChecks",
+            "javaVersion",
+        ];
+        if let (Some(p_obj), Some(c_obj)) = (parent.as_object_mut(), custom.as_object()) {
+            for k in keys {
+                if let Some(v) = c_obj.get(k) {
+                    if !v.is_null() {
+                        p_obj.insert(k.to_string(), v.clone());
+                    }
+                }
+            }
+        }
+
+        // O(N) library merge with custom taking precedence by provider:module
+        if let Some(custom_libs) = custom.get("libraries").and_then(|v| v.as_array()) {
+            let mut merged: Vec<Value> = custom_libs.clone();
+            let mut seen: HashSet<String> = HashSet::new();
+            for lib in &merged {
+                if let Some(name) = lib.get("name").and_then(|v| v.as_str()) {
+                    let mut it = name.split(':');
+                    if let (Some(prov), Some(mod_name)) = (it.next(), it.next()) {
+                        seen.insert(format!("{prov}:{mod_name}"));
+                    }
+                }
+            }
+            if let Some(parent_libs) = parent.get("libraries").and_then(|v| v.as_array()) {
+                for lib in parent_libs {
+                    let key = lib.get("name").and_then(|v| v.as_str()).and_then(|n| {
+                        let mut it = n.split(':');
+                        Some(format!("{}:{}", it.next()?, it.next()?))
+                    });
+                    if let Some(k) = key {
+                        if seen.contains(&k) {
+                            continue;
+                        }
+                        seen.insert(k);
+                    }
+                    merged.push(lib.clone());
+                }
+            }
+            parent["libraries"] = Value::Array(merged);
+        }
+
+        // Merge arguments arrays (game / jvm)
+        if let Some(c_args) = custom.get("arguments").and_then(|v| v.as_object()) {
+            if !parent.get("arguments").map(|v| v.is_object()).unwrap_or(false) {
+                parent["arguments"] = custom["arguments"].clone();
+            } else if let Some(p_args) = parent.get_mut("arguments").and_then(|v| v.as_object_mut())
+            {
+                for field in ["game", "jvm"] {
+                    if let Some(c_arr) = c_args.get(field).and_then(|v| v.as_array()) {
+                        if let Some(p_arr) = p_args.get_mut(field).and_then(|v| v.as_array_mut()) {
+                            p_arr.extend(c_arr.iter().cloned());
+                        } else {
+                            p_args.insert(field.to_string(), Value::Array(c_arr.clone()));
+                        }
+                    }
+                }
+            }
+        }
+
+        parent
+    } else {
+        custom
+    };
+
+    if let Some(libs) = result.get_mut("libraries").and_then(|v| v.as_array_mut()) {
+        for lib in libs.iter_mut() {
+            preprocess_library_value(lib);
+        }
+    }
+
+    Ok(result.to_string())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_resolveVersionJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    versions_dir: JString,
+    version_name: JString,
+    skip_inheriting: jni::sys::jboolean,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(dir_str) = env.get_string(&versions_dir).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(name_str) = env.get_string(&version_name).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        let skip = skip_inheriting != 0;
+        result_to_jstring(&mut env, resolve_version_json(&dir_str, &name_str, skip))
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

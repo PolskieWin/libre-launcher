@@ -38,6 +38,9 @@ object RustManifestParser {
     external fun scanModsDir(modsDirPath: String): String?
 
     @JvmStatic
+    external fun resolveVersionJson(versionsDir: String, versionName: String, skipInheriting: Boolean): String?
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
@@ -80,6 +83,12 @@ object RustManifestParser {
     fun scanMods(modsDirPath: String): JsonObject? {
         if (!available) return null
         return unwrapObject(scanModsDir(modsDirPath), "mods scan")
+    }
+
+    @JvmStatic
+    fun resolveVersion(versionsDir: String, versionName: String, skipInheriting: Boolean): String? {
+        if (!available) return null
+        return resolveVersionJson(versionsDir, versionName, skipInheriting)
     }
 
     @JvmStatic
