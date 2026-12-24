@@ -628,6 +628,14 @@ public final class Tools {
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static JVersionList.Version getVersionInfo(String versionName, boolean skipInheriting) {
         try {
+            if (org.libre.launcher.RustManifestParser.isAvailable()) {
+                String resolvedJson = org.libre.launcher.RustManifestParser.resolveVersion(
+                        DIR_HOME_VERSION, versionName, skipInheriting);
+                if (resolvedJson != null && !resolvedJson.isEmpty()) {
+                    JVersionList.Version rustVer = GLOBAL_GSON.fromJson(resolvedJson, JVersionList.Version.class);
+                    if (rustVer != null) return rustVer;
+                }
+            }
             JVersionList.Version customVer = GLOBAL_GSON.fromJson(read(DIR_HOME_VERSION + "/" + versionName + "/" + versionName + ".json"), JVersionList.Version.class);
             if (skipInheriting || customVer.inheritsFrom == null || customVer.inheritsFrom.equals(customVer.id)) {
             } else {
