@@ -1,3 +1,4 @@
+pub mod modrinth;
 pub mod mrpack_export;
 pub mod soc_utils;
 pub mod markdown;
@@ -548,5 +549,28 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseCurseforg
         if loader.is_empty() { None } else { Some(&loader) },
     );
     let out = serde_json::to_string(&res).unwrap_or_else(|_| "{}".to_string());
+    env.new_string(out).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseModrinthModDetailsJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    raw_array_json: jni::objects::JString,
+    filter_mc_version: jni::objects::JString,
+    filter_loader: jni::objects::JString,
+) -> jni::sys::jstring {
+    let gs = |e: &mut jni::JNIEnv, s: &jni::objects::JString| -> String {
+        e.get_string(s).map(|j| j.into()).unwrap_or_default()
+    };
+    let raw = gs(&mut env, &raw_array_json);
+    let mc = gs(&mut env, &filter_mc_version);
+    let loader = gs(&mut env, &filter_loader);
+    let res = crate::modrinth::parse_mod_details(
+        &raw,
+        if mc.is_empty() { None } else { Some(&mc) },
+        if loader.is_empty() { None } else { Some(&loader) },
+    );
+    let out = serde_json::to_string(&res).unwrap_or_else(|_| "[]".to_string());
     env.new_string(out).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }

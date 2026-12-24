@@ -89,6 +89,13 @@ object RustManifestParser {
     external fun lookupSocName(raw: String): String
 
     @JvmStatic
+    external fun parseModrinthModDetailsJson(
+        rawArrayJson: String,
+        filterMcVersion: String,
+        filterLoader: String,
+    ): String
+
+    @JvmStatic
     external fun parseCurseforgeModDetailsJson(
         rawArrayJson: String,
         filterMcVersion: String,

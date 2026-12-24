@@ -155,38 +155,15 @@ public class ModrinthApi implements ModpackApi{
         JsonArray response = mApiHandler.get(String.format("project/%s/version", item.id), JsonArray.class);
         if(response == null) return null;
 
-        // Collect versions, optionally filtering by MC version and/or loader
-        java.util.List<JsonObject> versions = new java.util.ArrayList<>();
-        for (int i = 0; i < response.size(); i++) {
-            JsonObject v = response.get(i).getAsJsonObject();
-            if (filterMcVersion != null && !filterMcVersion.isEmpty()) {
-                JsonArray gameVersions = v.get("game_versions").getAsJsonArray();
-                boolean matches = false;
-                for (int j = 0; j < gameVersions.size(); j++) {
-                    if (filterMcVersion.equals(gameVersions.get(j).getAsString())) {
-                        matches = true;
-                        break;
-                    }
-                }
-                if (!matches) continue;
-            }
-            if (filterLoader != null && !filterLoader.isEmpty()) {
-                JsonArray loaders = v.get("loaders").getAsJsonArray();
-                boolean matches = false;
-                for (int j = 0; j < loaders.size(); j++) {
-                    if (filterLoader.equalsIgnoreCase(loaders.get(j).getAsString())) {
-                        matches = true;
-                        break;
-                    }
-                }
-                if (!matches) continue;
-            }
-            versions.add(v);
-        }
+        String parsedRaw = org.libre.launcher.RustManifestParser.parseModrinthModDetailsJson(
+                response.toString(),
+                filterMcVersion == null ? "" : filterMcVersion,
+                filterLoader == null ? "" : filterLoader
+        );
+        JsonArray entries = com.google.gson.JsonParser.parseString(parsedRaw).getAsJsonArray();
+        if (entries.size() == 0) return null;
 
-        if (versions.isEmpty()) return null;
-
-        int size = versions.size();
+        int size = entries.size();
         String[] names = new String[size];
         String[] ids = new String[size];
         String[] mcNames = new String[size];
@@ -199,34 +176,29 @@ public class ModrinthApi implements ModpackApi{
         ModDetail.Dependencies[][] dependencies = new ModDetail.Dependencies[size][];
 
         for (int i = 0; i < size; i++) {
-            JsonObject version = versions.get(i);
-            names[i] = version.get("name").getAsString();
-            dates[i] = GsonJsonUtils.getStringSafe(version, "date_published");
-            types[i] = GsonJsonUtils.getStringSafe(version, "version_type");
-            loaderNames[i] = joinLoaders(version.getAsJsonArray("loaders"));
-            downloadCounts[i] = GsonJsonUtils.getLongSafe(version, "downloads", -1);
-            ids[i] = version.get("id").getAsString();
-            try {
-                JsonArray dependenciesJsonArray = version.getAsJsonArray("dependencies");
-                dependencies[i] = new ModDetail.Dependencies[dependenciesJsonArray.size()];
-                for (int i1 = 0; i1 < dependenciesJsonArray.size(); ++i1) {
-                    JsonObject obj = dependenciesJsonArray.get(i1).getAsJsonObject();
-                    dependencies[i][i1] = new ModDetail.Dependencies(
-                            GsonJsonUtils.getStringSafe(obj, "project_id"),
-                            GsonJsonUtils.getStringSafe(obj, "version_id"),
-                            GsonJsonUtils.getStringSafe(obj, "file_name"),
-                            GsonJsonUtils.getStringSafe(obj, "dependency_type")
+            JsonObject e = entries.get(i).getAsJsonObject();
+            names[i] = GsonJsonUtils.getStringSafe(e, "name");
+            ids[i] = GsonJsonUtils.getStringSafe(e, "id");
+            mcNames[i] = GsonJsonUtils.getStringSafe(e, "mc_version");
+            urls[i] = GsonJsonUtils.getStringSafe(e, "download_url");
+            hashes[i] = GsonJsonUtils.getStringSafe(e, "sha1");
+            dates[i] = GsonJsonUtils.getStringSafe(e, "date");
+            types[i] = GsonJsonUtils.getStringSafe(e, "version_type");
+            loaderNames[i] = GsonJsonUtils.getStringSafe(e, "loaders");
+            downloadCounts[i] = GsonJsonUtils.getLongSafe(e, "downloads", -1);
+            if (e.has("dependencies") && e.get("dependencies").isJsonArray()) {
+                JsonArray depArr = e.getAsJsonArray("dependencies");
+                dependencies[i] = new ModDetail.Dependencies[depArr.size()];
+                for (int j = 0; j < depArr.size(); j++) {
+                    JsonObject d = depArr.get(j).getAsJsonObject();
+                    dependencies[i][j] = new ModDetail.Dependencies(
+                            GsonJsonUtils.getStringSafe(d, "project_id"),
+                            GsonJsonUtils.getStringSafe(d, "version_id"),
+                            GsonJsonUtils.getStringSafe(d, "file_name"),
+                            GsonJsonUtils.getStringSafe(d, "dependency_type")
                     );
                 }
-            } catch (Exception ignored) {}
-
-            mcNames[i] = version.get("game_versions").getAsJsonArray().get(0).getAsString();
-            urls[i] = version.get("files").getAsJsonArray().get(0).getAsJsonObject().get("url").getAsString();
-            // Assume there may not be hashes, in case the API changes
-            JsonObject hashesMap = version.getAsJsonArray("files").get(0).getAsJsonObject()
-                    .get("hashes").getAsJsonObject();
-            hashes[i] = (hashesMap == null || hashesMap.get("sha1") == null) ? null
-                    : hashesMap.get("sha1").getAsString();
+            }
         }
 
         ModDetail detail = new ModDetail(item, names, ids, mcNames, urls, hashes, dependencies);
