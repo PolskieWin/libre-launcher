@@ -1,3 +1,4 @@
+pub mod mod_meta;
 pub mod curseforge;
 pub mod mrpack;
 mod launch_args;
@@ -414,4 +415,28 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_resolveMrpackL
         Some(s) => env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
         None => std::ptr::null_mut(),
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_sha1Hex(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    path: jni::objects::JString,
+) -> jni::sys::jstring {
+    let p: String = env.get_string(&path).map(|s| s.into()).unwrap_or_default();
+    match crate::mod_meta::sha1_hex(&p) {
+        Some(s) => env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_extractModMetaJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    jar_path: jni::objects::JString,
+) -> jni::sys::jstring {
+    let p: String = env.get_string(&jar_path).map(|s| s.into()).unwrap_or_default();
+    let json = crate::mod_meta::extract_mod_meta_json(&p);
+    env.new_string(json).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }

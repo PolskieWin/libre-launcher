@@ -1164,32 +1164,23 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
 
     @Nullable
     private static String sha1Hex(File file) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-1");
-            byte[] buf = new byte[8192];
-            try (FileInputStream fis = new FileInputStream(file)) {
-                int read;
-                while ((read = fis.read(buf)) != -1) md.update(buf, 0, read);
-            }
-            byte[] digest = md.digest();
-            StringBuilder sb = new StringBuilder();
-            for (byte b : digest) sb.append(String.format("%02x", b));
-            return sb.toString();
-        } catch (Exception e) {
-            Log.w(TAG, "SHA1 failed for " + file.getName() + ": " + e.getMessage());
-            return null;
-        }
+        if (file == null || !file.isFile()) return null;
+        return org.libre.launcher.RustManifestParser.sha1Hex(file.getAbsolutePath());
     }
 
     // ── Icon extraction ───────────────────────────────────────────────────
 
     @Nullable
     private static Bitmap extractModIcon(File jarFile) {
+        if (jarFile == null || !jarFile.isFile()) return null;
         try (ZipFile zip = new ZipFile(jarFile)) {
-            String iconPath = resolveIconPath(zip);
-            if (iconPath != null) {
-                Bitmap bmp = loadEntryAsBitmap(zip, iconPath);
-                if (bmp != null) return bmp;
+            String metaJson = org.libre.launcher.RustManifestParser.extractModMetaJson(jarFile.getAbsolutePath());
+            if (metaJson != null && !metaJson.isEmpty()) {
+                JsonObject obj = JsonParser.parseString(metaJson).getAsJsonObject();
+                if (obj.has("iconPath") && !obj.get("iconPath").isJsonNull()) {
+                    Bitmap bmp = loadEntryAsBitmap(zip, obj.get("iconPath").getAsString());
+                    if (bmp != null) return bmp;
+                }
             }
             for (String fallback : new String[]{"pack.png", "icon.png", "logo.png"}) {
                 Bitmap bmp = loadEntryAsBitmap(zip, fallback);
@@ -1201,120 +1192,18 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
         return null;
     }
 
-    /**
-     * Reads the mod's own display name straight out of its metadata file,
-     * mirroring resolveIconPath's loader-by-loader fallback chain. Returns
-     * null if the jar has no parsable metadata or no name field at all
-     * (e.g. very old/bare Forge 1.7-era jars) — callers fall back to the
-     * cleaned-up file name in that case.
-     */
     @Nullable
     private static String extractModName(File jarFile) {
-        try (ZipFile zip = new ZipFile(jarFile)) {
-            String content = readEntry(zip, "fabric.mod.json");
-            if (content != null) {
-                try {
-                    JsonObject obj = JsonParser.parseString(content).getAsJsonObject();
-                    if (obj.has("name") && !obj.get("name").isJsonNull()) {
-                        String name = obj.get("name").getAsString().trim();
-                        if (!name.isEmpty()) return name;
-                    }
-                } catch (Exception ignored) {}
+        if (jarFile == null || !jarFile.isFile()) return null;
+        String metaJson = org.libre.launcher.RustManifestParser.extractModMetaJson(jarFile.getAbsolutePath());
+        if (metaJson == null || metaJson.isEmpty()) return null;
+        try {
+            JsonObject obj = JsonParser.parseString(metaJson).getAsJsonObject();
+            if (obj.has("name") && !obj.get("name").isJsonNull()) {
+                String name = obj.get("name").getAsString().trim();
+                if (!name.isEmpty()) return name;
             }
-            content = readEntry(zip, "quilt.mod.json");
-            if (content != null) {
-                try {
-                    JsonObject root = JsonParser.parseString(content).getAsJsonObject();
-                    JsonObject ql = root.has("quilt_loader") ? root.getAsJsonObject("quilt_loader") : null;
-                    if (ql != null && ql.has("metadata")) {
-                        JsonObject meta = ql.getAsJsonObject("metadata");
-                        if (meta.has("name") && !meta.get("name").isJsonNull()) {
-                            String name = meta.get("name").getAsString().trim();
-                            if (!name.isEmpty()) return name;
-                        }
-                    }
-                } catch (Exception ignored) {}
-            }
-            content = readEntry(zip, "mcmod.info");
-            if (content != null) {
-                try {
-                    JsonArray arr = JsonParser.parseString(content).getAsJsonArray();
-                    if (arr.size() > 0 && arr.get(0).isJsonObject()) {
-                        JsonObject mod = arr.get(0).getAsJsonObject();
-                        if (mod.has("name") && !mod.get("name").isJsonNull()) {
-                            String name = mod.get("name").getAsString().trim();
-                            if (!name.isEmpty()) return name;
-                        }
-                    }
-                } catch (Exception ignored) {}
-            }
-            for (String toml : new String[]{"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}) {
-                content = readEntry(zip, toml);
-                if (content != null) {
-                    String displayName = tomlStringField(content, "displayName");
-                    if (displayName != null && !displayName.isEmpty()) return displayName.trim();
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to read mod name from JAR: " + jarFile.getName() + " — " + e.getMessage());
-        }
-        return null;
-    }
-
-    @Nullable
-    private static String resolveIconPath(ZipFile zip) {
-        String content = readEntry(zip, "fabric.mod.json");
-        if (content != null) {
-            try {
-                JsonObject obj = JsonParser.parseString(content).getAsJsonObject();
-                if (obj.has("icon")) {
-                    JsonElement iconEl = obj.get("icon");
-                    if (iconEl.isJsonPrimitive()) return iconEl.getAsString();
-                    if (iconEl.isJsonObject()) {
-                        JsonObject sizeMap = iconEl.getAsJsonObject();
-                        String best = null; int bestSize = 0;
-                        for (String key : sizeMap.keySet()) {
-                            try {
-                                int sz = Integer.parseInt(key);
-                                if (sz > bestSize) { bestSize = sz; best = sizeMap.get(key).getAsString(); }
-                            } catch (NumberFormatException ignored) {
-                                best = sizeMap.get(key).getAsString();
-                            }
-                        }
-                        if (best != null) return best;
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        content = readEntry(zip, "quilt.mod.json");
-        if (content != null) {
-            try {
-                JsonObject root = JsonParser.parseString(content).getAsJsonObject();
-                JsonObject ql = root.has("quilt_loader") ? root.getAsJsonObject("quilt_loader") : null;
-                if (ql != null && ql.has("metadata")) {
-                    JsonObject meta = ql.getAsJsonObject("metadata");
-                    if (meta.has("icon") && meta.get("icon").isJsonPrimitive())
-                        return meta.get("icon").getAsString();
-                }
-            } catch (Exception ignored) {}
-        }
-        content = readEntry(zip, "mcmod.info");
-        if (content != null) {
-            try {
-                JsonArray arr = JsonParser.parseString(content).getAsJsonArray();
-                if (arr.size() > 0 && arr.get(0).isJsonObject()) {
-                    JsonObject mod = arr.get(0).getAsJsonObject();
-                    if (mod.has("logoFile")) { String logo = mod.get("logoFile").getAsString(); if (!logo.isEmpty()) return logo; }
-                }
-            } catch (Exception ignored) {}
-        }
-        for (String toml : new String[]{"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}) {
-            content = readEntry(zip, toml);
-            if (content != null) {
-                String logo = tomlStringField(content, "logoFile");
-                if (logo != null && !logo.isEmpty()) return logo;
-            }
-        }
+        } catch (Exception ignored) {}
         return null;
     }
 
@@ -1339,30 +1228,4 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
         } catch (Exception e) { return null; }
     }
 
-    @Nullable
-    private static String readEntry(ZipFile zip, String entryPath) {
-        ZipEntry entry = zip.getEntry(entryPath);
-        if (entry == null) return null;
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(zip.getInputStream(entry), "UTF-8"))) {
-            StringBuilder sb = new StringBuilder(); String line;
-            while ((line = reader.readLine()) != null) sb.append(line).append('\n');
-            return sb.toString();
-        } catch (Exception e) { return null; }
-    }
-
-    @Nullable
-    private static String tomlStringField(String toml, String field) {
-        for (String line : toml.split("\n")) {
-            line = line.trim();
-            if (line.startsWith(field + " ") || line.startsWith(field + "=")) {
-                int eq = line.indexOf('=');
-                if (eq < 0) continue;
-                String val = line.substring(eq + 1).trim();
-                if (val.startsWith("\"") && val.endsWith("\"")) val = val.substring(1, val.length() - 1);
-                if (!val.isEmpty()) return val;
-            }
-        }
-        return null;
-    }
 }
