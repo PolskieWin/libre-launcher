@@ -1,3 +1,4 @@
+pub mod soc_utils;
 pub mod markdown;
 pub mod cursor;
 pub mod mod_meta;
@@ -476,4 +477,15 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_markdownToHtml
     let md: String = env.get_string(&markdown).map(|s| s.into()).unwrap_or_default();
     let html = crate::markdown::to_html(&md);
     env.new_string(html).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_lookupSocName(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    raw: jni::objects::JString,
+) -> jni::sys::jstring {
+    let s: String = env.get_string(&raw).map(|j| j.into()).unwrap_or_default();
+    let res = crate::soc_utils::lookup_soc_name(&s);
+    env.new_string(res).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }

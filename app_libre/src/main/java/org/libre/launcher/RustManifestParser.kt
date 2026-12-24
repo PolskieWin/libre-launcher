@@ -86,6 +86,9 @@ object RustManifestParser {
     external fun markdownToHtml(markdown: String): String
 
     @JvmStatic
+    external fun lookupSocName(raw: String): String
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
