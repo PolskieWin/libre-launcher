@@ -1,3 +1,4 @@
+mod launch_args;
 pub mod manifest;
 pub mod verifier;
 pub mod controls;
