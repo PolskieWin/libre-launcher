@@ -625,125 +625,16 @@ public final class Tools {
         return getVersionInfo(versionName, false);
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     public static JVersionList.Version getVersionInfo(String versionName, boolean skipInheriting) {
-        try {
-            if (org.libre.launcher.RustManifestParser.isAvailable()) {
-                String resolvedJson = org.libre.launcher.RustManifestParser.resolveVersion(
-                        DIR_HOME_VERSION, versionName, skipInheriting);
-                if (resolvedJson != null && !resolvedJson.isEmpty()) {
-                    JVersionList.Version rustVer = GLOBAL_GSON.fromJson(resolvedJson, JVersionList.Version.class);
-                    if (rustVer != null) return rustVer;
-                }
-            }
-            JVersionList.Version customVer = GLOBAL_GSON.fromJson(read(DIR_HOME_VERSION + "/" + versionName + "/" + versionName + ".json"), JVersionList.Version.class);
-            if (skipInheriting || customVer.inheritsFrom == null || customVer.inheritsFrom.equals(customVer.id)) {
-            } else {
-                JVersionList.Version inheritsVer;
-                //If it won't download, just search for it
-                try{
-                    inheritsVer = GLOBAL_GSON.fromJson(read(DIR_HOME_VERSION + "/" + customVer.inheritsFrom + "/" + customVer.inheritsFrom + ".json"), JVersionList.Version.class);
-                }catch(IOException e) {
-                    throw new RuntimeException("Can't find the source version for "+ versionName +" (req version="+customVer.inheritsFrom+")");
-                }
-                inheritsVer.inheritsFrom = customVer.inheritsFrom;
-                insertSafety(inheritsVer, customVer,
-                        "assetIndex", "assets", "id",
-                        "mainClass", "minecraftArguments",
-                        "releaseTime", "time", "type", "environment",
-                        "disableRendererChecks", "javaVersion"
-                );
-
-                if (customVer.libraries != null) {
-                    if (inheritsVer.libraries == null) {
-                        inheritsVer.libraries = customVer.libraries;
-                    } else {
-                        List<DependentLibrary> totalLibs = new ArrayList<>(Arrays.asList(customVer.libraries));
-                        for (DependentLibrary lib : inheritsVer.libraries) {
-                            boolean alreadyPresent = false;
-                            for (DependentLibrary customLib : totalLibs) {
-                                if (customLib.name != null && lib.name != null &&
-                                    Objects.equals(customLib.name.provider, lib.name.provider) &&
-                                    Objects.equals(customLib.name.module, lib.name.module)) {
-                                    alreadyPresent = true;
-                                    break;
-                                }
-                            }
-                            if (!alreadyPresent && !totalLibs.contains(lib)) {
-                                totalLibs.add(lib);
-                            }
-                        }
-                        inheritsVer.libraries = totalLibs.toArray(new DependentLibrary[0]);
-                    }
-                }
-
-                if (customVer.arguments != null) {
-                    if (inheritsVer.arguments == null) {
-                        inheritsVer.arguments = customVer.arguments;
-                    } else {
-                        // Inheriting Minecraft 1.13+ with append custom args
-                        if (inheritsVer.arguments.game == null && customVer.arguments.game != null) {
-                            inheritsVer.arguments.game = customVer.arguments.game;
-                        } else if (inheritsVer.arguments.game != null && customVer.arguments.game != null) {
-                            List totalArgList = new ArrayList(Arrays.asList(inheritsVer.arguments.game));
-
-                            int nskip = 0;
-                            for (int i = 0; i < customVer.arguments.game.length; i++) {
-                                if (nskip > 0) {
-                                    nskip--;
-                                    continue;
-                                }
-
-                                Object perCustomArg = customVer.arguments.game[i];
-                                if (perCustomArg instanceof String) {
-                                    String perCustomArgStr = (String) perCustomArg;
-                                    // Check if there is a duplicate argument on combine
-                                    if (perCustomArgStr.startsWith("--") && totalArgList.contains(perCustomArgStr)) {
-                                        perCustomArg = customVer.arguments.game[i + 1];
-                                        if (perCustomArg instanceof String) {
-                                            perCustomArgStr = (String) perCustomArg;
-                                            // If the next is argument value, skip it
-                                            if (!perCustomArgStr.startsWith("--")) {
-                                                nskip++;
-                                            }
-                                        }
-                                    } else {
-                                        totalArgList.add(perCustomArgStr);
-                                    }
-                                } else if (!totalArgList.contains(perCustomArg)) {
-                                    totalArgList.add(perCustomArg);
-                                }
-                            }
-
-                            inheritsVer.arguments.game = totalArgList.toArray(new Object[0]);
-                        }
-
-                        // Inheriting JVM arguments
-                        if (inheritsVer.arguments.jvm == null && customVer.arguments.jvm != null) {
-                            inheritsVer.arguments.jvm = customVer.arguments.jvm;
-                        } else if (inheritsVer.arguments.jvm != null && customVer.arguments.jvm != null) {
-                            List totalJvmList = new ArrayList(Arrays.asList(inheritsVer.arguments.jvm));
-                            for (Object perCustomArg : customVer.arguments.jvm) {
-                                if (!totalJvmList.contains(perCustomArg)) {
-                                    totalJvmList.add(perCustomArg);
-                                }
-                            }
-                            inheritsVer.arguments.jvm = totalJvmList.toArray(new Object[0]);
-                        }
-                    }
-                }
-
-                customVer = inheritsVer;
-            }
-
-            // LabyMod 4 sets version instead of majorVersion
-            if (customVer.javaVersion != null && customVer.javaVersion.majorVersion == 0) {
-                customVer.javaVersion.majorVersion = customVer.javaVersion.version;
-            }
-            return customVer;
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        if (!org.libre.launcher.RustManifestParser.isAvailable()) {
+            throw new IllegalStateException("RustManifestParser native library is not loaded");
         }
+        String resolvedJson = org.libre.launcher.RustManifestParser.resolveVersion(
+                DIR_HOME_VERSION, versionName, skipInheriting);
+        if (resolvedJson == null || resolvedJson.isEmpty()) {
+            throw new RuntimeException("Failed to resolve version JSON for " + versionName);
+        }
+        return GLOBAL_GSON.fromJson(resolvedJson, JVersionList.Version.class);
     }
 
     private static void waitOnObj(){
@@ -758,21 +649,6 @@ public final class Tools {
     }
 
     // Prevent NullPointerException
-    private static void insertSafety(JVersionList.Version targetVer, JVersionList.Version fromVer, String... keyArr) {
-        for (String key : keyArr) {
-            Object value = null;
-            try {
-                Field fieldA = fromVer.getClass().getDeclaredField(key);
-                value = fieldA.get(fromVer);
-                if (((value instanceof String) && !((String) value).isEmpty()) || value != null) {
-                    Field fieldB = targetVer.getClass().getDeclaredField(key);
-                    fieldB.set(targetVer, value);
-                }
-            } catch (Throwable th) {
-                Log.w(APP_NAME, "Unable to insert " + key + "=" + value, th);
-            }
-        }
-    }
 
     public static String getSelectedRuntime(Instance instance) {
         String runtime = LauncherPreferences.PREF_DEFAULT_RUNTIME;

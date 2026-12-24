@@ -766,27 +766,8 @@ public class GameRunner {
 
     // Skip setting essential flags from the version JSON as we already override them
     private static boolean shouldSkipArg(String arg) {
-        if (arg == null || arg.trim().isEmpty()) return true;
-        if (org.libre.launcher.RustManifestParser.isAvailable()) {
-            return org.libre.launcher.RustManifestParser.shouldSkipArg(arg);
-        }
-        final String[] args = {
-                "-Djava.library.path=",
-                "-Djna.tmpdir=",
-                "-Dorg.lwjgl.system.SharedLibraryExtractPath=",
-                "-Dorg.lwjgl.librarypath=",
-                "-Dio.netty.native.workdir=",
-                "-Djava.class.path="
-        };
-        for(String s : args) {
-            if(arg.startsWith(s)) return true;
-        }
-        if (arg.equals("-cp") || arg.equals("-classpath") || arg.equals("--class-path")
-                || arg.startsWith("-cp=") || arg.startsWith("-classpath=") || arg.startsWith("--class-path=")
-                || arg.equals("${classpath}") || arg.startsWith("${classpath")) {
-            return true;
-        }
-        return false;
+        return arg == null || arg.trim().isEmpty()
+                || org.libre.launcher.RustManifestParser.shouldSkipArg(arg);
     }
 
     private static File resolveArgFile(String rawPath, File gameDir) {
@@ -813,48 +794,12 @@ public class GameRunner {
     }
 
     private static List<String> tokenizeLine(String line) {
-        if (line != null && org.libre.launcher.RustManifestParser.isAvailable()) {
-            String json = org.libre.launcher.RustManifestParser.tokenizeLineJson(line);
-            if (json != null && !json.isEmpty()) {
-                List<String> rustTokens = Tools.GLOBAL_GSON.fromJson(
-                        json, new com.google.gson.reflect.TypeToken<List<String>>() {}.getType());
-                if (rustTokens != null) return rustTokens;
-            }
-        }
-        List<String> tokens = new ArrayList<>();
-        StringBuilder sb = new StringBuilder();
-        boolean inQuotes = false;
-        char quoteChar = 0;
-        boolean escaped = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (escaped) {
-                sb.append(c);
-                escaped = false;
-            } else if (c == '\\') {
-                escaped = true;
-            } else if (inQuotes) {
-                if (c == quoteChar) {
-                    inQuotes = false;
-                } else {
-                    sb.append(c);
-                }
-            } else if (c == '"' || c == '\'') {
-                inQuotes = true;
-                quoteChar = c;
-            } else if (Character.isWhitespace(c)) {
-                if (sb.length() > 0) {
-                    tokens.add(sb.toString());
-                    sb.setLength(0);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        if (sb.length() > 0) {
-            tokens.add(sb.toString());
-        }
-        return tokens;
+        if (line == null || line.isEmpty()) return new ArrayList<>();
+        String json = org.libre.launcher.RustManifestParser.tokenizeLineJson(line);
+        if (json == null || json.isEmpty()) return new ArrayList<>();
+        List<String> tokens = Tools.GLOBAL_GSON.fromJson(
+                json, new com.google.gson.reflect.TypeToken<List<String>>() {}.getType());
+        return tokens != null ? tokens : new ArrayList<>();
     }
 
     private static List<String> expandArgFile(File file, int depth, File gameDir) {
@@ -920,85 +865,19 @@ public class GameRunner {
         }
     }
 
-    private static void addIfMissing(List<String> list, String arg) {
-        if (arg.startsWith("--add-opens=") || arg.startsWith("--add-exports=")) {
-            int eq1 = arg.indexOf('=');
-            int eq2 = arg.indexOf('=', eq1 + 1);
-            String targetKey = eq2 > 0 ? arg.substring(0, eq2) : arg;
-            for (String item : list) {
-                if (item.startsWith(targetKey + "=") || item.equals(arg)) {
-                    return;
-                }
-            }
-            list.add(arg);
-            return;
-        }
-        String prefix = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
-        for (String item : list) {
-            if (item.equals(arg) || item.startsWith(prefix + "=")) {
-                return;
-            }
-        }
-        list.add(arg);
-    }
 
     private static void ensureForgeNeoForgeArgs(List<String> args, String versionId, int targetJavaVersion) {
-        if (args != null && org.libre.launcher.RustManifestParser.isAvailable()) {
-            String outJson = org.libre.launcher.RustManifestParser.ensureForgeNeoForgeArgsJson(
-                    Tools.GLOBAL_GSON.toJson(args),
-                    versionId != null ? versionId : "",
-                    targetJavaVersion);
-            if (outJson != null && !outJson.isEmpty()) {
-                List<String> updated = Tools.GLOBAL_GSON.fromJson(
-                        outJson, new com.google.gson.reflect.TypeToken<List<String>>() {}.getType());
-                if (updated != null) {
-                    args.clear();
-                    args.addAll(updated);
-                    return;
-                }
-            }
-        }
-        boolean isForgeOrNeo = false;
-        String vId = versionId != null ? versionId.toLowerCase() : "";
-        if (vId.contains("forge") || vId.contains("neoforge") || vId.contains("fml")) {
-            isForgeOrNeo = true;
-        }
-        if (!isForgeOrNeo) {
-            for (String arg : args) {
-                if (arg.contains("cpw.mods") || arg.contains("bootstraplauncher") || arg.contains("modlauncher") || arg.contains("neoforge")) {
-                    isForgeOrNeo = true;
-                    break;
-                }
-            }
-        }
-        if (!isForgeOrNeo) return;
-
-        addIfMissing(args, "-Dterminal.ansi=true");
-        addIfMissing(args, "-Dterminal.jline=false");
-        addIfMissing(args, "-Djline.terminal=none");
-        addIfMissing(args, "-Dfml.earlyprogresswindow=false");
-        addIfMissing(args, "-Dfml.disableEarlyDisplay=true");
-        addIfMissing(args, "-Dneoforge.earlyprogresswindow=false");
-        addIfMissing(args, "-Dneoforge.disableEarlyDisplay=true");
-        addIfMissing(args, "-Dforge.earlyprogresswindow=false");
-        addIfMissing(args, "-Dforge.forceNoStencil=true");
-
-        if (targetJavaVersion >= 16) {
-            addIfMissing(args, "--add-modules=ALL-MODULE-PATH");
-            addIfMissing(args, "--add-opens=java.base/java.util.jar=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.lang=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.util=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.io=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.net=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/java.nio=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/jdk.internal.loader=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED");
-            addIfMissing(args, "--add-opens=java.base/sun.security.action=ALL-UNNAMED");
-            addIfMissing(args, "--add-exports=java.base/sun.security.action=ALL-UNNAMED");
-            addIfMissing(args, "--add-exports=jdk.naming.dns/com.sun.jndi.dns=java.naming");
+        if (args == null) return;
+        String outJson = org.libre.launcher.RustManifestParser.ensureForgeNeoForgeArgsJson(
+                Tools.GLOBAL_GSON.toJson(args),
+                versionId != null ? versionId : "",
+                targetJavaVersion);
+        if (outJson == null || outJson.isEmpty()) return;
+        List<String> updated = Tools.GLOBAL_GSON.fromJson(
+                outJson, new com.google.gson.reflect.TypeToken<List<String>>() {}.getType());
+        if (updated != null) {
+            args.clear();
+            args.addAll(updated);
         }
     }
 
