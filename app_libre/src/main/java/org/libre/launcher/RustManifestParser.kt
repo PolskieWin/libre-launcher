@@ -53,6 +53,18 @@ object RustManifestParser {
     external fun detectMrpackDependenciesJson(versionsDir: String, versionId: String): String?
 
     @JvmStatic
+    external fun curseforgeCheckRequiredFields(metadataJson: String): String?
+
+    @JvmStatic
+    external fun curseforgeGetSha1(metadataJson: String): String?
+
+    @JvmStatic
+    external fun curseforgeVerifyManifest(manifestJson: String): Boolean
+
+    @JvmStatic
+    external fun curseforgeEdgeUrl(fileId: Long, fileName: String): String?
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null

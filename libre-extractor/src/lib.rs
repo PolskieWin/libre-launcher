@@ -1,3 +1,4 @@
+pub mod curseforge;
 pub mod mrpack;
 mod launch_args;
 pub mod manifest;
@@ -338,4 +339,53 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_detectMrpackDe
     let vid: String = env.get_string(&version_id).map(|s| s.into()).unwrap_or_default();
     let json = crate::mrpack::detect_dependencies_json(&dir, &vid);
     env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_curseforgeCheckRequiredFields(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    metadata_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&metadata_json).map(|s| s.into()).unwrap_or_default();
+    let res = match crate::curseforge::check_required_file_fields(&raw) {
+        Ok(()) => String::new(),
+        Err(e) => e,
+    };
+    env.new_string(res).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_curseforgeGetSha1(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    metadata_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&metadata_json).map(|s| s.into()).unwrap_or_default();
+    match crate::curseforge::get_sha1_from_mod_data(&raw) {
+        Some(s) => env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_curseforgeVerifyManifest(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    manifest_json: jni::objects::JString,
+) -> jni::sys::jboolean {
+    let raw: String = env.get_string(&manifest_json).map(|s| s.into()).unwrap_or_default();
+    if crate::curseforge::verify_manifest(&raw) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_curseforgeEdgeUrl(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    file_id: jni::sys::jlong,
+    file_name: jni::objects::JString,
+) -> jni::sys::jstring {
+    let name: String = env.get_string(&file_name).map(|s| s.into()).unwrap_or_default();
+    let url = crate::curseforge::build_edge_download_url(file_id, &name);
+    env.new_string(url).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }

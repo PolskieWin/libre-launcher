@@ -502,21 +502,13 @@ public class CurseforgeApi implements ModpackApi{
             return response.get("data").getAsString();
 
         // Otherwise, fallback to building an edge link
-        return String.format("https://edge.forgecdn.net/files/%s/%s/%s", fileID/1000, fileID % 1000, fileMetadata.get("fileName").getAsString());
+        return org.libre.launcher.RustManifestParser.curseforgeEdgeUrl(fileID, fileMetadata.get("fileName").getAsString());
     }
 
     private void checkRequiredFileFields(JsonObject fileMetadata) throws IOException {
-        if(fileMetadata == null || fileMetadata.isJsonNull()) throw new IOException("File metadata is null!");
-        boolean hasProjectId = fileMetadata.has("modId");
-        boolean hasFileId = fileMetadata.has("id");
-        boolean hasLength = fileMetadata.has("fileLength");
-        if(!hasProjectId || !hasFileId || !hasLength) {
-            StringBuilder builder = new StringBuilder().append("File metadata is mising the following fields:");
-            if(!hasProjectId) builder.append(" modId");
-            if(!hasFileId) builder.append(" id");
-            if(!hasLength) builder.append(" fileLength");
-            throw new IOException(builder.toString());
-        }
+        if (fileMetadata == null || fileMetadata.isJsonNull()) throw new IOException("File metadata is null!");
+        String err = org.libre.launcher.RustManifestParser.curseforgeCheckRequiredFields(fileMetadata.toString());
+        if (err != null && !err.isEmpty()) throw new IOException(err);
     }
 
     private @Nullable JsonObject getFile(long projectID, long fileID) {
@@ -525,28 +517,12 @@ public class CurseforgeApi implements ModpackApi{
     }
 
     private String getSha1FromModData(@NonNull JsonObject object) {
-        JsonArray hashes = GsonJsonUtils.getJsonArraySafe(object, "hashes");
-        if(hashes == null) return null;
-        for (JsonElement jsonElement : hashes) {
-            // The sha1 = 1; md5 = 2;
-            JsonObject jsonObject = GsonJsonUtils.getJsonObjectSafe(jsonElement);
-            if(GsonJsonUtils.getIntSafe(
-                    jsonObject,
-                    "algo",
-                    -1) == ALGO_SHA_1) {
-                return GsonJsonUtils.getStringSafe(jsonObject, "value");
-            }
-        }
-        return null;
+        return org.libre.launcher.RustManifestParser.curseforgeGetSha1(object.toString());
     }
 
     private boolean verifyManifest(CurseManifest manifest) {
-        if(!"minecraftModpack".equals(manifest.manifestType)) return false;
-        if(manifest.manifestVersion != 1) return false;
-        if(manifest.minecraft == null) return false;
-        if(manifest.minecraft.version == null) return false;
-        if(manifest.minecraft.modLoaders == null) return false;
-        return manifest.minecraft.modLoaders.length >= 1;
+        if (manifest == null) return false;
+        return org.libre.launcher.RustManifestParser.curseforgeVerifyManifest(Tools.GLOBAL_GSON.toJson(manifest));
     }
 
     static class CurseforgeSearchResult extends SearchResult {
