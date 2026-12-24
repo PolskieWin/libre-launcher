@@ -325,7 +325,7 @@ public class MrpackExporter {
                 Tools.DIR_HOME_VERSION, versionId);
         if (json == null || json.isEmpty()) return dependencies;
         Map<String, String> parsed = Tools.GLOBAL_GSON.fromJson(
-                json, new com.google.gson.reflect.TypeToken>() {}.getType());
+                json, new com.google.gson.reflect.TypeToken<Map<String, String>>() {}.getType());
         if (parsed != null) dependencies.putAll(parsed);
         return dependencies;
     }
