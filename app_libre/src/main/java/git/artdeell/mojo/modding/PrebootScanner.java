@@ -204,6 +204,77 @@ public final class PrebootScanner {
         String instanceLoader = detectInstanceLoader(instance);
         String mcVersion = resolveInstanceMcVersion(instance, instanceLoader);
 
+        if (RustManifestParser.isAvailable()) {
+            try {
+                JsonObject rustRes = RustManifestParser.scanMods(modsDir.getAbsolutePath());
+                if (rustRes != null && rustRes.has("modsCount")) {
+                    report.scannedModCount = rustRes.get("modsCount").getAsInt();
+                    if (rustRes.has("corruptJars")) {
+                        for (com.google.gson.JsonElement el : rustRes.getAsJsonArray("corruptJars")) {
+                            String fname = el.getAsString();
+                            ScanIssue issue = new ScanIssue();
+                            issue.type = "CORRUPT_JAR";
+                            issue.severity = "ERROR";
+                            issue.modId = fname;
+                            issue.title = "Corrupt JAR: " + fname;
+                            issue.message = "Archive could not be read. Disable or re-download it.";
+                            issue.affectedFile = fname;
+                            issue.fixAction = "DISABLE_FILE";
+                            issue.fixTarget = fname;
+                            report.issues.add(issue);
+                        }
+                    }
+                    if (rustRes.has("x86Natives")) {
+                        for (com.google.gson.JsonElement el : rustRes.getAsJsonArray("x86Natives")) {
+                            String fname = el.getAsString();
+                            ScanIssue issue = new ScanIssue();
+                            issue.type = "ARCH_MISMATCH";
+                            issue.severity = "CONFLICT";
+                            issue.modId = fname;
+                            issue.title = "x86/x86_64 native library: " + fname;
+                            issue.message = "This mod bundles x86/x86_64 native binaries which will not run on ARM (" + abi + ").";
+                            issue.affectedFile = fname;
+                            issue.fixAction = "DISABLE_FILE";
+                            issue.fixTarget = fname;
+                            report.issues.add(issue);
+                        }
+                    }
+                    if (rustRes.has("duplicates")) {
+                        for (com.google.gson.JsonElement el : rustRes.getAsJsonArray("duplicates")) {
+                            JsonObject dup = el.getAsJsonObject();
+                            String id = dup.get("id").getAsString();
+                            ScanIssue issue = new ScanIssue();
+                            issue.type = "DUPLICATE_MOD";
+                            issue.severity = "ERROR";
+                            issue.modId = id;
+                            issue.title = "Duplicate mod ID: " + id;
+                            issue.message = "Multiple JARs provide '" + id + "': " + dup.get("files").toString();
+                            report.issues.add(issue);
+                        }
+                    }
+                    if (rustRes.has("missingDeps")) {
+                        for (com.google.gson.JsonElement el : rustRes.getAsJsonArray("missingDeps")) {
+                            JsonObject dep = el.getAsJsonObject();
+                            String fname = dep.get("file").getAsString();
+                            String missing = dep.get("missing").getAsString();
+                            ScanIssue issue = new ScanIssue();
+                            issue.type = "MISSING_DEP";
+                            issue.severity = "ERROR";
+                            issue.modId = missing;
+                            issue.title = "Missing dependency: " + missing;
+                            issue.message = fname + " requires '" + missing + "'.";
+                            issue.affectedFile = fname;
+                            report.issues.add(issue);
+                        }
+                    }
+                    report.hasIssues = !report.issues.isEmpty();
+                    return report;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Rust mod scan failed, falling back to Java scanner", t);
+            }
+        }
+
         File[] files = modsDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".jar"));
         if (files == null || files.length == 0) return report;
 
