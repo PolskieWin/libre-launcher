@@ -767,6 +767,9 @@ public class GameRunner {
     // Skip setting essential flags from the version JSON as we already override them
     private static boolean shouldSkipArg(String arg) {
         if (arg == null || arg.trim().isEmpty()) return true;
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            return org.libre.launcher.RustManifestParser.shouldSkipArg(arg);
+        }
         final String[] args = {
                 "-Djava.library.path=",
                 "-Djna.tmpdir=",
@@ -810,6 +813,14 @@ public class GameRunner {
     }
 
     private static List<String> tokenizeLine(String line) {
+        if (line != null && org.libre.launcher.RustManifestParser.isAvailable()) {
+            String json = org.libre.launcher.RustManifestParser.tokenizeLineJson(line);
+            if (json != null && !json.isEmpty()) {
+                List<String> rustTokens = Tools.GLOBAL_GSON.fromJson(
+                        json, new com.google.gson.reflect.TypeToken<List<String>>() {}.getType());
+                if (rustTokens != null) return rustTokens;
+            }
+        }
         List<String> tokens = new ArrayList<>();
         StringBuilder sb = new StringBuilder();
         boolean inQuotes = false;
@@ -932,6 +943,21 @@ public class GameRunner {
     }
 
     private static void ensureForgeNeoForgeArgs(List<String> args, String versionId, int targetJavaVersion) {
+        if (args != null && org.libre.launcher.RustManifestParser.isAvailable()) {
+            String outJson = org.libre.launcher.RustManifestParser.ensureForgeNeoForgeArgsJson(
+                    Tools.GLOBAL_GSON.toJson(args),
+                    versionId != null ? versionId : "",
+                    targetJavaVersion);
+            if (outJson != null && !outJson.isEmpty()) {
+                List<String> updated = Tools.GLOBAL_GSON.fromJson(
+                        outJson, new com.google.gson.reflect.TypeToken<List<String>>() {}.getType());
+                if (updated != null) {
+                    args.clear();
+                    args.addAll(updated);
+                    return;
+                }
+            }
+        }
         boolean isForgeOrNeo = false;
         String vId = versionId != null ? versionId.toLowerCase() : "";
         if (vId.contains("forge") || vId.contains("neoforge") || vId.contains("fml")) {
