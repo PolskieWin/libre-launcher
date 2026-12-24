@@ -1,3 +1,4 @@
+pub mod mrpack_export;
 pub mod soc_utils;
 pub mod markdown;
 pub mod cursor;
@@ -488,4 +489,41 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_lookupSocName(
     let s: String = env.get_string(&raw).map(|j| j.into()).unwrap_or_default();
     let res = crate::soc_utils::lookup_soc_name(&s);
     env.new_string(res).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_buildMrpackExportPlanJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    pack_name: jni::objects::JString,
+    pack_version: jni::objects::JString,
+    pack_summary: jni::objects::JString,
+    dependencies_json: jni::objects::JString,
+    jars_json: jni::objects::JString,
+    version_files_json: jni::objects::JString,
+    projects_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let gs = |e: &mut jni::JNIEnv, s: &jni::objects::JString| -> String {
+        e.get_string(s).map(|j| j.into()).unwrap_or_default()
+    };
+    let name = gs(&mut env, &pack_name);
+    let ver = gs(&mut env, &pack_version);
+    let summary = gs(&mut env, &pack_summary);
+    let deps = gs(&mut env, &dependencies_json);
+    let jars_raw = gs(&mut env, &jars_json);
+    let vfiles = gs(&mut env, &version_files_json);
+    let projs = gs(&mut env, &projects_json);
+    let jars: Vec<crate::mrpack_export::HashPair> =
+        serde_json::from_str(&jars_raw).unwrap_or_default();
+    let plan = crate::mrpack_export::build_export_plan(
+        &name,
+        &ver,
+        if summary.is_empty() { None } else { Some(&summary) },
+        &deps,
+        &jars,
+        &vfiles,
+        &projs,
+    );
+    let out = serde_json::to_string(&plan).unwrap_or_else(|_| "{}".to_string());
+    env.new_string(out).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }

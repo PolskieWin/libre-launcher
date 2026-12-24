@@ -89,6 +89,17 @@ object RustManifestParser {
     external fun lookupSocName(raw: String): String
 
     @JvmStatic
+    external fun buildMrpackExportPlanJson(
+        packName: String,
+        packVersion: String,
+        packSummary: String,
+        dependenciesJson: String,
+        jarsJson: String,
+        versionFilesJson: String,
+        projectsJson: String,
+    ): String
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
