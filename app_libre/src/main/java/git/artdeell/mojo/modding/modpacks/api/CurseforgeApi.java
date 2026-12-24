@@ -222,51 +222,18 @@ public class CurseforgeApi implements ModpackApi{
         }
         if(index == CURSEFORGE_PAGINATION_ERROR) return null;
 
-        // Filter by MC version if specified
-        if (filterMcVersion != null && !filterMcVersion.isEmpty()) {
-            ArrayList<JsonObject> filtered = new ArrayList<>();
-            for (JsonObject v : allModDetails) {
-                JsonArray gameVersions = v.getAsJsonArray("gameVersions");
-                for (JsonElement el : gameVersions) {
-                    if (filterMcVersion.equals(el.getAsString())) {
-                        filtered.add(v);
-                        break;
-                    }
-                }
-            }
-            allModDetails = filtered;
-        }
+        JsonArray rawArray = new JsonArray();
+        for (JsonObject v : allModDetails) rawArray.add(v);
 
-        // Filter by loader if specified. Same "gameVersions" array, just matched
-        // case-insensitively against the loader name instead of an MC version.
-        if (filterLoader != null && !filterLoader.isEmpty()) {
-            ArrayList<JsonObject> filtered = new ArrayList<>();
-            for (JsonObject v : allModDetails) {
-                JsonArray gameVersions = v.getAsJsonArray("gameVersions");
-                for (JsonElement el : gameVersions) {
-                    if (filterLoader.equalsIgnoreCase(el.getAsString())) {
-                        filtered.add(v);
-                        break;
-                    }
-                }
-            }
-            allModDetails = filtered;
-        }
-
-        int length = allModDetails.size();
-
-        // Check if ALL versions have null downloadUrl (fully restricted mod)
-        boolean allRestricted = length > 0;
-        for (int i = 0; i < length; i++) {
-            JsonElement url = allModDetails.get(i).get("downloadUrl");
-            if (url != null && !url.isJsonNull()) {
-                allRestricted = false;
-                break;
-            }
-        }
-        if (allRestricted || length == 0) {
-            // All versions restricted - return a ModDetail with one entry that signals this.
-            // The version name shown in spinner makes it clear, tapping Install shows CF dialog.
+        String parsedRaw = org.libre.launcher.RustManifestParser.parseCurseforgeModDetailsJson(
+                rawArray.toString(),
+                filterMcVersion == null ? "" : filterMcVersion,
+                filterLoader == null ? "" : filterLoader
+        );
+        JsonObject parsed = JsonParser.parseString(parsedRaw).getAsJsonObject();
+        boolean allRestricted = parsed.has("all_restricted") && parsed.get("all_restricted").getAsBoolean();
+        JsonArray entries = parsed.has("entries") ? parsed.getAsJsonArray("entries") : new JsonArray();
+        if (allRestricted || entries.size() == 0) {
             return new ModDetail(item,
                     new String[]{"Blocked by the author! By clicking the install button it will open the CurseForge page."},
                     new String[]{null},
@@ -274,6 +241,7 @@ public class CurseforgeApi implements ModpackApi{
                     new String[]{null});
         }
 
+        int length = entries.size();
         String[] versionNames = new String[length];
         String[] versionIds = new String[length];
         String[] mcVersionNames = new String[length];
@@ -283,57 +251,32 @@ public class CurseforgeApi implements ModpackApi{
         String[] types = new String[length];
         String[] loaderNames = new String[length];
         long[] downloadCounts = new long[length];
-        java.util.Arrays.fill(downloadCounts, -1);
         ModDetail.Dependencies[][] dependencies = new ModDetail.Dependencies[length][];
-        for(int i = 0; i < allModDetails.size(); i++) {
-            JsonObject modDetail = allModDetails.get(i);
-            versionNames[i] = modDetail.get("displayName").getAsString();
-            dates[i] = GsonJsonUtils.getStringSafe(modDetail, "fileDate");
-            downloadCounts[i] = GsonJsonUtils.getLongSafe(modDetail, "downloadCount", -1);
-            JsonElement releaseType = GsonJsonUtils.getElementSafe(modDetail, "releaseType");
-            if (releaseType != null) {
-                int releaseTypeId = releaseType.getAsInt();
-                types[i] = releaseTypeId == 1 ? "release" : releaseTypeId == 2 ? "beta" : "alpha";
-            }
-            versionIds[i] = modDetail.get("id").getAsString();
-            JsonElement downloadUrl = modDetail.get("downloadUrl");
-            if (downloadUrl == null || downloadUrl.isJsonNull()) {
-                versionUrls[i] = null;
-            } else {
-                versionUrls[i] = downloadUrl.getAsString();
-            }
 
-            JsonArray gameVersions = modDetail.getAsJsonArray("gameVersions");
-            try {
-                JsonArray dependenciesJsonArray = modDetail.getAsJsonArray("dependencies");
-                dependencies[i] = new ModDetail.Dependencies[dependenciesJsonArray.size()];
-                for (int i1 = 0; i1 < dependenciesJsonArray.size(); ++i1) {
-                    JsonObject obj = dependenciesJsonArray.get(i1).getAsJsonObject();
-                    dependencies[i][i1] = new ModDetail.Dependencies(
-                            GsonJsonUtils.getStringSafe(obj, "modId"),
+        for (int i = 0; i < length; i++) {
+            JsonObject e = entries.get(i).getAsJsonObject();
+            versionNames[i] = GsonJsonUtils.getStringSafe(e, "version_name");
+            versionIds[i] = GsonJsonUtils.getStringSafe(e, "version_id");
+            mcVersionNames[i] = GsonJsonUtils.getStringSafe(e, "mc_version");
+            versionUrls[i] = GsonJsonUtils.getStringSafe(e, "download_url");
+            hashes[i] = GsonJsonUtils.getStringSafe(e, "sha1");
+            dates[i] = GsonJsonUtils.getStringSafe(e, "date");
+            types[i] = GsonJsonUtils.getStringSafe(e, "release_type");
+            loaderNames[i] = GsonJsonUtils.getStringSafe(e, "loaders");
+            downloadCounts[i] = GsonJsonUtils.getLongSafe(e, "downloads", -1);
+            if (e.has("dependencies") && e.get("dependencies").isJsonArray()) {
+                JsonArray depArr = e.getAsJsonArray("dependencies");
+                dependencies[i] = new ModDetail.Dependencies[depArr.size()];
+                for (int j = 0; j < depArr.size(); j++) {
+                    JsonObject d = depArr.get(j).getAsJsonObject();
+                    dependencies[i][j] = new ModDetail.Dependencies(
+                            GsonJsonUtils.getStringSafe(d, "mod_id"),
                             null,
-                            null, // These two are only present on modrinth
-                            GsonJsonUtils.getStringSafe(obj, "relationType")
+                            null,
+                            GsonJsonUtils.getStringSafe(d, "relation_type")
                     );
                 }
-            } catch (Exception ignored) {}
-            StringBuilder loaderBuilder = new StringBuilder();
-            for(JsonElement jsonElement : gameVersions) {
-                String gameVersion = jsonElement.getAsString();
-                if(!sMcVersionPattern.matcher(gameVersion).matches()) {
-                    // Loaders are mixed into the same array as the Minecraft versions
-                    if (gameVersion.equalsIgnoreCase("fabric") || gameVersion.equalsIgnoreCase("forge")
-                            || gameVersion.equalsIgnoreCase("quilt") || gameVersion.equalsIgnoreCase("neoforge")) {
-                        if (loaderBuilder.length() > 0) loaderBuilder.append(", ");
-                        loaderBuilder.append(gameVersion);
-                    }
-                    continue;
-                }
-                if (mcVersionNames[i] == null) mcVersionNames[i] = gameVersion;
             }
-            loaderNames[i] = loaderBuilder.length() == 0 ? null : loaderBuilder.toString();
-
-            hashes[i] = getSha1FromModData(modDetail);
         }
         ModDetail detail = new ModDetail(item, versionNames, versionIds, mcVersionNames, versionUrls, hashes, dependencies);
         detail.versionDates = dates;
