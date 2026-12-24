@@ -1,3 +1,4 @@
+pub mod markdown;
 pub mod cursor;
 pub mod mod_meta;
 pub mod curseforge;
@@ -464,4 +465,15 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_extractFirstAn
         Some(slice) => env.byte_array_from_slice(slice).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
         None => std::ptr::null_mut(),
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_markdownToHtml(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    markdown: jni::objects::JString,
+) -> jni::sys::jstring {
+    let md: String = env.get_string(&markdown).map(|s| s.into()).unwrap_or_default();
+    let html = crate::markdown::to_html(&md);
+    env.new_string(html).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }

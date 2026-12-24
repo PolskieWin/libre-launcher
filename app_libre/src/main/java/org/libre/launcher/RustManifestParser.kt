@@ -83,6 +83,9 @@ object RustManifestParser {
     external fun extractFirstAniFrame(aniBytes: ByteArray): ByteArray?
 
     @JvmStatic
+    external fun markdownToHtml(markdown: String): String
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
