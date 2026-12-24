@@ -389,3 +389,29 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_curseforgeEdge
     let url = crate::curseforge::build_edge_download_url(file_id, &name);
     env.new_string(url).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_joinLoaders(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    loaders_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&loaders_json).map(|s| s.into()).unwrap_or_default();
+    match crate::mrpack::join_loaders(&raw) {
+        Some(s) => env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_resolveMrpackLoaderJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    deps_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&deps_json).map(|s| s.into()).unwrap_or_default();
+    match crate::mrpack::resolve_mrpack_loader_json(&raw) {
+        Some(s) => env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}

@@ -65,6 +65,12 @@ object RustManifestParser {
     external fun curseforgeEdgeUrl(fileId: Long, fileName: String): String?
 
     @JvmStatic
+    external fun joinLoaders(loadersJson: String): String?
+
+    @JvmStatic
+    external fun resolveMrpackLoaderJson(depsJson: String): String?
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null

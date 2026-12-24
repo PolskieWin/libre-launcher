@@ -240,14 +240,7 @@ public class ModrinthApi implements ModpackApi{
     /** "fabric", "quilt" -> "Fabric, Quilt". Null when the array is missing or empty. */
     private static String joinLoaders(JsonArray loaders) {
         if (loaders == null || loaders.size() == 0) return null;
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < loaders.size(); i++) {
-            String loader = loaders.get(i).getAsString();
-            if (loader.isEmpty()) continue;
-            if (sb.length() > 0) sb.append(", ");
-            sb.append(Character.toUpperCase(loader.charAt(0))).append(loader.substring(1));
-        }
-        return sb.length() == 0 ? null : sb.toString();
+        return org.libre.launcher.RustManifestParser.joinLoaders(loaders.toString());
     }
 
     private void fillInMissingModItemData(ModItem item) {
@@ -279,26 +272,26 @@ public class ModrinthApi implements ModpackApi{
     }
 
     private static LoaderInstaller createInfo(ModrinthIndex modrinthIndex, File installDestination) throws IOException {
-        if(modrinthIndex == null) return null;
-        Map<String, String> dependencies = modrinthIndex.dependencies;
-        String mcVersion = dependencies.get("minecraft");
-        if(mcVersion == null) return null;
-        String modLoaderVersion;
-        if((modLoaderVersion = dependencies.get("forge")) != null) {
-            return new ForgelikeLoaderInstaller(ForgelikeUtils.FORGE_UTILS, mcVersion, modLoaderVersion);
-        } else if((modLoaderVersion = dependencies.get("fabric-loader")) != null) {
-            return new FabriclikeLoaderInstaller(FabriclikeUtils.FABRIC_UTILS, mcVersion, modLoaderVersion);
-        } else if((modLoaderVersion = dependencies.get("quilt-loader")) != null) {
-            return new FabriclikeLoaderInstaller(FabriclikeUtils.QUILT_UTILS, mcVersion, modLoaderVersion);
-        } else if((modLoaderVersion = dependencies.get("neoforge")) != null) {
-            return new ForgelikeLoaderInstaller(ForgelikeUtils.NEOFORGE_UTILS, mcVersion, modLoaderVersion);
-        } else if(dependencies.size() == 1) {
-            // "Vanilla" pack. Possibly GT:NH, let's try to detect lwjgl3ify
-            File lwjgl3ifyJar = Lwjgl3ifyUtils.detectLwjgl3ifyJar(installDestination);
-            if(lwjgl3ifyJar != null) return new Lwjgl3ifyLoaderInstaller(lwjgl3ifyJar);
+        if (modrinthIndex == null || modrinthIndex.dependencies == null) return null;
+        String resolved = org.libre.launcher.RustManifestParser.resolveMrpackLoaderJson(
+                Tools.GLOBAL_GSON.toJson(modrinthIndex.dependencies));
+        if (resolved == null || resolved.isEmpty()) return null;
+        JsonObject obj = Tools.GLOBAL_GSON.fromJson(resolved, JsonObject.class);
+        if (obj == null || !obj.has("loader") || !obj.has("mcVersion")) return null;
+        String loader = obj.get("loader").getAsString();
+        String mcVersion = obj.get("mcVersion").getAsString();
+        String loaderVer = obj.has("loaderVersion") ? obj.get("loaderVersion").getAsString() : "";
+        switch (loader) {
+            case "forge": return new ForgelikeLoaderInstaller(ForgelikeUtils.FORGE_UTILS, mcVersion, loaderVer);
+            case "fabric": return new FabriclikeLoaderInstaller(FabriclikeUtils.FABRIC_UTILS, mcVersion, loaderVer);
+            case "quilt": return new FabriclikeLoaderInstaller(FabriclikeUtils.QUILT_UTILS, mcVersion, loaderVer);
+            case "neoforge": return new ForgelikeLoaderInstaller(ForgelikeUtils.NEOFORGE_UTILS, mcVersion, loaderVer);
+            case "vanilla":
+                File lwjgl3ifyJar = Lwjgl3ifyUtils.detectLwjgl3ifyJar(installDestination);
+                if (lwjgl3ifyJar != null) return new Lwjgl3ifyLoaderInstaller(lwjgl3ifyJar);
+                return null;
+            default: return null;
         }
-
-        return null;
     }
 
     private ModrinthIndex parseMrpackIndexRust(File mrpackFile) throws IOException {

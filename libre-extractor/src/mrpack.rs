@@ -63,6 +63,49 @@ pub fn detect_dependencies_json(versions_dir: &str, version_id: &str) -> String 
     serde_json::to_string(&deps).unwrap_or_else(|_| "{}".to_string())
 }
 
+
+pub fn join_loaders(loaders_json: &str) -> Option<String> {
+    let arr: Vec<serde_json::Value> = serde_json::from_str(loaders_json).ok()?;
+    let mut out = Vec::new();
+    for item in arr {
+        if let Some(s) = item.as_str() {
+            let mut chars = s.chars();
+            if let Some(first) = chars.next() {
+                let mut cap = first.to_uppercase().to_string();
+                cap.push_str(chars.as_str());
+                out.push(cap);
+            }
+        }
+    }
+    if out.is_empty() { None } else { Some(out.join(", ")) }
+}
+
+pub fn resolve_mrpack_loader_json(deps_json: &str) -> Option<String> {
+    let deps: BTreeMap<String, String> = serde_json::from_str(deps_json).ok()?;
+    let mc = deps.get("minecraft")?;
+    let (loader, loader_ver) = if let Some(v) = deps.get("forge") {
+        ("forge", v.as_str())
+    } else if let Some(v) = deps.get("fabric-loader") {
+        ("fabric", v.as_str())
+    } else if let Some(v) = deps.get("quilt-loader") {
+        ("quilt", v.as_str())
+    } else if let Some(v) = deps.get("neoforge") {
+        ("neoforge", v.as_str())
+    } else if deps.len() == 1 {
+        ("vanilla", "")
+    } else {
+        return None;
+    };
+    Some(
+        serde_json::json!({
+            "loader": loader,
+            "mcVersion": mc,
+            "loaderVersion": loader_ver,
+        })
+        .to_string(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
