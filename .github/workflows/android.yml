@@ -224,10 +224,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            libre_controls -> target
-            libre-downloader -> target
-            libre-extractor -> target
-            libre-replay -> target
+            app_libre/src/main/rust/libre_controls -> target
+            app_libre/src/main/rust/libre-downloader -> target
+            app_libre/src/main/rust/libre-extractor -> target
+            app_libre/src/main/rust/libre-replay -> target
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -264,7 +264,7 @@ jobs:
       - name: Test & build Rust native libraries (libre_controls, libre_downloader, libre_extractor, libre_replay)
         run: |
           set -euo pipefail
-          for test_dir in libre-downloader libre-extractor libre-replay; do
+          for test_dir in app_libre/src/main/rust/libre-downloader app_libre/src/main/rust/libre-extractor app_libre/src/main/rust/libre-replay; do
             echo "Running cargo test in $test_dir"
             (cd "$test_dir" && cargo test)
           done
@@ -284,17 +284,17 @@ jobs:
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_AR="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi23-clang"
           (
-            cd libre_controls
+            cd app_libre/src/main/rust/libre_controls
             cargo build --release --offline --target aarch64-linux-android
           )
-          cp libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
+          cp app_libre/src/main/rust/libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
           for crate_dir in libre-downloader libre-extractor libre-replay; do
             lib_name="lib$(echo "$crate_dir" | tr '-' '_').so"
             (
-              cd "$crate_dir"
+              cd "app_libre/src/main/rust/$crate_dir"
               cargo build --release --target aarch64-linux-android
             )
-            cp "$crate_dir/target/aarch64-linux-android/release/$lib_name" app_libre/src/main/jniLibs/arm64-v8a/
+            cp "app_libre/src/main/rust/$crate_dir/target/aarch64-linux-android/release/$lib_name" app_libre/src/main/jniLibs/arm64-v8a/
           done
 
       # Release APKs are built on every branch of the main repo (not for pull requests, they don't get secrets)
