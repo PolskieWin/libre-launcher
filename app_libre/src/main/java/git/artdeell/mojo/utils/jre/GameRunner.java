@@ -585,6 +585,15 @@ public class GameRunner {
             javaArgList.add("-Doshi.os.linux.proc.path=" + fakeProcPath);
         }
 
+        // Attach LibreLibPatcher when bundled in app data directory
+        java.io.File patcherJar = new java.io.File(Tools.DIR_DATA, "libre-lib-patcher.jar");
+        if (patcherJar.exists()) {
+            javaArgList.add("-javaagent:" + patcherJar.getAbsolutePath());
+            if (renderer != null && Renderers.LIBRE_MOBILE_RENDERER.equals(renderer.tag())) {
+                javaArgList.add("-Dlibre.backend=libregl");
+            }
+        }
+
         activity.runOnUiThread(() -> Toast.makeText(activity, activity.getString(R.string.autoram_info_msg,LauncherPreferences.PREF_RAM_ALLOCATION), Toast.LENGTH_SHORT).show());
 
         Log.i("GameRunner", "Running with "+ launchArgs.toString());
