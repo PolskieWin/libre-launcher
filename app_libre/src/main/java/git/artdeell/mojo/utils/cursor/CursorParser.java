@@ -61,27 +61,8 @@ public class CursorParser {
      * Extracts the first CUR/ICO frame from an animated .ani file by searching for 'icon' chunks.
      */
     private static byte[] extractFirstAniFrame(byte[] aniBytes) {
-        for (int i = 12; i < aniBytes.length - 8; i++) {
-            if ((aniBytes[i] == 'i' || aniBytes[i] == 'I') &&
-                (aniBytes[i+1] == 'c' || aniBytes[i+1] == 'C') &&
-                (aniBytes[i+2] == 'o' || aniBytes[i+2] == 'O') &&
-                (aniBytes[i+3] == 'n' || aniBytes[i+3] == 'N')) {
-                
-                // Read 4-byte chunk size in little-endian
-                int chunkSize = (aniBytes[i+4] & 0xFF) |
-                                ((aniBytes[i+5] & 0xFF) << 8) |
-                                ((aniBytes[i+6] & 0xFF) << 16) |
-                                ((aniBytes[i+7] & 0xFF) << 24);
-                
-                int startOffset = i + 8;
-                if (startOffset + chunkSize <= aniBytes.length && chunkSize > 0) {
-                    byte[] frameBytes = new byte[chunkSize];
-                    System.arraycopy(aniBytes, startOffset, frameBytes, 0, chunkSize);
-                    return frameBytes;
-                }
-            }
-        }
-        return null;
+        if (aniBytes == null || aniBytes.length < 20) return null;
+        return org.libre.launcher.RustManifestParser.extractFirstAniFrame(aniBytes);
     }
 
     private static int readIntLE(byte[] data, int offset) {

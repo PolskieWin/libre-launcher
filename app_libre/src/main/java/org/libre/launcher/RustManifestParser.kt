@@ -77,6 +77,12 @@ object RustManifestParser {
     external fun extractModMetaJson(jarPath: String): String?
 
     @JvmStatic
+    external fun parseAniIndexJson(aniBytes: ByteArray): String
+
+    @JvmStatic
+    external fun extractFirstAniFrame(aniBytes: ByteArray): ByteArray?
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null

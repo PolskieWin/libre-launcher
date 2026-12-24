@@ -1,3 +1,4 @@
+pub mod cursor;
 pub mod mod_meta;
 pub mod curseforge;
 pub mod mrpack;
@@ -439,4 +440,28 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_extractModMeta
     let p: String = env.get_string(&jar_path).map(|s| s.into()).unwrap_or_default();
     let json = crate::mod_meta::extract_mod_meta_json(&p);
     env.new_string(json).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseAniIndexJson(
+    env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    ani_bytes: jni::objects::JByteArray,
+) -> jni::sys::jstring {
+    let bytes = env.convert_byte_array(ani_bytes).unwrap_or_default();
+    let json = crate::cursor::parse_ani_index_json(&bytes);
+    env.new_string(json).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_extractFirstAniFrame(
+    env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    ani_bytes: jni::objects::JByteArray,
+) -> jni::sys::jbyteArray {
+    let bytes = env.convert_byte_array(ani_bytes).unwrap_or_default();
+    match crate::cursor::extract_first_ani_frame(&bytes) {
+        Some(slice) => env.byte_array_from_slice(slice).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
 }
