@@ -519,6 +519,230 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseVersionJs
     .unwrap_or_else(|_| std::ptr::null_mut())
 }
 
+
+pub fn scan_mods_dir_json(mods_dir: &str) -> Result<String, &'static str> {
+    use rayon::prelude::*;
+    use std::collections::{HashMap, HashSet};
+    use std::fs::{self, File};
+    use std::io::Read;
+    use zip::ZipArchive;
+
+    let dir = std::path::Path::new(mods_dir);
+    if !dir.is_dir() {
+        return Ok(serde_json::json!({
+            "modsCount": 0,
+            "duplicates": [],
+            "missingDeps": [],
+            "x86Natives": [],
+            "corruptJars": []
+        })
+        .to_string());
+    }
+
+    let jar_paths: Vec<std::path::PathBuf> = fs::read_dir(dir)
+        .map_err(|_| "io_error")?
+        .filter_map(|e| e.ok().map(|x| x.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("jar"))
+                    .unwrap_or(false)
+        })
+        .collect();
+
+    struct ModEntry {
+        file: String,
+        ids: Vec<String>,
+        depends: Vec<String>,
+        has_x86: bool,
+        corrupt: bool,
+    }
+
+    let entries: Vec<ModEntry> = jar_paths
+        .par_iter()
+        .map(|path| {
+            let file_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
+
+            let Ok(f) = File::open(path) else {
+                return ModEntry {
+                    file: file_name,
+                    ids: vec![],
+                    depends: vec![],
+                    has_x86: false,
+                    corrupt: true,
+                };
+            };
+            let Ok(mut zip) = ZipArchive::new(f) else {
+                return ModEntry {
+                    file: file_name,
+                    ids: vec![],
+                    depends: vec![],
+                    has_x86: false,
+                    corrupt: true,
+                };
+            };
+
+            let mut ids = Vec::new();
+            let mut depends = Vec::new();
+            let mut has_x86 = false;
+
+            // Detect x86/x86_64 native libs bundled in the JAR
+            for i in 0..zip.len() {
+                if let Ok(entry) = zip.by_index_raw(i) {
+                    let name = entry.name().to_ascii_lowercase();
+                    if (name.contains("x86_64") || name.contains("/x86/") || name.contains("i386"))
+                        && (name.ends_with(".so") || name.ends_with(".dll"))
+                    {
+                        has_x86 = true;
+                        break;
+                    }
+                }
+            }
+
+            // Parse fabric.mod.json if present
+            let mut found_fabric = false;
+            if let Ok(mut entry) = zip.by_name("fabric.mod.json") {
+                found_fabric = true;
+                let mut buf = String::new();
+                if entry.read_to_string(&mut buf).is_ok() {
+                    if let Ok(val) = serde_json::from_str::<Value>(&buf) {
+                        if let Some(id) = val.get("id").and_then(|v| v.as_str()) {
+                            ids.push(id.to_string());
+                        }
+                        if let Some(provides) = val.get("provides").and_then(|v| v.as_array()) {
+                            for p in provides {
+                                if let Some(pid) = p.as_str() {
+                                    ids.push(pid.to_string());
+                                }
+                            }
+                        }
+                        if let Some(deps) = val.get("depends").and_then(|v| v.as_object()) {
+                            for k in deps.keys() {
+                                if !matches!(
+                                    k.as_str(),
+                                    "minecraft" | "java" | "fabricloader" | "fabric-loader" | "quilt_loader"
+                                ) {
+                                    depends.push(k.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !found_fabric {
+                if let Ok(mut entry) = zip.by_name("quilt.mod.json") {
+                let mut buf = String::new();
+                if entry.read_to_string(&mut buf).is_ok() {
+                    if let Ok(val) = serde_json::from_str::<Value>(&buf) {
+                        if let Some(loader) = val.get("quilt_loader") {
+                            if let Some(id) = loader.get("id").and_then(|v| v.as_str()) {
+                                ids.push(id.to_string());
+                            }
+                            if let Some(provides) = loader.get("provides").and_then(|v| v.as_array()) {
+                                for p in provides {
+                                    if let Some(pid) = p.get("id").and_then(|v| v.as_str()) {
+                                        ids.push(pid.to_string());
+                                    }
+                                }
+                            }
+                            if let Some(deps) = loader.get("depends").and_then(|v| v.as_array()) {
+                                for d in deps {
+                                    let optional = d.get("optional").and_then(|v| v.as_bool()).unwrap_or(false);
+                                    if !optional {
+                                        if let Some(did) = d.get("id").and_then(|v| v.as_str()) {
+                                            if !matches!(
+                                                did,
+                                                "minecraft" | "java" | "fabricloader" | "quilt_loader"
+                                            ) {
+                                                depends.push(did.to_string());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+
+            ModEntry {
+                file: file_name,
+                ids,
+                depends,
+                has_x86,
+                corrupt: false,
+            }
+        })
+        .collect();
+
+    let mut id_to_files: HashMap<String, Vec<String>> = HashMap::new();
+    let mut present_ids: HashSet<String> = HashSet::new();
+    let mut x86_natives = Vec::new();
+    let mut corrupt_jars = Vec::new();
+
+    for e in &entries {
+        if e.corrupt {
+            corrupt_jars.push(e.file.clone());
+            continue;
+        }
+        if e.has_x86 {
+            x86_natives.push(e.file.clone());
+        }
+        for id in &e.ids {
+            present_ids.insert(id.clone());
+            id_to_files.entry(id.clone()).or_default().push(e.file.clone());
+        }
+    }
+
+    let duplicates: Vec<Value> = id_to_files
+        .into_iter()
+        .filter(|(_, files)| files.len() > 1)
+        .map(|(id, files)| serde_json::json!({ "id": id, "files": files }))
+        .collect();
+
+    let mut missing_deps = Vec::new();
+    for e in &entries {
+        for dep in &e.depends {
+            if !present_ids.contains(dep) {
+                missing_deps.push(serde_json::json!({
+                    "file": e.file,
+                    "missing": dep
+                }));
+            }
+        }
+    }
+
+    Ok(serde_json::json!({
+        "modsCount": entries.len(),
+        "duplicates": duplicates,
+        "missingDeps": missing_deps,
+        "x86Natives": x86_natives,
+        "corruptJars": corrupt_jars
+    })
+    .to_string())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_scanModsDir(
+    mut env: JNIEnv,
+    _class: JClass,
+    mods_dir: JString,
+) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(dir_str) = env.get_string(&mods_dir).map(String::from) else {
+            return std::ptr::null_mut();
+        };
+        result_to_jstring(&mut env, scan_mods_dir_json(&dir_str).map_err(|e| e.to_string()))
+    }))
+    .unwrap_or_else(|_| std::ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

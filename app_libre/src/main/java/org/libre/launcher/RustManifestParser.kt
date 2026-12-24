@@ -35,6 +35,9 @@ object RustManifestParser {
     external fun parseVersionJson(pathOrJson: String): String?
 
     @JvmStatic
+    external fun scanModsDir(modsDirPath: String): String?
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
@@ -70,6 +73,13 @@ object RustManifestParser {
     fun parseVersionSummary(pathOrJson: String): JsonObject? {
         if (!available) return null
         return unwrapObject(parseVersionJson(pathOrJson), "version.json")
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun scanMods(modsDirPath: String): JsonObject? {
+        if (!available) return null
+        return unwrapObject(scanModsDir(modsDirPath), "mods scan")
     }
 
     @JvmStatic
