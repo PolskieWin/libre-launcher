@@ -39,7 +39,7 @@ import org.libre.launcher.game.render.TextureViewSurfaceProvider;
 import org.libre.launcher.utils.MCOptionUtils;
 
 import org.libre.launcher.R;
-import org.libre.launcherexec.MojoExec;
+import git.artdeell.mojoexec.MojoExec;
 
 import static org.libre.launcher.game.platform.Platform.PLATFORM;
 

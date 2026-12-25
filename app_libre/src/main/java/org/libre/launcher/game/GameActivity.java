@@ -206,7 +206,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             mGameRenderer.clearCustomVulkanDriver();
         }
         if (hasVulkanMod && System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
-            org.libre.launcherexec.MojoExec.preloadVulkan();
+            git.artdeell.mojoexec.MojoExec.preloadVulkan();
         }
 
         AsyncAssetManager.extractDefaultSettings(this, instance.getGameDirectory());
@@ -470,7 +470,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
                     if (newW > 0 && newH > 0) {
                         CallbackBridge.windowWidth = newW;
                         CallbackBridge.windowHeight = newH;
-                        org.libre.launcherexec.MojoExec.setDisplayParams(newW, newH, CallbackBridge.windowRate);
+                        git.artdeell.mojoexec.MojoExec.setDisplayParams(newW, newH, CallbackBridge.windowRate);
                     }
                 }
             }

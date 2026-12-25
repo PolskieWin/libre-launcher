@@ -13,7 +13,7 @@ import org.libre.launcher.vulkan.DriverManager;
 import org.libre.launcher.vulkan.driver.AdrenoDriver;
 import org.libre.launcher.vulkan.driver.BuiltinDriver;
 import org.libre.launcher.vulkan.driver.Driver;
-import org.libre.launcherexec.MojoExec;
+import git.artdeell.mojoexec.MojoExec;
 
 import org.json.JSONArray;
 import org.json.JSONObject;

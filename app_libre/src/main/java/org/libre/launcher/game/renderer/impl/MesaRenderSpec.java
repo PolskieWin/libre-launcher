@@ -15,7 +15,7 @@ import java.io.File;
 import java.util.Map;
 
 import org.libre.launcher.R;
-import org.libre.launcherexec.MojoExec;
+import git.artdeell.mojoexec.MojoExec;
 
 /**
  * Mesa3D RenderSpec. Provides desktop Mesa, zink & freedreno

@@ -86,12 +86,12 @@ public class DataMigrator {
     }
 
     /**
-     * Migrate data from other MojoLauncher installations.
+     * Migrate data from other LibreLauncher / legacy installations.
     */
     public void migrateData(){
         String authority = uri.getAuthority();
         if(authority == null) return;
-        // Shouldn't allow importing from any non-Mojo app
+        // Only allow importing from LibreLauncher or compatible legacy launcher installs
         if(!authority.contains("org.libre") && !authority.contains(activity.getString(R.string.group_id))) {
             Toast.makeText(activity, R.string.migration_progress_foreign, Toast.LENGTH_LONG).show();
             return;

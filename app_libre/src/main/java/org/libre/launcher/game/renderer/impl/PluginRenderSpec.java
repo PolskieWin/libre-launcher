@@ -11,7 +11,7 @@ import org.libre.launcher.utils.plugins.RendererPlugin;
 import java.io.File;
 import java.util.Map;
 
-import org.libre.launcherexec.MojoExec;
+import git.artdeell.mojoexec.MojoExec;
 
 /**
  * Renderer backed by an installed ZalithLauncher/FCL renderer plugin.

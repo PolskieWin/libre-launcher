@@ -61,8 +61,7 @@ import org.libre.launcher.extra.ExtraCore;
  * <ul>
  *     <li>Skins are stored locally with no limit, can be added with "+" and deleted with a long press.</li>
  *     <li>Microsoft capes are read from the Minecraft profile, so there is nothing to add or delete.</li>
- *     <li>Local accounts get every official cape plus their own uploaded ones, served to the game by
- *     {@link LocalSkinServer}.</li>
+ *     <li>Local accounts are disabled; pure Microsoft authentication is required.</li>
  *     <li>Tapping a tile previews it on the 3D player and applies it to the account.</li>
  * </ul>
  */
