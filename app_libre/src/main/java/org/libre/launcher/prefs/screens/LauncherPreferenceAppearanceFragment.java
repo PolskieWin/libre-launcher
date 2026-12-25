@@ -2,6 +2,7 @@ package org.libre.launcher.prefs.screens;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
@@ -18,6 +19,7 @@ import androidx.preference.MultiSelectListPreference;
 import androidx.preference.Preference;
 
 import org.libre.launcher.utils.AnimationManager;
+import org.libre.launcher.utils.PlayTimeTracker;
 import org.libre.launcher.utils.ThemeManager;
 
 import java.util.HashSet;
@@ -42,6 +44,17 @@ public class LauncherPreferenceAppearanceFragment extends LauncherPreferenceFrag
         setupBackground();
         setupWallpaperModes();
         setupAnimationPreference();
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences p, String s) {
+        super.onSharedPreferenceChanged(p, s);
+        if (ThemeManager.PREF_COLOR_SOURCE.equals(s)
+                || ThemeManager.PREF_CUSTOM_COLOR.equals(s)
+                || ThemeManager.PREF_THEME_MODE.equals(s)) {
+            Context ctx = getContext();
+            if (ctx != null) PlayTimeTracker.notifyWidgets(ctx.getApplicationContext());
+        }
     }
 
     /**

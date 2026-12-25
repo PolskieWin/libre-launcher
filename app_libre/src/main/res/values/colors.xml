@@ -47,6 +47,7 @@
     <color name="widget_card_bg">#FFF1E9</color>
     <color name="widget_card_stroke">#D8C4B6</color>
     <color name="widget_avatar_bg">#F4DFD0</color>
+    <color name="widget_pill_bg">#F4DFD0</color>
     <color name="widget_avatar_stroke">#C1AEA1</color>
     <color name="widget_btn_bg">#855426</color>
     <color name="widget_btn_stroke">#63370B</color>

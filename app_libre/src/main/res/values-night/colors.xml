@@ -39,14 +39,15 @@
     <color name="md_shadow">#000000</color>
 
     <!-- Widget Theme (Libre Copper Palette) -->
-    <color name="widget_card_bg">#211811</color>
-    <color name="widget_card_stroke">#4E3723</color>
-    <color name="widget_avatar_bg">#2F231B</color>
+    <color name="widget_card_bg">#1F1711</color>
+    <color name="widget_card_stroke">#4A3525</color>
+    <color name="widget_pill_bg">#33251B</color>
+    <color name="widget_avatar_bg">#2E2219</color>
     <color name="widget_avatar_stroke">#53453B</color>
-    <color name="widget_btn_bg">#714A27</color>
-    <color name="widget_btn_stroke">#F2BC90</color>
-    <color name="widget_btn_icon">#FFDDC4</color>
-    <color name="widget_text_primary">#F7E2D3</color>
-    <color name="widget_text_secondary">#BAA89B</color>
-    <color name="widget_accent">#F2BC90</color>
+    <color name="widget_btn_bg">#FFB870</color>
+    <color name="widget_btn_stroke">#FFB870</color>
+    <color name="widget_btn_icon">#4A2800</color>
+    <color name="widget_text_primary">#F7E4D5</color>
+    <color name="widget_text_secondary">#C5B1A3</color>
+    <color name="widget_accent">#FFB870</color>
 </resources>
