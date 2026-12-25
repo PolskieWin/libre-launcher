@@ -6,6 +6,24 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 
 ---
 
+## [v4.30](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.30) — 2026-12-25
+
+### Added
+- **Native Rust Controls Schema & Converters (`liblibre_controls.so`)**: Added pure-`std` Rust controls layout schema with Pojav and Zalith layout converters, JNI/Java bindings (`LibreControls`, `LayoutConverter`), and 35 offline unit tests.
+- **Hold-to-Lock Draggable Menu Button (`DrawerPullButton`)**: Replaced the fixed cogwheel with a `44dp × 44dp` draggable Material 3 Expressive menu button; tap opens the menu, drag repositions with normalized persisted coordinates, and hold (~500 ms) toggles drag Locked/Unlocked with haptic feedback, a padlock badge + primary border indicator, and a toast (`"Menu button locked"` / `"Menu button unlocked"`).
+- **Material 3 Expressive Sliders (`M3ExpressiveSlider`)**: Unified custom M3 Expressive slider styling across launcher settings and control editor seekbars.
+- **Upgraded Built-in File Explorer**: Defaulted to a clean single-column list layout with a 4-item toolbar, overflow menu, item count pluralization, and file management actions.
+- **LibreGL Backend Option & Force Backend Toggle**: Added the experimental LibreGL fast-path backend inside LibreMobile alongside Mesa Zink Kopper and MobileGlues, plus a Force Backend override toggle.
+- **Home-Screen Widgets**: Reworked Quick Launch and Time Played widgets with tonal cards, pill badges, and live theme sync.
+
+### Fixed
+- **Touch Click Offset (~5 cm) on LibreGL & LibreMobile (Normal + Alternate Surface)**: Fixed `glfw/src/android_window.c` failing to recreate the `EGLSurface` on resize (`surfaceUpdated`), never querying authoritative `eglQuerySurface(EGL_WIDTH / EGL_HEIGHT)` dimensions, and dropping window/framebuffer size callbacks registered after `glfwMakeContextCurrent()`. Fixed `FLAG_MOUSE_POS`/`FLAG_APP_FOCUS` bit-shift typo, added `GLFW.nativeGetWindowSizePacked()` for lock-free live size sync in `GameView`, clamped cursor before dispatching UI updates in `Platform.sendCursorPosition()`, stopped double-scaling in `SurfaceViewSurfaceProvider` / `TextureViewSurfaceProvider`, and guarded `GameView.realStart()` against writing `0×0` to `options.txt`.
+- **Control Editor Properties Drawer & Stray Handles**: Added a docked `DELETE` / `CLONE` / `+ SUB` action bar inside the side drawer header (`SideDialogView` / `EditControlSideDialog`), enabled full-height scrolling with comfortable padding and `clipChildren`/`clipToPadding="false"`, replaced hardcoded `@dimen/_134sdp` width with weighted ConstraintLayout chains, enlarged seekbars to `44dp` to prevent thumb clipping, hid duplicate floating `ActionRow` pills and stray `ControlHandleView` handles on deselection/removal, clamped resize handles to screen bounds with minimum size enforcement, and fixed the Y-clamp bug in `ControlInterface.injectTouchEventBehavior()`.
+- **3D Skin & Cape Preview (`PlayerPreviewView`)**: Rebuilt software rasterization with a per-pixel Z-buffer, pushed the cape cleanly behind jacket and sleeve overlays (`z = -2.48` front, width `9.0`, `10°` tilt), restored uniform outward-normal back-face culling across all 6 faces (eliminating front-view cape peeks and thin-box self-z-fighting), assigned distinct per-part overlay inflation and depth bias, and tightened triangle seam threshold to eliminate oblique flickering.
+- **Compile & Package Fixes**: Restored `PrebootScanner` missing brace and dialog helpers, fixed Java 8 compatibility in `MrpackExporter`, and added missing `JsonParser` import in `CurseforgeApi`.
+
+---
+
 ## [v4.20](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.20) — 2026-12-20
 
 ### Added
