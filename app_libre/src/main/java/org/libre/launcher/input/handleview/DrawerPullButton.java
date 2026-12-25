@@ -5,11 +5,14 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -22,22 +25,38 @@ import org.libre.launcher.utils.ThemeColors;
 /**
  * Draggable Material 3 Expressive floating menu button for the in-game drawer and control editor.
  * Tap opens the menu/drawer; drag repositions anywhere on screen with normalized bounds clamping.
+ * Hold (~500ms) toggles drag Locked/Unlocked state with visual, haptic, and toast feedback.
  */
 public class DrawerPullButton extends View {
     private static final String PREF_NORM_X = "drawer_pull_norm_x";
     private static final String PREF_NORM_Y = "drawer_pull_norm_y";
+    private static final String PREF_LOCKED = "drawer_pull_locked";
+    private static final long LONG_PRESS_DURATION_MS = 500L;
 
     private final Paint mBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mBadgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mBadgeFgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mBadgeStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mRect = new RectF();
+    private final RectF mBadgeRect = new RectF();
     private VectorDrawableCompat mIcon;
+    private int mPrimaryColor;
+    private int mOutlineColor;
+
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mLongPressRunnable = this::toggleLock;
 
     private float mDensity;
     private int mTouchSlop;
     private float mDownRawX, mDownRawY;
     private float mStartX, mStartY;
     private boolean mIsDragging = false;
+    private boolean mLongPressTriggered = false;
+    private boolean mMovedPastSlop = false;
+    private boolean mLocked = false;
     private boolean mPositionRestored = false;
+    private Toast mActiveToast;
 
     public DrawerPullButton(Context context) {
         super(context);
@@ -53,16 +72,34 @@ public class DrawerPullButton extends View {
         mDensity = getResources().getDisplayMetrics().density;
         mTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
 
+        mPrimaryColor = ThemeColors.primary(getContext());
+        mOutlineColor = ThemeColors.get(getContext(), com.google.android.material.R.attr.colorOutlineVariant);
+        int onPrimary = ThemeColors.get(getContext(), com.google.android.material.R.attr.colorOnPrimary);
+
         mBgPaint.setStyle(Paint.Style.FILL);
         mBgPaint.setColor(ThemeColors.get(getContext(), com.google.android.material.R.attr.colorSurfaceContainerHighest));
 
         mStrokePaint.setStyle(Paint.Style.STROKE);
         mStrokePaint.setStrokeWidth(1.2f * mDensity);
-        mStrokePaint.setColor(ThemeColors.get(getContext(), com.google.android.material.R.attr.colorOutlineVariant));
+        mStrokePaint.setColor(mOutlineColor);
+
+        mBadgeBgPaint.setStyle(Paint.Style.FILL);
+        mBadgeBgPaint.setColor(mPrimaryColor);
+
+        mBadgeFgPaint.setStyle(Paint.Style.FILL);
+        mBadgeFgPaint.setColor(onPrimary);
+
+        mBadgeStrokePaint.setStyle(Paint.Style.STROKE);
+        mBadgeStrokePaint.setStrokeWidth(1.1f * mDensity);
+        mBadgeStrokePaint.setColor(onPrimary);
 
         mIcon = VectorDrawableCompat.create(getContext().getResources(), R.drawable.ic_px_control_menu, null);
         if (mIcon != null) {
-            mIcon.setTint(ThemeColors.primary(getContext()));
+            mIcon.setTint(mPrimaryColor);
+        }
+
+        if (LauncherPreferences.DEFAULT_PREF != null) {
+            mLocked = LauncherPreferences.DEFAULT_PREF.getBoolean(PREF_LOCKED, false);
         }
 
         setAlpha(0.90f);
@@ -70,10 +107,33 @@ public class DrawerPullButton extends View {
         setFocusable(true);
     }
 
+    private void toggleLock() {
+        mLongPressTriggered = true;
+        mLocked = !mLocked;
+        if (LauncherPreferences.DEFAULT_PREF != null) {
+            LauncherPreferences.DEFAULT_PREF.edit().putBoolean(PREF_LOCKED, mLocked).apply();
+        }
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        invalidate();
+
+        if (mActiveToast != null) {
+            mActiveToast.cancel();
+        }
+        mActiveToast = Toast.makeText(
+                getContext(),
+                mLocked ? R.string.drawer_pull_locked : R.string.drawer_pull_unlocked,
+                Toast.LENGTH_SHORT
+        );
+        mActiveToast.show();
+    }
+
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         float pad = 1.5f * mDensity;
         float radius = 14f * mDensity;
+        mStrokePaint.setStrokeWidth((mLocked ? 1.8f : 1.2f) * mDensity);
+        mStrokePaint.setColor(mLocked ? mPrimaryColor : mOutlineColor);
+
         mRect.set(pad, pad, getWidth() - pad, getHeight() - pad);
         canvas.drawRoundRect(mRect, radius, radius, mBgPaint);
         canvas.drawRoundRect(mRect, radius, radius, mStrokePaint);
@@ -82,6 +142,24 @@ public class DrawerPullButton extends View {
             int inset = Math.round(11f * mDensity);
             mIcon.setBounds(inset, inset, getWidth() - inset, getHeight() - inset);
             mIcon.draw(canvas);
+        }
+
+        if (mLocked) {
+            float br = 6.5f * mDensity;
+            float cx = getWidth() - br - 2f * mDensity;
+            float cy = getHeight() - br - 2f * mDensity;
+            canvas.drawCircle(cx, cy, br, mBadgeBgPaint);
+
+            // Mini padlock body
+            float bw = 5.4f * mDensity;
+            float bh = 4.0f * mDensity;
+            mBadgeRect.set(cx - bw * 0.5f, cy - 0.3f * mDensity, cx + bw * 0.5f, cy - 0.3f * mDensity + bh);
+            canvas.drawRoundRect(mBadgeRect, 0.9f * mDensity, 0.9f * mDensity, mBadgeFgPaint);
+
+            // Mini padlock shackle
+            float sr = 1.7f * mDensity;
+            mBadgeRect.set(cx - sr, cy - 0.3f * mDensity - sr * 1.45f, cx + sr, cy - 0.3f * mDensity + sr * 0.55f);
+            canvas.drawArc(mBadgeRect, 180f, 180f, false, mBadgeStrokePaint);
         }
     }
 
@@ -145,17 +223,25 @@ public class DrawerPullButton extends View {
                 mStartX = getX();
                 mStartY = getY();
                 mIsDragging = false;
+                mLongPressTriggered = false;
+                mMovedPastSlop = false;
+                mHandler.removeCallbacks(mLongPressRunnable);
+                mHandler.postDelayed(mLongPressRunnable, LONG_PRESS_DURATION_MS);
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return true;
 
             case MotionEvent.ACTION_MOVE: {
                 float dx = event.getRawX() - mDownRawX;
                 float dy = event.getRawY() - mDownRawY;
-                if (!mIsDragging && (dx * dx + dy * dy) > (mTouchSlop * mTouchSlop)) {
-                    mIsDragging = true;
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                if ((dx * dx + dy * dy) > (mTouchSlop * mTouchSlop)) {
+                    mMovedPastSlop = true;
+                    mHandler.removeCallbacks(mLongPressRunnable);
+                    if (!mLocked && !mLongPressTriggered && !mIsDragging) {
+                        mIsDragging = true;
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    }
                 }
-                if (mIsDragging && parent != null) {
+                if (mIsDragging && !mLocked && !mLongPressTriggered && parent != null) {
                     float margin = 4f * mDensity;
                     float maxX = Math.max(margin, parent.getWidth() - getWidth() - margin);
                     float maxY = Math.max(margin, parent.getHeight() - getHeight() - margin);
@@ -166,19 +252,34 @@ public class DrawerPullButton extends View {
             }
 
             case MotionEvent.ACTION_UP:
+                mHandler.removeCallbacks(mLongPressRunnable);
+                if (mLongPressTriggered) {
+                    mLongPressTriggered = false;
+                    mIsDragging = false;
+                    return true;
+                }
                 if (mIsDragging) {
                     mIsDragging = false;
                     persistPosition();
-                } else {
+                } else if (!mMovedPastSlop) {
                     performClick();
                 }
                 return true;
 
             case MotionEvent.ACTION_CANCEL:
+                mHandler.removeCallbacks(mLongPressRunnable);
                 mIsDragging = false;
+                mLongPressTriggered = false;
+                mMovedPastSlop = false;
                 return true;
         }
         return super.onTouchEvent(event);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        mHandler.removeCallbacks(mLongPressRunnable);
+        super.onDetachedFromWindow();
     }
 
     @Override

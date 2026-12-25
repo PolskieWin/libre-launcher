@@ -1182,4 +1182,6 @@
     <string name="librepack_import_success">Imported: %s</string>
     <string name="librepack_import_error_read">Could not read the selected file</string>
     <string name="librepack_import_error_extract">Import failed</string>
+    <string name="drawer_pull_locked">Menu button locked</string>
+    <string name="drawer_pull_unlocked">Menu button unlocked</string>
 </resources>
