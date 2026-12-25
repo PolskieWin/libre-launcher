@@ -70,7 +70,7 @@
 ## Key Engineering Highlights
 
 - **Verified Microsoft OAuth &amp; Zero Telemetry**:
-  - Enforces official Microsoft authentication and verified Minecraft: Java Edition ownership ([GameRunner.java](app_libre/src/main/java/git/artdeell/mojo/utils/jre/GameRunner.java)), with zero trackers, zero ads, and zero analytics SDKs.
+  - Enforces official Microsoft authentication and verified Minecraft: Java Edition ownership ([GameRunner.java](app_libre/src/main/java/org/libre/launcher/utils/jre/GameRunner.java)), with zero trackers, zero ads, and zero analytics SDKs.
 - **Native Rust Controls (`libre_controls`)**:
   - Zero-heap-allocation native touch engine with 1:1 surface-to-framebuffer coordinate scaling, touch event isolation (no phantom canvas clicks), diagonal-to-cardinal sprint debounce, and EMA aim smoothing.
 - **Native Pre-Boot Mod Conflict Checker**:

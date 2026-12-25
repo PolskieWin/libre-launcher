@@ -312,7 +312,7 @@ static void read_memory_info(uint32_t *out_used_mb, uint32_t *out_total_mb) {
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeRecordFrame(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeRecordFrame(
         JNIEnv *env,
         jclass clazz,
         jfloat delta_ms) {
@@ -338,7 +338,7 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeRecordFrame(
 }
 
 JNIEXPORT jlong JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeOnFramePresent(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeOnFramePresent(
         JNIEnv *env,
         jclass clazz) {
     (void)env;
@@ -348,7 +348,7 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeOnFramePresent(
 }
 
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeComputeTelemetryPacked(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeComputeTelemetryPacked(
         JNIEnv *env,
         jclass clazz,
         jlongArray out_array) {
@@ -460,7 +460,7 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeComputeTelemetryPacked(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeGetTelemetry(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeGetTelemetry(
         JNIEnv *env,
         jclass clazz,
         jfloatArray out_floats,
@@ -539,7 +539,7 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeGetTelemetry(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeSetAfk(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeSetAfk(
         JNIEnv *env,
         jclass clazz,
         jboolean active,
@@ -559,40 +559,40 @@ Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeSetAfk(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeSetHibernate(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeSetHibernate(
         JNIEnv *env,
         jclass clazz,
         jboolean active,
         jint target_fps) {
-    Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeSetAfk(env, clazz, active, target_fps);
+    Java_org_libre_launcher_telemetry_LibreTelemetry_nativeSetAfk(env, clazz, active, target_fps);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeIsAfk(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeIsAfk(
         JNIEnv *env,
         jclass clazz) {
     return s_is_afk ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeIsHibernate(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeIsHibernate(
         JNIEnv *env,
         jclass clazz) {
     return s_is_afk ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeNotifyInput(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeNotifyInput(
         JNIEnv *env,
         jclass clazz) {
     s_last_input_time_ms = get_current_time_ms();
     if (s_is_afk) {
-        Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeSetAfk(env, clazz, JNI_FALSE, 0);
+        Java_org_libre_launcher_telemetry_LibreTelemetry_nativeSetAfk(env, clazz, JNI_FALSE, 0);
     }
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_telemetry_LibreTelemetry_nativeThrottleSleep(
+Java_org_libre_launcher_telemetry_LibreTelemetry_nativeThrottleSleep(
         JNIEnv *env,
         jclass clazz) {
     if (s_is_afk && s_target_fps > 0) {

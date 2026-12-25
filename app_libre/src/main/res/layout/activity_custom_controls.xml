@@ -14,7 +14,7 @@
 		android:layout_width="wrap_content">
 
 
-		<git.artdeell.mojo.input.handleview.DrawerPullButton
+		<org.libre.launcher.input.handleview.DrawerPullButton
 			android:id="@+id/drawer_button"
 			android:layout_width="40dp"
 			android:layout_height="20dp"
@@ -37,12 +37,12 @@
 			app:layout_constraintHorizontal_bias="0.38"
 			app:layout_constraintTop_toBottomOf="@id/drawer_button" />
 
-		<git.artdeell.mojo.input.ControlLayout
+		<org.libre.launcher.input.ControlLayout
 			android:id="@+id/customctrl_controllayout"
 			android:layout_width="match_parent"
 			android:layout_height="match_parent">
 
-		</git.artdeell.mojo.input.ControlLayout>
+		</org.libre.launcher.input.ControlLayout>
 
 	</androidx.constraintlayout.widget.ConstraintLayout>
 

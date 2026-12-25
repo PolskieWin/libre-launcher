@@ -6,7 +6,7 @@ import android.util.TypedValue;
 
 import com.google.android.material.button.MaterialButton;
 
-import git.artdeell.mojo.R;
+import org.libre.launcher.R;
 
 /** Material 3 filled button, kept under its old name so existing layouts keep working. */
 public class MineButton extends MaterialButton {

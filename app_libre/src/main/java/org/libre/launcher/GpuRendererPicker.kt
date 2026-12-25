@@ -6,14 +6,14 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import git.artdeell.mojo.Tools
-import git.artdeell.mojo.game.renderer.def.Renderers
-import git.artdeell.mojo.mobileglues.settings.DirectMgStorage
-import git.artdeell.mojo.mobileglues.settings.MGConfig
-import git.artdeell.mojo.mobileglues.settings.MGConfigCodec
-import git.artdeell.mojo.mobileglues.settings.NoErrorConfig
-import git.artdeell.mojo.prefs.LauncherPreferences
-import git.artdeell.mojo.utils.GpuUtils
+import org.libre.launcher.Tools
+import org.libre.launcher.game.renderer.def.Renderers
+import org.libre.launcher.mobileglues.settings.DirectMgStorage
+import org.libre.launcher.mobileglues.settings.MGConfig
+import org.libre.launcher.mobileglues.settings.MGConfigCodec
+import org.libre.launcher.mobileglues.settings.NoErrorConfig
+import org.libre.launcher.prefs.LauncherPreferences
+import org.libre.launcher.utils.GpuUtils
 import java.io.File
 
 /**

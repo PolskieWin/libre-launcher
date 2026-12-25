@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <git.artdeell.mojo.prefs.BackButtonPreference />
+    <org.libre.launcher.prefs.BackButtonPreference />
 
     <PreferenceCategory android:title="@string/option_multidraw">
         <Preference
@@ -9,7 +9,7 @@
             android:title="@string/md_global_order_title"
             android:icon="@drawable/ic_px_mg_order"
             android:persistent="false"
-            android:fragment="git.artdeell.mojo.prefs.screens.MobileGluesMultidrawOrderFragment" />
+            android:fragment="org.libre.launcher.prefs.screens.MobileGluesMultidrawOrderFragment" />
 
         <Preference
             android:key="mg_md_bench_all"

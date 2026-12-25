@@ -1,0 +1,107 @@
+package org.libre.launcher.prefs.screens;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
+import androidx.preference.Preference;
+
+import com.kdt.mcgui.ProgressLayout;
+
+import org.libre.launcher.R;
+
+import org.libre.launcher.LauncherActivity;
+import org.libre.launcher.LibreApplication;
+import org.libre.launcher.Tools;
+import org.libre.launcher.tasks.DataMigrator;
+
+import org.apache.commons.io.FileUtils;
+
+import java.io.File;
+import java.io.IOException;
+
+public class LauncherPreferenceMiscellaneousFragment extends LauncherPreferenceFragment {
+
+    private final ActivityResultLauncher<Uri> mMigrateLauncher = registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(), (uri) -> {
+                if(uri != null) {
+                    LauncherActivity activity = getLauncherActivity();
+                    if (activity == null) return;
+                    new MaterialAlertDialogBuilder(activity)
+                            .setTitle(R.string.migration_progress_warning_title)
+                            .setMessage(R.string.migration_progress_warning_summary)
+                            .setPositiveButton(android.R.string.ok, (d, w) -> new DataMigrator(activity, uri).migrateData())
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                }
+            }
+    );
+
+    @Override
+    public void onCreatePreferences(Bundle b, String str) {
+        mVisibilityUpdater = this::updateVisibility;
+        addPreferencesFromResource(R.xml.pref_misc);
+        Preference importPreference = requirePreference("runDataMigration");
+        importPreference.setOnPreferenceClickListener(preference -> {
+            if(!ProgressLayout.ensureNoOngoingTasks(getContext())) return true;
+            mMigrateLauncher.launch(null);
+            return true;
+        });
+        setupCacheClearPreference();
+        setupMicrophoneRequestPreference();
+        updateVisibility();
+    }
+
+    private void updateVisibility(){
+        LauncherActivity activity = getLauncherActivity();
+        if (activity != null) {
+            requirePreference("microphoneAccessRequest").setVisible(!activity.checkForPermission(23, Manifest.permission.RECORD_AUDIO));
+        }
+        requirePreference("clearMetadataCache").setVisible(Tools.DIR_CACHE != null && new File(Tools.DIR_CACHE, "string_cache").exists());
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+    }
+
+    private void setupMicrophoneRequestPreference() {
+        Preference mRequestMicrophonePermissionPreference = requirePreference("microphoneAccessRequest");
+        Activity activity = getActivity();
+        if(activity instanceof LauncherActivity) {
+            mRequestMicrophonePermissionPreference.setOnPreferenceClickListener(preference -> {
+                ((LauncherActivity) activity).askForPermission(23, Manifest.permission.RECORD_AUDIO);
+                return true;
+            });
+        } else {
+            mRequestMicrophonePermissionPreference.setVisible(false);
+        }
+    }
+    private void setupCacheClearPreference() {
+        Preference clearPreference = requirePreference("clearMetadataCache");
+        clearPreference.setOnPreferenceClickListener(preference -> {
+            if(!ProgressLayout.ensureNoOngoingTasks(getContext())) return true;
+            final Context appContext = requireContext().getApplicationContext();
+            LibreApplication.sExecutorService.submit(() -> {
+                try {
+                    FileUtils.deleteDirectory(new File(Tools.DIR_CACHE, "string_cache"));
+                } catch (IOException e) {
+                    Tools.showErrorRemote(appContext, R.string.preference_metadata_clear_fail, e);
+                    return;
+                }
+                Tools.runOnUiThread(() -> {
+                    Toast.makeText(appContext, R.string.preference_metadata_clear_complete, Toast.LENGTH_LONG).show();
+                    if (isAdded()) updateVisibility();
+                });
+            });
+            return true;
+        });
+    }
+}

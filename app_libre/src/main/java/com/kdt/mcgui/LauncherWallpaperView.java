@@ -20,10 +20,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.preference.PreferenceManager;
 
-import git.artdeell.mojo.MojoApplication;
-import git.artdeell.mojo.home.WallpaperBackdrop;
-import git.artdeell.mojo.utils.LauncherBackground;
-import git.artdeell.mojo.utils.ThemeColors;
+import org.libre.launcher.LibreApplication;
+import org.libre.launcher.home.WallpaperBackdrop;
+import org.libre.launcher.utils.LauncherBackground;
+import org.libre.launcher.utils.ThemeColors;
 
 import java.io.File;
 
@@ -210,7 +210,7 @@ public class LauncherWallpaperView extends FrameLayout {
         mVideo.release();
         mVideo.setVisibility(GONE);
         // Decoding a big image takes a while, keep it off the UI thread
-        MojoApplication.sExecutorService.execute(() -> {
+        LibreApplication.sExecutorService.execute(() -> {
             Drawable drawable = LauncherBackground.decodeImage(file);
             Bitmap backdrop = drawable == null ? null : buildBackdrop(drawable);
             post(() -> {

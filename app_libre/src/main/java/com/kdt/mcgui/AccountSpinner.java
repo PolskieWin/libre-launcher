@@ -1,7 +1,7 @@
 package com.kdt.mcgui;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import git.artdeell.mojo.utils.ThemeColors;
+import org.libre.launcher.utils.ThemeColors;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
@@ -35,25 +35,25 @@ import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
 
-import git.artdeell.mojo.MojoApplication;
-import git.artdeell.mojo.Tools;
-import git.artdeell.mojo.authenticator.AuthType;
-import git.artdeell.mojo.authenticator.BackgroundLogin;
-import git.artdeell.mojo.authenticator.accounts.Accounts;
-import git.artdeell.mojo.authenticator.accounts.Account;
-import git.artdeell.mojo.authenticator.listener.LoginListener;
-import git.artdeell.mojo.extra.ExtraConstants;
-import git.artdeell.mojo.extra.ExtraCore;
-import git.artdeell.mojo.extra.ExtraListener;
-import git.artdeell.mojo.progresskeeper.ProgressKeeper;
-import git.artdeell.mojo.skins.SkinEditorFragment;
+import org.libre.launcher.LibreApplication;
+import org.libre.launcher.Tools;
+import org.libre.launcher.authenticator.AuthType;
+import org.libre.launcher.authenticator.BackgroundLogin;
+import org.libre.launcher.authenticator.accounts.Accounts;
+import org.libre.launcher.authenticator.accounts.Account;
+import org.libre.launcher.authenticator.listener.LoginListener;
+import org.libre.launcher.extra.ExtraConstants;
+import org.libre.launcher.extra.ExtraCore;
+import org.libre.launcher.extra.ExtraListener;
+import org.libre.launcher.progresskeeper.ProgressKeeper;
+import org.libre.launcher.skins.SkinEditorFragment;
 
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Objects;
 
 import fr.spse.extended_view.ExtendedTextView;
-import git.artdeell.mojo.R;
+import org.libre.launcher.R;
 
 public class AccountSpinner extends AppCompatSpinner implements LoginListener, AdapterView.OnItemSelectedListener, ValueAnimator.AnimatorUpdateListener {
     private Adapter mAdapter;
@@ -150,7 +150,7 @@ public class AccountSpinner extends AppCompatSpinner implements LoginListener, A
     }
 
     private void reload() {
-        MojoApplication.sExecutorService.execute(()->{
+        LibreApplication.sExecutorService.execute(()->{
             try {
                 Accounts accounts = Accounts.load();
                 Tools.runOnUiThread(()->refresh(accounts));

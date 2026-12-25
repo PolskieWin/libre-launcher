@@ -2,7 +2,7 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <git.artdeell.mojo.prefs.BackButtonPreference />
+    <org.libre.launcher.prefs.BackButtonPreference />
 
     <PreferenceCategory android:title="@string/lm_group_rendering">
         <androidx.preference.ListPreference
@@ -30,7 +30,7 @@
             android:icon="@drawable/ic_px_mg_fsr"
             android:defaultValue="false" />
 
-        <git.artdeell.mojo.prefs.CustomSeekBarPreference
+        <org.libre.launcher.prefs.CustomSeekBarPreference
             android:key="libremobile_fsr1_sharpness"
             android:title="@string/lm_fsr1_sharpness_title"
             android:icon="@drawable/ic_px_resolution"

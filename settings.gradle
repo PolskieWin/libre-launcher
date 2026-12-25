@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name='MojoLauncher'
+rootProject.name='LibreLauncher'
 include ':app_libre'
 
 include ':forge_installer'

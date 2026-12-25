@@ -34,7 +34,7 @@ static pthread_mutex_t g_bridge_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_result_buffer[TINYFD_RESULT_BUFFER_SIZE];
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_game_platform_dialog_FileDialogBridge_nativeInit(JNIEnv *env, jclass clazz) {
+Java_org_libre_launcher_game_platform_dialog_FileDialogBridge_nativeInit(JNIEnv *env, jclass clazz) {
     (*env)->GetJavaVM(env, &g_dialog_vm);
     g_dialog_class = (*env)->NewGlobalRef(env, clazz);
     g_m_open_file_dialog = (*env)->GetStaticMethodID(env, clazz, "openFileDialog",

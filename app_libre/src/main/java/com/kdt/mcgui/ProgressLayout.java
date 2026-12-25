@@ -1,7 +1,7 @@
 package com.kdt.mcgui;
 
 
-import git.artdeell.mojo.utils.ThemeColors;
+import org.libre.launcher.utils.ThemeColors;
 import android.content.Context;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -16,11 +16,11 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.constraintlayout.widget.ConstraintLayout;
 
-import git.artdeell.mojo.R;
+import org.libre.launcher.R;
 
-import git.artdeell.mojo.progresskeeper.ProgressKeeper;
-import git.artdeell.mojo.progresskeeper.ProgressListener;
-import git.artdeell.mojo.progresskeeper.TaskCountListener;
+import org.libre.launcher.progresskeeper.ProgressKeeper;
+import org.libre.launcher.progresskeeper.ProgressListener;
+import org.libre.launcher.progresskeeper.TaskCountListener;
 
 import java.util.ArrayList;
 

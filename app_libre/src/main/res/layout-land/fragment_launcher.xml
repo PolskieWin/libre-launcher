@@ -32,7 +32,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <git.artdeell.mojo.home.HomeTileBoard
+        <org.libre.launcher.home.HomeTileBoard
             android:id="@+id/sidebar_tile_board"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />

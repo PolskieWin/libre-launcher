@@ -2622,14 +2622,14 @@ static void apply_common_mobile_optimizations() {
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeIsFlagshipAdreno(
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeIsFlagshipAdreno(
         JNIEnv *env,
         jclass clazz) {
     return detect_is_flagship_adreno() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobile(
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobile(
         JNIEnv *env,
         jclass clazz,
         jboolean isAdreno,
@@ -2706,15 +2706,15 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobil
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupSnapdragon(
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupSnapdragon(
         JNIEnv *env,
         jclass clazz) {
-    return Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobile(
+    return Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobile(
             env, clazz, JNI_TRUE, JNI_FALSE, JNI_FALSE);
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetCapabilityMask(
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetCapabilityMask(
         JNIEnv *env,
         jclass clazz,
         jlong mask) {
@@ -2724,7 +2724,7 @@ Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeSetCapabil
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_git_artdeell_mojo_game_renderer_impl_LibreMobileRenderSpec_nativeGetActiveCapabilities(
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeGetActiveCapabilities(
         JNIEnv *env,
         jclass clazz) {
     (void)env;

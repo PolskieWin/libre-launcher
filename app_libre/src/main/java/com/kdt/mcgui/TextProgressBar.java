@@ -1,6 +1,6 @@
 package com.kdt.mcgui;
 
-import git.artdeell.mojo.utils.ThemeColors;
+import org.libre.launcher.utils.ThemeColors;
 import android.content.Context;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
@@ -14,7 +14,7 @@ import android.widget.ProgressBar;
 import androidx.annotation.StringRes;
 import androidx.core.content.res.ResourcesCompat;
 
-import git.artdeell.mojo.R;
+import org.libre.launcher.R;
 
 public class TextProgressBar extends ProgressBar {
 

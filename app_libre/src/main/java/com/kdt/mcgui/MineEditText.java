@@ -3,7 +3,7 @@ package com.kdt.mcgui;
 import android.content.Context;
 import android.util.AttributeSet;
 
-import git.artdeell.mojo.R;
+import org.libre.launcher.R;
 
 public class MineEditText extends androidx.appcompat.widget.AppCompatEditText {
 	public MineEditText(Context ctx) {

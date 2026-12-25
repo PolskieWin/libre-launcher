@@ -7,7 +7,7 @@
     app:key=""
     >
 
-    <git.artdeell.mojo.prefs.BackButtonPreference />
+    <org.libre.launcher.prefs.BackButtonPreference />
 
     <PreferenceCategory
         android:title="@string/preference_category_main_categories"
@@ -17,7 +17,7 @@
             android:key="video_screen_setting"
             android:title="@string/preference_video_title"
             android:summary="@string/preference_video_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceVideoFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceVideoFragment"
             android:icon="@drawable/ic_px_image"
             />
 
@@ -25,7 +25,7 @@
             android:key="appearance_screen_setting"
             android:title="@string/preference_appearance_title"
             android:summary="@string/preference_appearance_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceAppearanceFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceAppearanceFragment"
             android:icon="@drawable/ic_px_appearance"
             />
 
@@ -33,7 +33,7 @@
             android:key="control_screen_setting"
             android:title="@string/preference_control_title"
             android:summary="@string/preference_control_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceControlFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceControlFragment"
             android:icon="@drawable/ic_px_gamepad"
             />
 
@@ -41,7 +41,7 @@
             android:key="java_screen_setting"
             android:title="@string/preference_java_title"
             android:summary="@string/preference_java_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceJavaFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceJavaFragment"
             android:icon="@drawable/ic_px_java"
             />
 
@@ -49,7 +49,7 @@
             android:key="misc_screen_setting"
             android:title="@string/preference_misc_title"
             android:summary="@string/preference_misc_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceMiscellaneousFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceMiscellaneousFragment"
             android:icon="@drawable/ic_px_alt_sliders"
             />
 
@@ -57,7 +57,7 @@
             android:key="librepack_screen_setting"
             android:title="@string/preference_librepack_title"
             android:summary="@string/preference_librepack_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceLibrePackFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceLibrePackFragment"
             android:icon="@drawable/ic_px_datapack"
             />
 
@@ -66,14 +66,14 @@
             android:key="experimental_screen_setting"
             android:title="@string/preference_experimental_title"
             android:summary="@string/preference_experimental_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceExperimentalFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceExperimentalFragment"
             android:icon="@drawable/ic_px_experiment"/>
 
         <Preference
             android:key="about_screen_setting"
             android:title="@string/preference_about_title"
             android:summary="@string/preference_about_description"
-            android:fragment="git.artdeell.mojo.prefs.screens.LauncherPreferenceAboutFragment"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceAboutFragment"
             android:icon="@drawable/ic_px_info"/>
     </PreferenceCategory>
 

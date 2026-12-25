@@ -1,5 +1,5 @@
-#ifndef POJAVLAUNCHER_LOG_H
-#define POJAVLAUNCHER_LOG_H
+#ifndef LIBRELAUNCHER_LOG_H
+#define LIBRELAUNCHER_LOG_H
 
 #include <android/log.h>
 

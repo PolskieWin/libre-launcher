@@ -54,14 +54,14 @@ static void *logger_thread(void* param) {
 
 
 __attribute__((visibility("default"))) JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_Logger_begin(JNIEnv *env, __attribute((unused)) jclass clazz, jstring logPath) {
+Java_org_libre_launcher_Logger_begin(JNIEnv *env, __attribute((unused)) jclass clazz, jstring logPath) {
     if(latestlog_fd != -1) {
         int localfd = latestlog_fd;
         latestlog_fd = -1;
         close(localfd);
     }
     if(logger_onEventLogged == NULL) {
-        jclass eventLogListener = (*env)->FindClass(env, "git/artdeell/mojo/Logger$eventLogListener");
+        jclass eventLogListener = (*env)->FindClass(env, "org/libre/launcher/Logger$eventLogListener");
         logger_onEventLogged = (*env)->GetMethodID(env, eventLogListener, "onEventLogged", "(Ljava/lang/String;)V");
     }
     jclass ioeClass = (*env)->FindClass(env, "java/io/IOException");
@@ -97,7 +97,7 @@ Java_git_artdeell_mojo_Logger_begin(JNIEnv *env, __attribute((unused)) jclass cl
     pthread_detach(logger);
 }
 
-__attribute__((visibility("default"))) JNIEXPORT void JNICALL Java_git_artdeell_mojo_Logger_appendToLog(JNIEnv *env, __attribute((unused)) jclass clazz, jstring text) {
+__attribute__((visibility("default"))) JNIEXPORT void JNICALL Java_org_libre_launcher_Logger_appendToLog(JNIEnv *env, __attribute((unused)) jclass clazz, jstring text) {
     jsize appendStringLength = (*env)->GetStringUTFLength(env, text);
     char newChars[appendStringLength+2];
     (*env)->GetStringUTFRegion(env, text, 0, (*env)->GetStringLength(env, text), newChars);
@@ -109,7 +109,7 @@ __attribute__((visibility("default"))) JNIEXPORT void JNICALL Java_git_artdeell_
 }
 
 __attribute__((visibility("default"))) JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_Logger_setLogListener(JNIEnv *env, __attribute((unused)) jclass clazz, jobject log_listener) {
+Java_org_libre_launcher_Logger_setLogListener(JNIEnv *env, __attribute((unused)) jclass clazz, jobject log_listener) {
     jobject logListenerLocal = logListener;
     if(log_listener == NULL) {
         logListener = NULL;

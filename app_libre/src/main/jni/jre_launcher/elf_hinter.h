@@ -2,8 +2,8 @@
 // Created by maks on 20.09.2025.
 //
 
-#ifndef POJAVLAUNCHER_ELF_HINTER_H
-#define POJAVLAUNCHER_ELF_HINTER_H
+#ifndef LIBRELAUNCHER_ELF_HINTER_H
+#define LIBRELAUNCHER_ELF_HINTER_H
 
 typedef struct {
     void* popstack[512];
@@ -13,4 +13,4 @@ typedef struct {
 void hinter_process(hinter_t* hinter, const char* lib);
 void hinter_free(hinter_t* hinter);
 
-#endif //POJAVLAUNCHER_ELF_HINTER_H
+#endif //LIBRELAUNCHER_ELF_HINTER_H

@@ -4,8 +4,8 @@
 
 // ANativeWindow internals accessor
 
-#ifndef POJAVLAUNCHER_ANW_H
-#define POJAVLAUNCHER_ANW_H
+#ifndef LIBRELAUNCHER_ANW_H
+#define LIBRELAUNCHER_ANW_H
 
 #include <android/native_window.h>
 
@@ -38,4 +38,4 @@ int native_window_api_disconnect(ANativeWindow *window, int api) {
     return w->perform(window, NATIVE_WINDOW_API_DISCONNECT, api);
 }
 
-#endif //POJAVLAUNCHER_ANW_H
+#endif //LIBRELAUNCHER_ANW_H

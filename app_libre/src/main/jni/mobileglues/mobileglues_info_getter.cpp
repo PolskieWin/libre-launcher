@@ -255,7 +255,7 @@ static std::string create_context_and_query() {
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_git_artdeell_mojo_mobileglues_MGInfoGetter_getMobileGluesGLInfo(JNIEnv *env,
+Java_org_libre_launcher_mobileglues_MGInfoGetter_getMobileGluesGLInfo(JNIEnv *env,
                                                                           jobject thiz) {
     std::string res = create_context_and_query();
     printf("MobileGlues GL Info: \n%s", res.c_str());
@@ -364,7 +364,7 @@ static std::string create_context_and_bench(int start_sections, int max_sections
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_git_artdeell_mojo_mobileglues_MGBench_runMultidrawBench(JNIEnv *env, jobject thiz,
+Java_org_libre_launcher_mobileglues_MGBench_runMultidrawBench(JNIEnv *env, jobject thiz,
                                                           jint startSections, jint maxSections) {
     std::string res = create_context_and_bench(startSections, maxSections);
     printf("MobileGlues MultiDraw bench: \n%s", res.c_str());
@@ -376,7 +376,7 @@ Java_git_artdeell_mojo_mobileglues_MGBench_runMultidrawBench(JNIEnv *env, jobjec
 // predates the progress counter). Called from a different thread than the run.
 extern "C"
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_mobileglues_MGBench_benchProgress(JNIEnv *env, jobject thiz) {
+Java_org_libre_launcher_mobileglues_MGBench_benchProgress(JNIEnv *env, jobject thiz) {
     (void)env;
     (void)thiz;
     std::lock_guard<std::mutex> lock(g_bench_progress_mutex);
@@ -393,7 +393,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
 
 extern "C"
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_mobileglues_MGInfoGetter_setenv(JNIEnv *env, jobject thiz, jstring key,
+Java_org_libre_launcher_mobileglues_MGInfoGetter_setenv(JNIEnv *env, jobject thiz, jstring key,
                                                              jstring value, jint overwrite) {
     (void)thiz;
     if (!key || !value) return -1;

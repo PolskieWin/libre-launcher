@@ -105,7 +105,7 @@ bool libre_touch_bridge_is_enabled(void) {
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_TouchBridge_nativePushTouch(
+Java_org_libre_launcher_input_TouchBridge_nativePushTouch(
         JNIEnv *env,
         jclass clazz,
         jint pointer_id,
@@ -119,7 +119,7 @@ Java_git_artdeell_mojo_input_TouchBridge_nativePushTouch(
 }
 
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_input_TouchBridge_nativePollTouch(
+Java_org_libre_launcher_input_TouchBridge_nativePollTouch(
         JNIEnv *env,
         jclass clazz,
         jfloatArray out_array) {
@@ -141,7 +141,7 @@ Java_git_artdeell_mojo_input_TouchBridge_nativePollTouch(
 }
 
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_input_TouchBridge_nativePeekCount(
+Java_org_libre_launcher_input_TouchBridge_nativePeekCount(
         JNIEnv *env,
         jclass clazz) {
     (void)env;
@@ -150,7 +150,7 @@ Java_git_artdeell_mojo_input_TouchBridge_nativePeekCount(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_TouchBridge_nativeClear(
+Java_org_libre_launcher_input_TouchBridge_nativeClear(
         JNIEnv *env,
         jclass clazz) {
     (void)env;
@@ -159,7 +159,7 @@ Java_git_artdeell_mojo_input_TouchBridge_nativeClear(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_TouchBridge_nativeSetEnabled(
+Java_org_libre_launcher_input_TouchBridge_nativeSetEnabled(
         JNIEnv *env,
         jclass clazz,
         jboolean enabled) {
@@ -169,7 +169,7 @@ Java_git_artdeell_mojo_input_TouchBridge_nativeSetEnabled(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_input_TouchBridge_nativeIsEnabled(
+Java_org_libre_launcher_input_TouchBridge_nativeIsEnabled(
         JNIEnv *env,
         jclass clazz) {
     (void)env;

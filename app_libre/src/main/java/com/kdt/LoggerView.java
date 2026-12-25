@@ -24,10 +24,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
-import git.artdeell.mojo.Logger;
-import git.artdeell.mojo.R;
-import git.artdeell.mojo.Tools;
-import git.artdeell.mojo.utils.ThemeColors;
+import org.libre.launcher.Logger;
+import org.libre.launcher.R;
+import org.libre.launcher.Tools;
+import org.libre.launcher.utils.ThemeColors;
 
 /**
  * A class able to display logs to the user.

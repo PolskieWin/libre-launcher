@@ -27,7 +27,7 @@ configurations {
 }
 
 android {
-    namespace 'git.artdeell.mojo'
+    namespace 'org.libre.launcher'
 
     compileSdk = 36
 

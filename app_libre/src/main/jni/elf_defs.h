@@ -2,8 +2,8 @@
 // Created by maks on 11.05.2026.
 //
 
-#ifndef POJAVLAUNCHER_ELF_DEFS_H
-#define POJAVLAUNCHER_ELF_DEFS_H
+#ifndef LIBRELAUNCHER_ELF_DEFS_H
+#define LIBRELAUNCHER_ELF_DEFS_H
 
 #include <elf.h>
 
@@ -27,4 +27,4 @@
 #error please add architecture macro with correct bitness
 #endif
 
-#endif //POJAVLAUNCHER_ELF_DEFS_H
+#endif //LIBRELAUNCHER_ELF_DEFS_H

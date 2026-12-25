@@ -2,8 +2,8 @@
 // Created by whbex on 20.08.2026.
 //
 
-#ifndef POJAVLAUNCHER_AWT_H
-#define POJAVLAUNCHER_AWT_H
+#ifndef LIBRELAUNCHER_AWT_H
+#define LIBRELAUNCHER_AWT_H
 
 #include <jni.h>
 #include <bits/pthread_types.h>
@@ -47,4 +47,4 @@ if((*androidVM)->GetEnv(androidVM, (void **) &dalvikEnv, JNI_VERSION_1_6) == JNI
 
 #define DVMENV_EXIT() if(de_detachable) (*androidVM)->DetachCurrentThread(androidVM);
 
-#endif //POJAVLAUNCHER_AWT_H
+#endif //LIBRELAUNCHER_AWT_H

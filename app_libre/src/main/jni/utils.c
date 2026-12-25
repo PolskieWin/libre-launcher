@@ -77,7 +77,7 @@ void hstr_free(heap_str_array* arr) {
     hstr_free_part(arr, 0, arr->length);
 }
 
-JNIEXPORT void JNICALL Java_git_artdeell_mojo_utils_JREUtils_setLdLibraryPath(JNIEnv *env, jclass clazz, jstring ldLibraryPath) {
+JNIEXPORT void JNICALL Java_org_libre_launcher_utils_JREUtils_setLdLibraryPath(JNIEnv *env, jclass clazz, jstring ldLibraryPath) {
 	// jclass exception_cls = (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError");
 	
 	android_update_LD_LIBRARY_PATH_t android_update_LD_LIBRARY_PATH;
@@ -106,7 +106,7 @@ JNIEXPORT void JNICALL Java_git_artdeell_mojo_utils_JREUtils_setLdLibraryPath(JN
  * required EGL entrypoints via dlsym before handing control to GLFW/SDL.
  * Returns NULL when all required symbols are present, or the missing symbol name.
  */
-JNIEXPORT jstring JNICALL Java_git_artdeell_mojo_game_renderer_GameRenderer_nativeFindMissingEglSymbol(
+JNIEXPORT jstring JNICALL Java_org_libre_launcher_game_renderer_GameRenderer_nativeFindMissingEglSymbol(
         JNIEnv *env, jclass clazz, jstring libPathStr) {
     (void)clazz;
     if (libPathStr == NULL) return (*env)->NewStringUTF(env, "null_path");
@@ -152,7 +152,7 @@ JNIEXPORT jstring JNICALL Java_git_artdeell_mojo_game_renderer_GameRenderer_nati
 }
 
 
-JNIEXPORT jint JNICALL Java_git_artdeell_mojo_utils_JREUtils_chdir(JNIEnv *env, jclass clazz, jstring nameStr) {
+JNIEXPORT jint JNICALL Java_org_libre_launcher_utils_JREUtils_chdir(JNIEnv *env, jclass clazz, jstring nameStr) {
 	const char *name = (*env)->GetStringUTFChars(env, nameStr, NULL);
 	int retval = chdir(name);
 	(*env)->ReleaseStringUTFChars(env, nameStr, name);

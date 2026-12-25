@@ -473,7 +473,7 @@ static void escape_json_str(const char* in, char* out, size_t out_max) {
 }
 
 JNIEXPORT jstring JNICALL
-Java_git_artdeell_mojo_modding_PrebootScanner_nativeScanMods(
+Java_org_libre_launcher_modding_PrebootScanner_nativeScanMods(
         JNIEnv *env,
         jclass clazz,
         jstring j_mods_dir,

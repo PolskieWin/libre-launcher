@@ -1,6 +1,6 @@
 package com.kdt.pickafile;
 
-import git.artdeell.mojo.utils.AnimationManager;
+import org.libre.launcher.utils.AnimationManager;
 import androidx.appcompat.app.*;
 import android.content.*;
 import android.util.*;
@@ -12,7 +12,7 @@ import java.util.*;
 
 import android.os.*;
 
-import git.artdeell.mojo.Tools;
+import org.libre.launcher.Tools;
 
 public class FileListView extends LinearLayout
 {

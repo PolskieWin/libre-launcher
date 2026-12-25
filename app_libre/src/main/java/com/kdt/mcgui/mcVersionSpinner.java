@@ -1,6 +1,6 @@
 package com.kdt.mcgui;
 
-import git.artdeell.mojo.utils.AnimationManager;
+import org.libre.launcher.utils.AnimationManager;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
 import android.annotation.SuppressLint;
@@ -21,20 +21,20 @@ import androidx.annotation.Nullable;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.fragment.app.FragmentActivity;
 
-import git.artdeell.mojo.R;
+import org.libre.launcher.R;
 
-import git.artdeell.mojo.MojoApplication;
-import git.artdeell.mojo.Tools;
-import git.artdeell.mojo.extra.ExtraConstants;
-import git.artdeell.mojo.extra.ExtraCore;
-import git.artdeell.mojo.extra.ExtraListener;
-import git.artdeell.mojo.fragments.InstanceEditorFragment;
-import git.artdeell.mojo.fragments.ProfileTypeSelectFragment;
-import git.artdeell.mojo.instances.DisplayInstance;
-import git.artdeell.mojo.instances.Instances;
-import git.artdeell.mojo.instances.InstanceAdapter;
-import git.artdeell.mojo.instances.InstanceAdapterExtra;
-import git.artdeell.mojo.instances.InstanceShortcut;
+import org.libre.launcher.LibreApplication;
+import org.libre.launcher.Tools;
+import org.libre.launcher.extra.ExtraConstants;
+import org.libre.launcher.extra.ExtraCore;
+import org.libre.launcher.extra.ExtraListener;
+import org.libre.launcher.fragments.InstanceEditorFragment;
+import org.libre.launcher.fragments.ProfileTypeSelectFragment;
+import org.libre.launcher.instances.DisplayInstance;
+import org.libre.launcher.instances.Instances;
+import org.libre.launcher.instances.InstanceAdapter;
+import org.libre.launcher.instances.InstanceAdapterExtra;
+import org.libre.launcher.instances.InstanceShortcut;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.IOException;
@@ -102,7 +102,7 @@ public class mcVersionSpinner extends ExtendedTextView {
 
     /** Reload profiles from the file, forcing the spinner to consider the new data */
     public void reloadProfiles() {
-        MojoApplication.sExecutorService.execute(()->{
+        LibreApplication.sExecutorService.execute(()->{
             try {
                 final Instances instances = Instances.loadDisplay();
                 Tools.runOnUiThread(()->applyInstances(instances));

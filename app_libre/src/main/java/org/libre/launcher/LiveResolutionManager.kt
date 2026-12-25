@@ -6,12 +6,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import git.artdeell.mojo.CallbackBridge
-import git.artdeell.mojo.R
-import git.artdeell.mojo.Tools
-import git.artdeell.mojo.game.GameView
-import git.artdeell.mojo.input.mouse.HotbarView
-import git.artdeell.mojo.instances.Instance
+import org.libre.launcher.CallbackBridge
+import org.libre.launcher.R
+import org.libre.launcher.Tools
+import org.libre.launcher.game.GameView
+import org.libre.launcher.input.mouse.HotbarView
+import org.libre.launcher.instances.Instance
 
 object TouchScaleState {
     @JvmField

@@ -7,7 +7,6 @@
 }
 
 # Launcher core classes, UI controllers, and reflection targets
--keep class git.artdeell.mojo.** { *; }
 -keep class git.artdeell.mojoexec.** { *; }
 -keep class org.libre.launcher.** { *; }
 -keep class com.kdt.mcgui.** { *; }
@@ -30,11 +29,11 @@
 -keepclassmembers class net.objecthunter.exp4j.** { *; }
 
 # File dialog bridge: methods are looked up by name from native code
--keep class git.artdeell.mojo.game.platform.dialog.FileDialogBridge { *; }
--keep class git.artdeell.mojo.game.platform.dialog.SDLFileDialogHandler { *; }
+-keep class org.libre.launcher.game.platform.dialog.FileDialogBridge { *; }
+-keep class org.libre.launcher.game.platform.dialog.SDLFileDialogHandler { *; }
 
 # Home screen tiles are saved as JSON with Gson, the field names must stay
--keep class git.artdeell.mojo.home.HomeTile { *; }
+-keep class org.libre.launcher.home.HomeTile { *; }
 
 # JNA and dynamic linkers
 -keep class com.sun.jna.** { *; }

@@ -63,7 +63,7 @@ target_link_options(freetype PRIVATE "-Wl,-soname,libfreetype.so")
 
 # ----------------------
 
-project("MojoLauncher")
+project("LibreLauncher")
 
 add_library(mojort SHARED
         jvm_hooks/emui_iterator_fix_hook.c

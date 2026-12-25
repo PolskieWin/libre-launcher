@@ -1,0 +1,69 @@
+package org.libre.launcher.game;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
+
+import org.libre.launcher.input.mouse.LeftClickGesture;
+import org.libre.launcher.input.mouse.RightClickGesture;
+import org.libre.launcher.prefs.LauncherPreferences;
+
+public class InGameEventProcessor extends TouchEventProcessor {
+    private final Handler mGestureHandler = new Handler(Looper.getMainLooper());
+    private final double mSensitivity;
+    private boolean mEventTransitioned = true;
+    private final LeftClickGesture mLeftClickGesture = new LeftClickGesture(mGestureHandler);
+    private final RightClickGesture mRightClickGesture = new RightClickGesture(mGestureHandler);
+
+    public InGameEventProcessor(GameView hostView, double sensitivity) {
+        super(hostView);
+        mSensitivity = sensitivity;
+    }
+
+    @Override
+    public boolean processTouchEvent(MotionEvent motionEvent) {
+        switch (motionEvent.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                mTracker.startTracking(motionEvent);
+                if(LauncherPreferences.PREF_DISABLE_GESTURES) break;
+                mEventTransitioned = false;
+                checkGestures();
+                break;
+            case MotionEvent.ACTION_MOVE:
+                mTracker.trackEvent(motionEvent);
+                float deltaX = (float) (mTracker.getDeltaX() * mSensitivity);
+                float deltaY = (float) (mTracker.getDeltaY() * mSensitivity);
+                mLeftClickGesture.setMotion(deltaX, deltaY);
+                mRightClickGesture.setMotion(deltaX, deltaY);
+                applyMoveVector(deltaX, deltaY);
+                if(LauncherPreferences.PREF_DISABLE_GESTURES) break;
+                checkGestures();
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                mTracker.cancelTracking();
+                cancelGestures(false);
+        }
+        return true;
+    }
+
+    @Override
+    public void prepareForSwitching() {
+        super.prepareForSwitching();
+        cancelGestures(true);
+    }
+
+    private void checkGestures() {
+        mLeftClickGesture.inputEvent();
+        // Only register right click events if it's a fresh event stream, not one after a transition.
+        // This is done to avoid problems when people hold the button for just a bit too long after
+        // exiting a menu for example.
+        if(!mEventTransitioned) mRightClickGesture.inputEvent();
+    }
+
+    private void cancelGestures(boolean isSwitching) {
+        mEventTransitioned = true;
+        mLeftClickGesture.cancel(isSwitching);
+        mRightClickGesture.cancel(isSwitching);
+    }
+}

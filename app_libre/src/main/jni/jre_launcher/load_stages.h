@@ -2,8 +2,8 @@
 // Created by maks on 21.09.2025.
 //
 
-#ifndef POJAVLAUNCHER_LOAD_STAGES_H
-#define POJAVLAUNCHER_LOAD_STAGES_H
+#ifndef LIBRELAUNCHER_LOAD_STAGES_H
+#define LIBRELAUNCHER_LOAD_STAGES_H
 
 #include <jni.h>
 
@@ -17,4 +17,4 @@
 
 extern void throwException(JNIEnv *env, jint loadStage, jint errorCode, const char* textInfo);
 
-#endif //POJAVLAUNCHER_LOAD_STAGES_H
+#endif //LIBRELAUNCHER_LOAD_STAGES_H

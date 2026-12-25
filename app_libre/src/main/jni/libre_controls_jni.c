@@ -44,25 +44,25 @@ static inline bool ensure_loaded(void) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeInit(JNIEnv* env, jclass clazz) {
+Java_org_libre_launcher_input_LibreControls_nativeInit(JNIEnv* env, jclass clazz) {
     (void)env; (void)clazz;
     return ensure_loaded() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeReset(JNIEnv* env, jclass clazz) {
+Java_org_libre_launcher_input_LibreControls_nativeReset(JNIEnv* env, jclass clazz) {
     (void)env; (void)clazz;
     if (ensure_loaded() && p_reset) p_reset();
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeSetSmoothing(JNIEnv* env, jclass clazz, jfloat factor) {
+Java_org_libre_launcher_input_LibreControls_nativeSetSmoothing(JNIEnv* env, jclass clazz, jfloat factor) {
     (void)env; (void)clazz;
     if (ensure_loaded() && p_smoothing) p_smoothing(factor);
 }
 
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeProcessJoystick(
+Java_org_libre_launcher_input_LibreControls_nativeProcessJoystick(
         JNIEnv* env, jclass clazz, jint angle, jint strength, jint deadzone) {
     (void)env; (void)clazz;
     if (ensure_loaded() && p_joy_id) {
@@ -74,7 +74,7 @@ Java_git_artdeell_mojo_input_LibreControls_nativeProcessJoystick(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeProcessTouch(
+Java_org_libre_launcher_input_LibreControls_nativeProcessTouch(
         JNIEnv* env, jclass clazz, jint pointerId, jint action, jfloat x, jfloat y, jfloat sensitivity, jfloatArray outDelta) {
     (void)clazz;
     if (!outDelta || (*env)->GetArrayLength(env, outDelta) < 2) return;
@@ -88,7 +88,7 @@ Java_git_artdeell_mojo_input_LibreControls_nativeProcessTouch(
 }
 
 JNIEXPORT void JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeProcessAim(
+Java_org_libre_launcher_input_LibreControls_nativeProcessAim(
         JNIEnv* env, jclass clazz, jfloat dx, jfloat dy, jfloat sensitivity, jint profile, jfloat accelExp, jfloatArray outDelta) {
     (void)clazz;
     if (!outDelta || (*env)->GetArrayLength(env, outDelta) < 2) return;
@@ -102,7 +102,7 @@ Java_git_artdeell_mojo_input_LibreControls_nativeProcessAim(
 }
 
 JNIEXPORT jint JNICALL
-Java_git_artdeell_mojo_input_LibreControls_nativeMapKeycode(JNIEnv* env, jclass clazz, jint androidKey) {
+Java_org_libre_launcher_input_LibreControls_nativeMapKeycode(JNIEnv* env, jclass clazz, jint androidKey) {
     (void)env; (void)clazz;
     if (ensure_loaded() && p_key) return (jint)p_key(androidKey);
     return 0;

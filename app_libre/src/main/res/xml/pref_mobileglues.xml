@@ -2,7 +2,7 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <git.artdeell.mojo.prefs.BackButtonPreference />
+    <org.libre.launcher.prefs.BackButtonPreference />
 
     <PreferenceCategory android:title="@string/settings_group_render">
         <androidx.preference.ListPreference
@@ -83,7 +83,7 @@
             android:key="mg_multidraw"
             android:title="@string/option_multidraw"
             android:icon="@drawable/ic_px_mg_multidraw"
-            android:fragment="git.artdeell.mojo.prefs.screens.MobileGluesMultidrawFragment" />
+            android:fragment="org.libre.launcher.prefs.screens.MobileGluesMultidrawFragment" />
 
         <Preference
             android:key="mg_reset"
@@ -98,12 +98,12 @@
             android:key="mg_gl_info"
             android:title="@string/info_mg_info"
             android:icon="@drawable/ic_px_console"
-            android:fragment="git.artdeell.mojo.prefs.screens.MobileGluesGlInfoFragment" />
+            android:fragment="org.libre.launcher.prefs.screens.MobileGluesGlInfoFragment" />
 
         <Preference
             android:key="mg_about"
             android:title="@string/menu_item_about"
             android:icon="@drawable/ic_px_info"
-            android:fragment="git.artdeell.mojo.prefs.screens.MobileGluesAboutFragment" />
+            android:fragment="org.libre.launcher.prefs.screens.MobileGluesAboutFragment" />
     </PreferenceCategory>
 </PreferenceScreen>

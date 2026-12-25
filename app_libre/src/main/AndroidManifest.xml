@@ -27,7 +27,7 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
 
     <application
-        android:name=".MojoApplication"
+        android:name=".LibreApplication"
         android:allowBackup="true"
         android:allowAudioPlaybackCapture="true"
         android:allowNativeHeapPointerTagging="false"
@@ -132,7 +132,7 @@
         </provider>
 
         <service
-            android:name="git.artdeell.mojo.mobileglues.MgQueryService"
+            android:name=".mobileglues.MgQueryService"
             android:exported="false"
             android:process=":mgquery" />
 
