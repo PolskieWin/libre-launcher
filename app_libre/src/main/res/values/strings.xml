@@ -1066,7 +1066,10 @@
     <string name="files_rename">Rename</string>
     <string name="files_rename_hint">New name</string>
     <string name="files_delete_confirm">Delete %1$s?</string>
+    <string name="files_items_count_one">1 item</string>
     <string name="files_items_count">%1$d items</string>
+    <string name="files_view_grid">Grid view</string>
+    <string name="files_view_list">List view</string>
     <string name="files_quick_root">Root</string>
     <string name="files_quick_mods">Mods</string>
     <string name="files_quick_resourcepacks">Resource Packs</string>

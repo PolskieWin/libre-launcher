@@ -36,6 +36,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -111,6 +112,7 @@ public class FileExplorerFragment extends Fragment {
     private String mFilterQuery = "";
     private int mSortMode = SORT_NAME_ASC;
     private boolean mShowHidden = false;
+    private boolean mGridMode = false;
 
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat mDateFormat = new SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault());
@@ -183,8 +185,7 @@ public class FileExplorerFragment extends Fragment {
         mSelectionBar = view.findViewById(R.id.file_selection_bar);
         mSelectionCount = view.findViewById(R.id.file_selection_count);
 
-        int spanCount = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 3 : 2;
-        mRecyclerView.setLayoutManager(new GridLayoutManager(requireContext(), spanCount));
+        applyLayoutManager();
         mAdapter = new FileAdapter();
         mRecyclerView.setAdapter(mAdapter);
 
@@ -199,15 +200,6 @@ public class FileExplorerFragment extends Fragment {
             }
         });
 
-        view.findViewById(R.id.file_action_search).setOnClickListener(v -> {
-            if (mSearchBar.getVisibility() == View.VISIBLE) {
-                hideSearchBar();
-            } else {
-                mSearchBar.setVisibility(View.VISIBLE);
-                mSearchInput.requestFocus();
-            }
-        });
-
         view.findViewById(R.id.file_search_clear).setOnClickListener(v -> hideSearchBar());
 
         mSearchInput.addTextChangedListener(new TextWatcher() {
@@ -219,27 +211,8 @@ public class FileExplorerFragment extends Fragment {
             }
         });
 
-        view.findViewById(R.id.file_action_sort).setOnClickListener(v -> showSortMenu());
-
-        view.findViewById(R.id.file_action_select).setOnClickListener(v -> {
-            if (mSelectionMode) {
-                exitSelectionMode();
-            } else {
-                mSelectionMode = true;
-                updateSelectionBar();
-                mAdapter.notifyDataSetChanged();
-            }
-        });
-
         view.findViewById(R.id.file_action_new_folder).setOnClickListener(v -> showCreateOrImportDialog());
-        view.findViewById(R.id.file_action_refresh).setOnClickListener(v -> loadDirectory(mCurrentDirectory));
-        view.findViewById(R.id.file_action_system).setOnClickListener(v -> {
-            try {
-                Tools.openPath(requireContext(), mCurrentDirectory, false);
-            } catch (Throwable t) {
-                Toast.makeText(requireContext(), R.string.gamedir_open_failed, Toast.LENGTH_SHORT).show();
-            }
-        });
+        view.findViewById(R.id.file_action_more).setOnClickListener(v -> showToolbarOverflowMenu());
 
         // Clipboard bar
         view.findViewById(R.id.file_clipboard_cancel).setOnClickListener(v -> clearClipboard());
@@ -399,6 +372,67 @@ public class FileExplorerFragment extends Fragment {
                 mBreadcrumbContainer.addView(arrow);
             }
         }
+    }
+
+    private void applyLayoutManager() {
+        if (mGridMode) {
+            int spanCount = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 3 : 2;
+            mRecyclerView.setLayoutManager(new GridLayoutManager(requireContext(), spanCount));
+        } else {
+            mRecyclerView.setLayoutManager(new LinearLayoutManager(requireContext()));
+        }
+    }
+
+    private void showToolbarOverflowMenu() {
+        CharSequence[] items = {
+                getString(R.string.files_search_hint),
+                getString(R.string.files_sort),
+                getString(R.string.files_multi_select),
+                getString(mGridMode ? R.string.files_view_list : R.string.files_view_grid),
+                getString(R.string.files_refresh),
+                getString(R.string.files_open_system)
+        };
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.files_title)
+                .setItems(items, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            if (mSearchBar.getVisibility() == View.VISIBLE) {
+                                hideSearchBar();
+                            } else {
+                                mSearchBar.setVisibility(View.VISIBLE);
+                                mSearchInput.requestFocus();
+                            }
+                            break;
+                        case 1:
+                            showSortMenu();
+                            break;
+                        case 2:
+                            if (mSelectionMode) exitSelectionMode();
+                            else {
+                                mSelectionMode = true;
+                                updateSelectionBar();
+                                mAdapter.notifyDataSetChanged();
+                            }
+                            break;
+                        case 3:
+                            mGridMode = !mGridMode;
+                            applyLayoutManager();
+                            mAdapter.notifyDataSetChanged();
+                            break;
+                        case 4:
+                            loadDirectory(mCurrentDirectory);
+                            break;
+                        case 5:
+                            try {
+                                Tools.openPath(requireContext(), mCurrentDirectory, false);
+                            } catch (Throwable t) {
+                                Toast.makeText(requireContext(), R.string.gamedir_open_failed, Toast.LENGTH_SHORT).show();
+                            }
+                            break;
+                    }
+                })
+                .show();
     }
 
     private void showSortMenu() {
@@ -1181,7 +1215,9 @@ public class FileExplorerFragment extends Fragment {
                 holder.iconView.setImageResource(R.drawable.ic_px_folder);
                 File[] children = file.listFiles();
                 int count = children != null ? children.length : 0;
-                holder.detailsView.setText(getString(R.string.files_items_count, count));
+                holder.detailsView.setText(count == 1
+                        ? getString(R.string.files_items_count_one)
+                        : getString(R.string.files_items_count, count));
             } else {
                 String name = file.getName().toLowerCase(Locale.ROOT);
                 if (name.endsWith(".jar") || name.endsWith(".jar.disabled")) {

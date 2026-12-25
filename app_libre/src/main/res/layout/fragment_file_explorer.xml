@@ -5,7 +5,7 @@
     android:background="?attr/colorSurface"
     android:orientation="vertical">
 
-    <!-- Top Action Bar -->
+    <!-- Clean Top Action Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="56dp"
@@ -26,8 +26,8 @@
             android:id="@+id/file_explorer_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
@@ -37,57 +37,21 @@
             android:textStyle="bold" />
 
         <ImageButton
-            android:id="@+id/file_action_search"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/files_search_hint"
-            android:src="@drawable/ic_filter"
-            android:tint="?attr/colorOnSurfaceVariant" />
-
-        <ImageButton
-            android:id="@+id/file_action_sort"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/files_sort"
-            android:src="@drawable/ic_px_sliders"
-            android:tint="?attr/colorOnSurfaceVariant" />
-
-        <ImageButton
-            android:id="@+id/file_action_select"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/files_multi_select"
-            android:src="@drawable/ic_check_circle"
-            android:tint="?attr/colorOnSurfaceVariant" />
-
-        <ImageButton
             android:id="@+id/file_action_new_folder"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/files_create_or_import"
             android:src="@drawable/ic_add"
             android:tint="?attr/colorPrimary" />
 
         <ImageButton
-            android:id="@+id/file_action_refresh"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:id="@+id/file_action_more"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/files_refresh"
-            android:src="@drawable/ic_refresh"
-            android:tint="?attr/colorOnSurfaceVariant" />
-
-        <ImageButton
-            android:id="@+id/file_action_system"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/files_open_system"
-            android:src="@drawable/ic_open_in_new"
+            android:contentDescription="@string/home_more"
+            android:src="@drawable/ic_more_vert"
             android:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
@@ -98,8 +62,8 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingBottom="6dp"
+        android:paddingHorizontal="14dp"
+        android:paddingBottom="8dp"
         android:visibility="gone">
 
         <EditText
@@ -121,7 +85,7 @@
             android:id="@+id/file_search_clear"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="6dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@android:string/cancel"
             android:src="@drawable/ic_close"
@@ -132,9 +96,10 @@
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipToPadding="false"
         android:fadeScrollbars="false"
-        android:paddingHorizontal="12dp"
-        android:paddingBottom="6dp"
+        android:paddingHorizontal="14dp"
+        android:paddingBottom="8dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -149,8 +114,9 @@
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="12dp"
-        android:paddingBottom="8dp"
+        android:clipToPadding="false"
+        android:paddingHorizontal="14dp"
+        android:paddingBottom="10dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -164,7 +130,7 @@
                 android:id="@+id/chip_root"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -178,7 +144,7 @@
                 android:id="@+id/chip_mods"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -192,7 +158,7 @@
                 android:id="@+id/chip_resourcepacks"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -206,7 +172,7 @@
                 android:id="@+id/chip_saves"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -220,7 +186,7 @@
                 android:id="@+id/chip_screenshots"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -234,7 +200,7 @@
                 android:id="@+id/chip_logs"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -248,7 +214,7 @@
                 android:id="@+id/chip_config"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_nav_chip"
                 android:clickable="true"
                 android:focusable="true"
@@ -264,7 +230,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    <!-- File Grid -->
+    <!-- File List / Grid -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -275,7 +241,8 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:padding="8dp" />
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp" />
 
         <LinearLayout
             android:id="@+id/file_explorer_empty"
@@ -311,7 +278,7 @@
         android:elevation="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="14dp"
         android:paddingVertical="8dp"
         android:visibility="gone">
 
