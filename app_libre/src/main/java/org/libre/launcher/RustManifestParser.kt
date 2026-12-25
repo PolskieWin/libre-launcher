@@ -154,6 +154,61 @@ object RustManifestParser {
     ): Boolean
 
     @JvmStatic
+    external fun murmur2File(path: String): Long
+
+    @JvmStatic
+    external fun sha512Hex(path: String): String?
+
+    @JvmStatic
+    external fun compareFileHash(path: String, expectedHex: String, algo: String): Int
+
+    @JvmStatic
+    external fun sha1UrlSafeBase64(input: String): String
+
+    @JvmStatic
+    external fun parseOptionsTxtJson(path: String): String?
+
+    @JvmStatic
+    external fun saveOptionsTxtJson(path: String, entriesJson: String): Boolean
+
+    @JvmStatic
+    external fun computeMcScale(guiScaleRaw: String, windowW: Int, windowH: Int): Int
+
+    @JvmStatic
+    external fun fixMcOptionsJson(entriesJson: String, isLtw: Boolean, isArmGpu: Boolean): String
+
+    @JvmStatic
+    external fun formatCompactCount(count: Long): String
+
+    @JvmStatic
+    external fun formatPlayDuration(totalSeconds: Long): String
+
+    @JvmStatic
+    external fun classifyGpuJson(
+        vendor: String,
+        renderer: String,
+        versionStr: String,
+        contextGlVersion: Int,
+    ): String
+
+    @JvmStatic
+    external fun isIsoDateBefore(
+        releaseTime: String,
+        year: Int,
+        monthZeroBased: Int,
+        day: Int,
+    ): Boolean
+
+    @JvmStatic
+    external fun sanitizeHomeTilesJson(tilesJson: String, columns: Int): String?
+
+    @JvmStatic
+    external fun parseHomeLayoutJson(rawJson: String): String?
+
+    @JvmStatic
+    external fun exportHomeLayoutJson(tilesJson: String, sidebarJson: String): String
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null
