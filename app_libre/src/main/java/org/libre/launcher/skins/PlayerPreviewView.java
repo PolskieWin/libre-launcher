@@ -3,10 +3,8 @@ package org.libre.launcher.skins;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
@@ -16,66 +14,56 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * A small software 3D renderer that shows a Minecraft player with a skin and (optionally) a cape.
- * Every body part is a textured box, drawn with an orthographic camera that can be rotated
- * by dragging. It auto-rotates while idle.
+ * Software 3D player preview renderer with a real per-pixel Z-buffer.
+ * Handles head, torso, classic/slim arms, legs, outer overlay layers, and cape
+ * with zero bleed-through or draw-order clipping at any 360-degree angle.
  */
 public class PlayerPreviewView extends View {
-    // Face order used everywhere in this class
     private static final int F_FRONT = 0;  // +z
     private static final int F_BACK = 1;   // -z
-    private static final int F_RIGHT = 2;  // -x, the right side of the player
-    private static final int F_LEFT = 3;   // +x, the left side of the player
+    private static final int F_RIGHT = 2;  // -x
+    private static final int F_LEFT = 3;   // +x
     private static final int F_TOP = 4;    // +y
     private static final int F_BOTTOM = 5; // -y
 
-    private static final float CAPE_TILT_DEGREES = 12f;
+    private static final float CAPE_TILT_DEGREES = 11f;
     private static final float AUTO_ROTATE_DEGREES_PER_SECOND = 28f;
     private static final float MODEL_CENTER_Y = 16f;
     private static final float MODEL_FIT_HEIGHT = 36f;
     private static final float MODEL_FIT_WIDTH = 24f;
-    private static final int MAX_FACE_CMDS = 84; // 7 parts * 2 layers * 6 faces
+    private static final int MAX_BUF_W = 240;
+    private static final int MAX_BUF_H = 340;
 
-    /** One textured box (plus, for body parts, its outer layer) */
     private static final class Part {
         final boolean cape;
         final float[][] baseFaces = new float[6][12];
         final float[][] overlayFaces = new float[6][12];
         final Rect[] baseRects = new Rect[6];
         final Rect[] overlayRects = new Rect[6];
-        final boolean[] overlayVisible = new boolean[6];
         boolean hasOverlay;
-        float centerX, centerY, centerZ;
         Part(boolean cape) { this.cape = cape; }
     }
 
-    /** Pre-allocated projected face entry for allocation-free per-face depth sorting */
-    private static final class FaceCmd {
-        Bitmap texture;
-        Rect src;
-        final float[] dst = new float[6];
-        float sortZ;
-        int layerOrder; // 0 = base, 1 = overlay
-    }
-
     private final List<Part> mParts = new ArrayList<>();
-    private final List<FaceCmd> mFacePool = new ArrayList<>(MAX_FACE_CMDS);
-    private final List<FaceCmd> mActiveFaces = new ArrayList<>(MAX_FACE_CMDS);
-    private final Comparator<FaceCmd> mFaceDepthOrder = (a, b) -> {
-        int cmp = Float.compare(a.sortZ, b.sortZ);
-        if (cmp != 0) return cmp;
-        return Integer.compare(a.layerOrder, b.layerOrder);
-    };
 
     private Bitmap mSkin;
+    private int[] mSkinPixels;
+    private int mSkinW, mSkinH;
     private boolean mSlim;
+
     private Bitmap mCape;
+    private int[] mCapePixels;
+    private int mCapeW, mCapeH;
     private boolean mModelDirty = true;
+
+    private Bitmap mFrameBitmap;
+    private int[] mPixels;
+    private float[] mZBuffer;
+    private int mBufW, mBufH;
 
     private float mYaw = 25f;
     private float mPitch = 12f;
@@ -84,11 +72,9 @@ public class PlayerPreviewView extends View {
     private long mLastFrameTime;
 
     private final Paint mPaint = new Paint();
-    private final Matrix mMatrix = new Matrix();
-    private final RectF mDst = new RectF();
-    private final float[] mSrcPoints = new float[6];
-    private final float[] mDstPoints = new float[6];
-    private final float[] mView = new float[12];
+    private final Rect mSrcRect = new Rect();
+    private final Rect mDstRect = new Rect();
+    private final float[] mView = new float[12]; // 4 corners * (x, y, z)
 
     public PlayerPreviewView(Context context) {
         super(context);
@@ -107,22 +93,28 @@ public class PlayerPreviewView extends View {
 
     private void init() {
         mPaint.setAntiAlias(false);
-        mPaint.setFilterBitmap(false); // keep the pixels crisp
+        mPaint.setFilterBitmap(false);
         mPaint.setDither(false);
-        for (int i = 0; i < MAX_FACE_CMDS; i++) {
-            mFacePool.add(new FaceCmd());
-        }
     }
 
-    /** @param skin any skin bitmap, it gets normalized to the 64x64 layout; null clears the player */
     public void setSkin(@Nullable Bitmap skin, boolean slim) {
-        mSkin = skin == null ? null : SkinTextures.normalizeSkin(skin);
+        if (skin == null) {
+            mSkin = null;
+            mSkinPixels = null;
+            mSkinW = 0;
+            mSkinH = 0;
+        } else {
+            mSkin = SkinTextures.normalizeSkin(skin);
+            mSkinW = mSkin.getWidth();
+            mSkinH = mSkin.getHeight();
+            mSkinPixels = new int[mSkinW * mSkinH];
+            mSkin.getPixels(mSkinPixels, 0, mSkinW, 0, 0, mSkinW, mSkinH);
+        }
         mSlim = slim;
         mModelDirty = true;
         invalidate();
     }
 
-    /** Changes only the arm model of the current skin */
     public void setSlim(boolean slim) {
         if (mSlim == slim) return;
         mSlim = slim;
@@ -131,18 +123,27 @@ public class PlayerPreviewView extends View {
     }
 
     public void setCape(@Nullable Bitmap cape) {
-        mCape = cape == null ? null : SkinTextures.normalizeCape(cape);
+        if (cape == null) {
+            mCape = null;
+            mCapePixels = null;
+            mCapeW = 0;
+            mCapeH = 0;
+        } else {
+            mCape = SkinTextures.normalizeCape(cape);
+            mCapeW = mCape.getWidth();
+            mCapeH = mCape.getHeight();
+            mCapePixels = new int[mCapeW * mCapeH];
+            mCape.getPixels(mCapePixels, 0, mCapeW, 0, 0, mCapeW, mCapeH);
+        }
         mModelDirty = true;
         invalidate();
     }
-
-    // ------------------------------------------------------------------ model
 
     private void rebuildModel() {
         mModelDirty = false;
         mParts.clear();
         if (mSkin == null) return;
-        int s = mSkin.getWidth() / 64;
+        int s = Math.max(1, mSkinW / 64);
         float armWidth = mSlim ? 3 : 4;
 
         //                x               y   z   w         h   d  u   v   ou  ov  inflate
@@ -153,7 +154,7 @@ public class PlayerPreviewView extends View {
         addBody(s, -4,            0,  -2, 4,        12, 4,  0, 16,  0, 32, 0.25f); // right leg
         addBody(s,  0,            0,  -2, 4,        12, 4, 16, 48,  0, 48, 0.25f); // left leg
 
-        if (mCape != null) addCape(mCape.getWidth() / 64);
+        if (mCape != null) addCape(Math.max(1, mCapeW / 64));
     }
 
     private void addBody(int s, float x, float y, float z, float w, float h, float d,
@@ -164,66 +165,33 @@ public class PlayerPreviewView extends View {
         part.hasOverlay = true;
         fillFaces(part.overlayFaces, x, y, z, w, h, d, inflate);
         fillRects(part.overlayRects, s, ou, ov, (int) w, (int) h, (int) d, false);
-        for (int f = 0; f < 6; f++) {
-            part.overlayVisible[f] = hasVisiblePixels(mSkin, part.overlayRects[f]);
-        }
-        part.centerX = x + w / 2; part.centerY = y + h / 2; part.centerZ = z + d / 2;
         mParts.add(part);
-    }
-
-    private static boolean hasVisiblePixels(@Nullable Bitmap bmp, @NonNull Rect rect) {
-        if (bmp == null) return false;
-        int x0 = Math.max(0, rect.left);
-        int y0 = Math.max(0, rect.top);
-        int x1 = Math.min(bmp.getWidth(), rect.right);
-        int y1 = Math.min(bmp.getHeight(), rect.bottom);
-        for (int y = y0; y < y1; y++) {
-            for (int x = x0; x < x1; x++) {
-                if ((bmp.getPixel(x, y) >>> 24) > 0) return true;
-            }
-        }
-        return false;
     }
 
     private void addCape(int s) {
         Part part = new Part(true);
-        // 10x16x1 box hanging cleanly behind the torso & overlay (front face at z = -2.45)
-        float x = -5f, y = 7.5f, z = -3.45f, w = 10f, h = 16f, d = 1f;
+        // Anchored tightly at top-back of torso (torso back is z = -2.0; cape front is z = -2.1)
+        float x = -5f, y = 7.8f, z = -3.1f, w = 10f, h = 16f, d = 1f;
         fillFaces(part.baseFaces, x, y, z, w, h, d, 0);
         fillRects(part.baseRects, s, 0, 0, 10, 16, 1, true);
-        // Tilt outward ~12 deg around the shoulder pivot so the bottom swings away (-z)
-        float pivotY = 23.5f, pivotZ = -2.45f;
-        float angle = (float) Math.toRadians(CAPE_TILT_DEGREES);
-        tilt(part.baseFaces, pivotY, pivotZ, angle);
-        part.centerX = 0f; part.centerY = 15.5f; part.centerZ = -2.95f;
-        float[] c = {part.centerX, part.centerY, part.centerZ};
-        tiltPoint(c, pivotY, pivotZ, angle);
-        part.centerX = c[0]; part.centerY = c[1]; part.centerZ = c[2];
+        float pivotY = 23.8f, pivotZ = -2.1f;
+        tilt(part.baseFaces, pivotY, pivotZ, (float) Math.toRadians(CAPE_TILT_DEGREES));
         mParts.add(part);
     }
 
     private static void tilt(float[][] faces, float pivotY, float pivotZ, float angle) {
+        float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
         for (float[] face : faces) {
             for (int i = 0; i < 12; i += 3) {
-                float[] p = {face[i], face[i + 1], face[i + 2]};
-                tiltPoint(p, pivotY, pivotZ, angle);
-                face[i] = p[0]; face[i + 1] = p[1]; face[i + 2] = p[2];
+                float dy = face[i + 1] - pivotY;
+                float dz = face[i + 2] - pivotZ;
+                face[i + 1] = pivotY + dy * cos - dz * sin;
+                face[i + 2] = pivotZ + dy * sin + dz * cos;
             }
         }
     }
 
-    /** Rotates around the X axis so that points below the pivot swing backwards (-z) */
-    private static void tiltPoint(float[] p, float pivotY, float pivotZ, float angle) {
-        float dy = p[1] - pivotY, dz = p[2] - pivotZ;
-        float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
-        p[1] = pivotY + dy * cos - dz * sin;
-        p[2] = pivotZ + dy * sin + dz * cos;
-    }
-
-    /**
-     * Writes the 4 corners (top-left, top-right, bottom-left, bottom-right, as seen from outside
-     * the box) of each face. Each corner is x,y,z.
-     */
+    /** Writes 4 corners (TL, TR, BL, BR as viewed from outside) per face. */
     private static void fillFaces(float[][] out, float x, float y, float z, float w, float h, float d, float e) {
         float x0 = x - e, x1 = x + w + e;
         float y0 = y - e, y1 = y + h + e;
@@ -240,14 +208,12 @@ public class PlayerPreviewView extends View {
         System.arraycopy(values, 0, dst, 0, 12);
     }
 
-    /** Texture rectangle of each face of a box whose layout starts at (u, v) */
     private static void fillRects(Rect[] out, int s, int u, int v, int w, int h, int d, boolean cape) {
         Rect front = rect(s, u + d, v + d, w, h);
         Rect back = rect(s, u + d + w + d, v + d, w, h);
         Rect right = rect(s, u, v + d, d, h);
         Rect left = rect(s, u + d + w, v + d, d, h);
         if (cape) {
-            // The outside of a cape faces backwards, so front/back and left/right trade places
             out[F_FRONT] = back; out[F_BACK] = front;
             out[F_RIGHT] = left; out[F_LEFT] = right;
         } else {
@@ -262,13 +228,37 @@ public class PlayerPreviewView extends View {
         return new Rect(x * s, y * s, (x + w) * s, (y + h) * s);
     }
 
-    // ------------------------------------------------------------------ drawing
+    private void ensureFramebuffer(int viewW, int viewH) {
+        if (viewW <= 0 || viewH <= 0) return;
+        float aspect = (float) viewW / (float) viewH;
+        int bw, bh;
+        if (aspect >= (float) MAX_BUF_W / (float) MAX_BUF_H) {
+            bw = Math.min(viewW, MAX_BUF_W);
+            bh = Math.max(1, Math.round(bw / aspect));
+        } else {
+            bh = Math.min(viewH, MAX_BUF_H);
+            bw = Math.max(1, Math.round(bh * aspect));
+        }
+        if (bw != mBufW || bh != mBufH || mFrameBitmap == null) {
+            mBufW = bw;
+            mBufH = bh;
+            mPixels = new int[bw * bh];
+            mZBuffer = new float[bw * bh];
+            mFrameBitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            mSrcRect.set(0, 0, bw, bh);
+        }
+    }
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
         if (mModelDirty) rebuildModel();
-        if (mSkin == null || mParts.isEmpty()) return;
+        if (mSkinPixels == null || mParts.isEmpty()) return;
+
+        int viewW = getWidth();
+        int viewH = getHeight();
+        ensureFramebuffer(viewW, viewH);
+        if (mFrameBitmap == null) return;
 
         long now = SystemClock.uptimeMillis();
         if (mLastFrameTime != 0 && !mDragging) {
@@ -277,48 +267,43 @@ public class PlayerPreviewView extends View {
         }
         mLastFrameTime = now;
 
+        Arrays.fill(mPixels, 0);
+        Arrays.fill(mZBuffer, -Float.MAX_VALUE);
+
         float yawRad = (float) Math.toRadians(mYaw);
         float pitchRad = (float) Math.toRadians(mPitch);
         float cy = (float) Math.cos(yawRad), sy = (float) Math.sin(yawRad);
         float cp = (float) Math.cos(pitchRad), sp = (float) Math.sin(pitchRad);
 
-        float scale = Math.min(getWidth() / MODEL_FIT_WIDTH, getHeight() / MODEL_FIT_HEIGHT);
-        float originX = getWidth() / 2f;
-        float originY = getHeight() / 2f;
+        float scale = Math.min(mBufW / MODEL_FIT_WIDTH, mBufH / MODEL_FIT_HEIGHT);
+        float originX = mBufW * 0.5f;
+        float originY = mBufH * 0.5f;
 
-        // Collect all visible front-facing quads and depth-sort per face (back-to-front)
-        mActiveFaces.clear();
-        int poolIdx = 0;
+        // Draw base layers first, then overlays (with tiny depth bias) so inner faces never bleed
         for (Part part : mParts) {
-            Bitmap texture = part.cape ? mCape : mSkin;
-            if (texture == null) continue;
-            poolIdx = collectFaces(texture, part.baseFaces, part.baseRects, null, 0,
-                    cy, sy, cp, sp, scale, originX, originY, poolIdx);
-            if (part.hasOverlay) {
-                poolIdx = collectFaces(texture, part.overlayFaces, part.overlayRects, part.overlayVisible, 1,
-                        cy, sy, cp, sp, scale, originX, originY, poolIdx);
+            if (part.cape) {
+                if (mCapePixels != null) {
+                    rasterizeBox(mCapePixels, mCapeW, mCapeH, part.baseFaces, part.baseRects,
+                            cy, sy, cp, sp, scale, originX, originY, 0f, true);
+                }
+            } else {
+                rasterizeBox(mSkinPixels, mSkinW, mSkinH, part.baseFaces, part.baseRects,
+                        cy, sy, cp, sp, scale, originX, originY, 0f, false);
             }
         }
-        Collections.sort(mActiveFaces, mFaceDepthOrder);
-
-        for (int i = 0; i < mActiveFaces.size(); i++) {
-            FaceCmd cmd = mActiveFaces.get(i);
-            float sw = cmd.src.width(), sh = cmd.src.height();
-            mSrcPoints[0] = 0;  mSrcPoints[1] = 0;
-            mSrcPoints[2] = sw; mSrcPoints[3] = 0;
-            mSrcPoints[4] = 0;  mSrcPoints[5] = sh;
-            if (!mMatrix.setPolyToPoly(mSrcPoints, 0, cmd.dst, 0, 3)) continue;
-
-            mDst.set(0, 0, sw, sh);
-            canvas.save();
-            canvas.concat(mMatrix);
-            canvas.drawBitmap(cmd.texture, cmd.src, mDst, mPaint);
-            canvas.restore();
+        for (Part part : mParts) {
+            if (!part.cape && part.hasOverlay) {
+                rasterizeBox(mSkinPixels, mSkinW, mSkinH, part.overlayFaces, part.overlayRects,
+                        cy, sy, cp, sp, scale, originX, originY, 0.02f, false);
+            }
         }
+
+        mFrameBitmap.setPixels(mPixels, 0, mBufW, 0, 0, mBufW, mBufH);
+        mDstRect.set(0, 0, viewW, viewH);
+        canvas.drawBitmap(mFrameBitmap, mSrcRect, mDstRect, mPaint);
         postInvalidateOnAnimation();
     }
 
-    /** Projects model space to screen space; result in out[0..2] = screenX, screenY, depth */
     private static void project(float x, float y, float z, float cy, float sy, float cp, float sp,
                                 float scale, float originX, float originY, float[] out, int offset) {
         float y0 = y - MODEL_CENTER_Y;
@@ -331,40 +316,99 @@ public class PlayerPreviewView extends View {
         out[offset + 2] = z2;
     }
 
-    private int collectFaces(Bitmap texture, float[][] faces, Rect[] rects,
-                             @Nullable boolean[] visibleMask, int layerOrder,
-                             float cy, float sy, float cp, float sp,
-                             float scale, float originX, float originY, int poolIdx) {
-        float layerBias = layerOrder == 1 ? 0.05f : 0f;
+    private void rasterizeBox(int[] texPixels, int texW, int texH,
+                              float[][] faces, Rect[] rects,
+                              float cy, float sy, float cp, float sp,
+                              float scale, float originX, float originY,
+                              float zBias, boolean isCape) {
         for (int f = 0; f < 6; f++) {
-            if (visibleMask != null && !visibleMask[f]) continue;
-            if (poolIdx >= mFacePool.size()) break;
             float[] c = faces[f];
             for (int i = 0; i < 4; i++) {
                 project(c[i * 3], c[i * 3 + 1], c[i * 3 + 2], cy, sy, cp, sp,
                         scale, originX, originY, mView, i * 3);
             }
-            // Back-face culling: normal = down x right, visible when it points to the camera (+z)
             float rx = mView[3] - mView[0], ry = mView[4] - mView[1];
             float dx = mView[6] - mView[0], dy = mView[7] - mView[1];
-            // Screen y points down, so the sign of the 2D cross product tells the facing
             float facing = rx * dy - ry * dx;
-            if (facing <= 0.1f) continue;
+            if (isCape) {
+                if (Math.abs(facing) <= 0.05f) continue;
+            } else {
+                if (facing <= 0.05f) continue;
+            }
 
-            FaceCmd cmd = mFacePool.get(poolIdx++);
-            cmd.texture = texture;
-            cmd.src = rects[f];
-            cmd.dst[0] = mView[0]; cmd.dst[1] = mView[1];
-            cmd.dst[2] = mView[3]; cmd.dst[3] = mView[4];
-            cmd.dst[4] = mView[6]; cmd.dst[5] = mView[7];
-            cmd.sortZ = (mView[2] + mView[5] + mView[8] + mView[11]) * 0.25f + layerBias;
-            cmd.layerOrder = layerOrder;
-            mActiveFaces.add(cmd);
+            Rect src = rects[f];
+            float u0 = src.left;
+            float v0 = src.top;
+            float u1 = src.right - 0.001f;
+            float v1 = src.bottom - 0.001f;
+
+            // Corners: 0=TL (u0,v0), 1=TR (u1,v0), 2=BL (u0,v1), 3=BR (u1,v1)
+            float x0 = mView[0], y0 = mView[1], z0 = mView[2] + zBias;
+            float x1 = mView[3], y1 = mView[4], z1 = mView[5] + zBias;
+            float x2 = mView[6], y2 = mView[7], z2 = mView[8] + zBias;
+            float x3 = mView[9], y3 = mView[10], z3 = mView[11] + zBias;
+
+            rasterizeTri(texPixels, texW, texH,
+                    x0, y0, z0, u0, v0,
+                    x1, y1, z1, u1, v0,
+                    x2, y2, z2, u0, v1, src);
+            rasterizeTri(texPixels, texW, texH,
+                    x1, y1, z1, u1, v0,
+                    x3, y3, z3, u1, v1,
+                    x2, y2, z2, u0, v1, src);
         }
-        return poolIdx;
     }
 
-    // ------------------------------------------------------------------ touch
+    private void rasterizeTri(int[] texPixels, int texW, int texH,
+                              float ax, float ay, float az, float au, float av,
+                              float bx, float by, float bz, float bu, float bv,
+                              float cx, float cy, float cz, float cu, float cv,
+                              Rect clampRect) {
+        float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (Math.abs(area) < 0.001f) return;
+        float invArea = 1f / area;
+
+        int minX = Math.max(0, (int) Math.floor(Math.min(ax, Math.min(bx, cx))));
+        int maxX = Math.min(mBufW - 1, (int) Math.ceil(Math.max(ax, Math.max(bx, cx))));
+        int minY = Math.max(0, (int) Math.floor(Math.min(ay, Math.min(by, cy))));
+        int maxY = Math.min(mBufH - 1, (int) Math.ceil(Math.max(ay, Math.max(by, cy))));
+        if (minX > maxX || minY > maxY) return;
+
+        int rLeft = clampRect.left;
+        int rTop = clampRect.top;
+        int rRight = clampRect.right - 1;
+        int rBottom = clampRect.bottom - 1;
+
+        for (int py = minY; py <= maxY; py++) {
+            float fy = py + 0.5f;
+            int rowOff = py * mBufW;
+            for (int px = minX; px <= maxX; px++) {
+                float fx = px + 0.5f;
+                float w0 = ((bx - fx) * (cy - fy) - (by - fy) * (cx - fx)) * invArea;
+                float w1 = ((cx - fx) * (ay - fy) - (cy - fy) * (ax - fx)) * invArea;
+                float w2 = 1f - w0 - w1;
+                if (w0 < -0.001f || w1 < -0.001f || w2 < -0.001f) continue;
+
+                float z = w0 * az + w1 * bz + w2 * cz;
+                int idx = rowOff + px;
+                if (z <= mZBuffer[idx]) continue;
+
+                int tu = (int) (w0 * au + w1 * bu + w2 * cu);
+                int tv = (int) (w0 * av + w1 * bv + w2 * cv);
+                if (tu < rLeft) tu = rLeft;
+                else if (tu > rRight) tu = rRight;
+                if (tv < rTop) tv = rTop;
+                else if (tv > rBottom) tv = rBottom;
+                if (tu < 0 || tv < 0 || tu >= texW || tv >= texH) continue;
+
+                int color = texPixels[tv * texW + tu];
+                if ((color >>> 24) == 0) continue; // skip fully transparent texels without writing depth
+
+                mZBuffer[idx] = z;
+                mPixels[idx] = color;
+            }
+        }
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
