@@ -107,7 +107,7 @@ public class MrpackExporter {
         int matchedCount = plan.has("matched_count") ? plan.get("matched_count").getAsInt() : 0;
 
         if (plan.has("unmatched_rel_paths")) {
-            for (var el : plan.getAsJsonArray("unmatched_rel_paths")) {
+            for (com.google.gson.JsonElement el : plan.getAsJsonArray("unmatched_rel_paths")) {
                 String rel = el.getAsString();
                 File f = modJarByRel.get(rel);
                 if (f != null) {
@@ -215,7 +215,7 @@ public class MrpackExporter {
         String json = RustManifestParser.detectMrpackDependenciesJson(Tools.DIR_HOME_VERSION, versionId);
         if (json == null || json.isEmpty()) return dependencies;
         Map<String, String> parsed = Tools.GLOBAL_GSON.fromJson(
-                json, new com.google.gson.reflect.TypeToken>() {}.getType());
+                json, new com.google.gson.reflect.TypeToken<Map<String, String>>() {}.getType());
         if (parsed != null) dependencies.putAll(parsed);
         return dependencies;
     }

@@ -271,8 +271,65 @@ public final class PrebootScanner {
                     return report;
                 }
             } catch (Throwable t) {
-            Log.w(TAG, "Rust mod scan failed", t);
+                Log.w(TAG, "Rust mod scan failed", t);
             }
+        }
         return report;
+    }
+
+    public static boolean applyFixes(@NonNull Context context, @NonNull Instance instance, @NonNull ScanReport report) {
+        boolean modified = false;
+        File gameDir = instance.getGameDirectory();
+        File modsDir = gameDir != null ? new File(gameDir, "mods") : null;
+
+        for (ScanIssue issue : report.issues) {
+            if ("DISABLE_FILE".equalsIgnoreCase(issue.fixAction)) {
+                if (modsDir != null && issue.fixTarget != null && !issue.fixTarget.isEmpty()) {
+                    File targetFile = new File(modsDir, issue.fixTarget);
+                    if (targetFile.exists() && targetFile.isFile()) {
+                        File disabledFile = new File(modsDir, issue.fixTarget + ".disabled");
+                        if (targetFile.renameTo(disabledFile)) modified = true;
+                    }
+                }
+            } else if ("SWITCH_RENDERER".equalsIgnoreCase(issue.fixAction)) {
+                if (issue.fixTarget != null && !issue.fixTarget.isEmpty()) {
+                    instance.renderer = issue.fixTarget;
+                    instance.maybeWrite();
+                    modified = true;
+                }
+            }
+        }
+        return modified;
+    }
+
+    public static void showWarningDialog(@NonNull Activity activity,
+                                         @NonNull Instance instance,
+                                         @NonNull ScanReport report,
+                                         @NonNull Runnable onLaunch) {
+        StringBuilder msg = new StringBuilder();
+        msg.append(activity.getString(R.string.preboot_warning_intro))
+                .append(" (").append(report.issues.size()).append(")\n\n");
+
+        for (int i = 0; i < report.issues.size(); i++) {
+            ScanIssue issue = report.issues.get(i);
+            String tag = "CONFLICT".equals(issue.severity) ? "[CONFLICT]" : "[ERROR]";
+            msg.append("• ").append(tag).append(" ").append(issue.title).append("\n");
+            msg.append("  ").append(issue.message).append("\n");
+            if (i + 1 < report.issues.size()) msg.append("\n");
+        }
+
+        new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.preboot_warning_title)
+                .setMessage(msg.toString())
+                .setPositiveButton(R.string.preboot_fix_and_launch, (dialog, which) -> {
+                    boolean fixed = applyFixes(activity, instance, report);
+                    if (fixed) {
+                        Toast.makeText(activity, R.string.preboot_fixes_applied, Toast.LENGTH_SHORT).show();
+                    }
+                    onLaunch.run();
+                })
+                .setNeutralButton(R.string.preboot_launch_anyway, (dialog, which) -> onLaunch.run())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 }
