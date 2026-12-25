@@ -34,6 +34,14 @@ public class LayoutConverter {
         try {
             JSONObject layoutJobj = new JSONObject(jsonLayoutData);
 
+            if ("libre_controls".equals(layoutJobj.optString("format", ""))) {
+                String v9Json = LibreControls.convertLibreToPojavJson(jsonLayoutData);
+                if (v9Json == null) throw new JsonSyntaxException("Native Libre Controls converter unavailable");
+                CustomControls layout = Tools.GLOBAL_GSON.fromJson(v9Json, CustomControls.class);
+                if (layout == null) throw new JsonSyntaxException("Failed to decode converted Libre Controls layout");
+                return layout;
+            }
+
             if (layoutJobj.has("editorVersion") && layoutJobj.has("layers")) {
                 return convertZalithLayout(size, jsonLayoutData);
             }

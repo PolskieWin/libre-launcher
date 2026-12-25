@@ -68,6 +68,14 @@ public final class LibreControls {
         return sAvailable ? nativeMapKeycode(androidKey) : 0;
     }
 
+    public static String convertToLibreJson(String anyJson, float screenW, float screenH, float density) {
+        return sAvailable ? nativeConvertToLibreJson(anyJson, screenW, screenH, density) : null;
+    }
+
+    public static String convertLibreToPojavJson(String libreJson) {
+        return sAvailable ? nativeLibreToPojavJson(libreJson) : null;
+    }
+
     public static native boolean nativeInit();
     public static native void nativeReset();
     public static native void nativeSetSmoothing(float factor);
@@ -75,4 +83,6 @@ public final class LibreControls {
     public static native void nativeProcessTouch(int pointerId, int action, float x, float y, float sensitivity, float[] outDelta);
     public static native void nativeProcessAim(float dx, float dy, float sensitivity, int profile, float accelExp, float[] outDelta);
     public static native int nativeMapKeycode(int androidKey);
+    public static native String nativeConvertToLibreJson(String json, float screenW, float screenH, float density);
+    public static native String nativeLibreToPojavJson(String libreJson);
 }

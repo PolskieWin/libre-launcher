@@ -4,6 +4,7 @@
 pub mod telemetry;
 pub mod modrinth;
 pub mod scanner;
+pub mod schema;
 
 use std::sync::Mutex;
 
