@@ -1,4 +1,5 @@
 #include "libremobile.h"
+#include "libregl_backend.h"
 #include "fsr1_mobile.h"
 #include "glsl_patcher.h"
 #include "shader_cache_prewarm.h"
@@ -2702,7 +2703,28 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
         }
     }
 
+    const char* backend_env = getenv("LIBREMOBILE_BACKEND");
+    bool use_libregl = !direct_vk && backend_env && strcasecmp(backend_env, "libregl") == 0;
+    if (use_libregl) {
+        const char* disable_mdi_env = getenv("LIBREGL_DISABLE_MULTIDRAW");
+        bool disable_mdi = disable_mdi_env && strcmp(disable_mdi_env, "1") == 0;
+        const char* ver_override = getenv("LIBREGL_GL_VERSION");
+        const char* cache_dir = getenv("LIBREGL_SHADER_CACHE_DIR");
+        libre_gl_backend_init(
+                isAdreno, isMali, isXclipse, active_caps, disable_mdi, ver_override, cache_dir);
+    } else {
+        libre_gl_backend_shutdown();
+    }
+
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeGetLibreGLStatsJson(
+        JNIEnv *env,
+        jclass clazz) {
+    (void)clazz;
+    return env->NewStringUTF(libre_gl_backend_get_stats_json());
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -2734,6 +2756,7 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeGetActive
 
 __attribute__((destructor))
 static void libre_mobile_on_unload() {
+    libre_gl_backend_shutdown();
     libre::fsr1_reset_state();
     libre::stop_shader_cache_prewarm();
 }

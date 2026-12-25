@@ -677,6 +677,10 @@
     <string name="mcl_setting_title_libremobile_settings">LibreMobile Renderer Settings</string>
     <string name="mcl_setting_summary_libremobile_default">Default profile</string>
     <string name="lm_group_rendering">Rendering</string>
+    <string name="lm_backend_title">LibreMobile Backend</string>
+    <string name="lm_backend_auto">Auto (Mesa Zink Kopper)</string>
+    <string name="lm_backend_zink">Mesa Zink Kopper</string>
+    <string name="lm_backend_libregl">LibreGL (Experimental — Custom Fast Path)</string>
     <string name="lm_group_upscaling">Upscaling</string>
     <string name="lm_group_compat_cache">Compatibility &amp; Cache</string>
     <string name="lm_group_actions">Actions</string>

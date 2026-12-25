@@ -29,6 +29,17 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         addPreferencesFromResource(R.xml.pref_libremobile)
 
+        val backendPref = requirePreference(
+            LauncherPreferences.PREF_KEY_LM_BACKEND,
+            ListPreference::class.java
+        )
+        backendPref.entries = arrayOf(
+            getString(R.string.lm_backend_auto),
+            getString(R.string.lm_backend_zink),
+            getString(R.string.lm_backend_libregl),
+        )
+        backendPref.entryValues = arrayOf("auto", "zink", "libregl")
+
         val glVersionPref = requirePreference(
             LauncherPreferences.PREF_KEY_LM_GL_VERSION,
             ListPreference::class.java
@@ -77,6 +88,8 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
     }
 
     private fun syncFromPreferences() {
+        findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_BACKEND)?.value =
+            LauncherPreferences.PREF_LM_BACKEND
         findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_GL_VERSION)?.value =
             LauncherPreferences.PREF_LM_GL_VERSION
         findPreference<SwitchPreferenceCompat>(LauncherPreferences.PREF_KEY_LM_DISABLE_MULTIDRAW)?.isChecked =

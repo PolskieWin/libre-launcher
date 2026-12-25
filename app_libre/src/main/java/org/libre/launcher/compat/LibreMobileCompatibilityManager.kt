@@ -31,10 +31,15 @@ object LibreMobileCompatibilityManager {
     const val MASK_CORE_PROFILE_330  = 0x00000010L
     const val MASK_IGNORE_DSA        = 0x00000020L
     const val MASK_AUTO_GLSL_PRECISION = 0x00000040L
+    const val MASK_DSA_EMULATION       = 0x00000080L
+    const val MASK_SHADER_BINARY_CACHE = 0x00000100L
+    const val MASK_INSTANCED_DRAW_FALLBACK = 0x00000200L
+    const val MASK_TEXTURE_BUFFER_EMULATION = 0x00000400L
 
     // Strict allowlist of graphics/compatibility environment keys accepted from list.txt
     private val ALLOWED_ENV_PREFIXES = listOf(
         "LIBRE_",
+        "LIBREGL_",
         "MESA_",
         "ZINK_",
         "TU_",
@@ -272,6 +277,10 @@ object LibreMobileCompatibilityManager {
         "FORCE_CORE_PROFILE_330" -> MASK_CORE_PROFILE_330
         "IGNORE_UNSUPPORTED_DSA" -> MASK_IGNORE_DSA
         "AUTO_GLSL_PRECISION" -> MASK_AUTO_GLSL_PRECISION
+        "DSA_EMULATION" -> MASK_DSA_EMULATION
+        "SHADER_BINARY_CACHE" -> MASK_SHADER_BINARY_CACHE
+        "INSTANCED_DRAW_FALLBACK" -> MASK_INSTANCED_DRAW_FALLBACK
+        "TEXTURE_BUFFER_EMULATION" -> MASK_TEXTURE_BUFFER_EMULATION
         else -> 0L
     }
 

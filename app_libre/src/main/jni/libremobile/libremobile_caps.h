@@ -11,6 +11,10 @@
 #define CAP_FORCE_CORE_PROFILE_330          (1ULL << 4)
 #define CAP_IGNORE_UNSUPPORTED_DSA          (1ULL << 5)
 #define CAP_AUTO_GLSL_PRECISION             (1ULL << 6)
+#define CAP_DSA_EMULATION                   (1ULL << 7)
+#define CAP_SHADER_BINARY_CACHE             (1ULL << 8)
+#define CAP_INSTANCED_DRAW_FALLBACK         (1ULL << 9)
+#define CAP_TEXTURE_BUFFER_EMULATION        (1ULL << 10)
 
 #ifdef __cplusplus
 extern "C" {

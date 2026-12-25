@@ -85,6 +85,7 @@ add_library(mojort SHARED
         libre_controls_jni.c
         preboot_scanner.c
         libremobile/libremobile.cpp
+        libremobile/libregl_backend.cpp
         libremobile/fsr1_mobile.cpp
         libremobile/glsl_patcher.cpp
         libremobile/shader_cache_prewarm.cpp
@@ -92,6 +93,7 @@ add_library(mojort SHARED
 
 set_source_files_properties(
         libremobile/libremobile.cpp
+        libremobile/libregl_backend.cpp
         libremobile/fsr1_mobile.cpp
         libremobile/glsl_patcher.cpp
         libremobile/shader_cache_prewarm.cpp

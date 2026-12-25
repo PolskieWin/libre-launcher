@@ -6,6 +6,13 @@
 
     <PreferenceCategory android:title="@string/lm_group_rendering">
         <androidx.preference.ListPreference
+            android:key="libremobile_backend"
+            android:title="@string/lm_backend_title"
+            android:icon="@drawable/ic_px_mg_version"
+            android:defaultValue="auto"
+            app:useSimpleSummaryProvider="true" />
+
+        <androidx.preference.ListPreference
             android:key="libremobile_gl_version"
             android:title="@string/lm_gl_version_title"
             android:icon="@drawable/ic_px_mg_version"

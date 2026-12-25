@@ -59,6 +59,11 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeGetActive
         JNIEnv *env,
         jclass clazz);
 
+JNIEXPORT jstring JNICALL
+Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeGetLibreGLStatsJson(
+        JNIEnv *env,
+        jclass clazz);
+
 #ifdef __cplusplus
 }
 #endif

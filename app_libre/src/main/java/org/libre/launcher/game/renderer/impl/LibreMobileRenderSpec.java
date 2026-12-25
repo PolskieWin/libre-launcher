@@ -43,6 +43,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
     public static native boolean nativeSetupMobile(boolean isAdreno, boolean isMali, boolean isXclipse);
     public static native void nativeSetCapabilityMask(long mask);
     public static native long nativeGetActiveCapabilities();
+    public static native String nativeGetLibreGLStatsJson();
 
     private long mCapabilityMask = 0L;
     private Map<String, String> mCompatEnvVars = null;
@@ -141,6 +142,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             req.put("hasVulkanMod", mHasVulkanMod);
             req.put("freedrenoSysmem", LauncherPreferences.PREF_FREEDRENO_SYSMEM);
             req.put("tuDebugNobin", LauncherPreferences.PREF_TU_DEBUG_NOBIN);
+            req.put("backend", LauncherPreferences.PREF_LM_BACKEND == null ? "auto" : LauncherPreferences.PREF_LM_BACKEND);
             if (!shaderCachePath.isEmpty()) {
                 req.put("shaderCacheDir", shaderCachePath);
             }
