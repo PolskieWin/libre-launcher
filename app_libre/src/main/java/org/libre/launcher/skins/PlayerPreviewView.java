@@ -30,7 +30,7 @@ public class PlayerPreviewView extends View {
     private static final int F_TOP = 4;    // +y
     private static final int F_BOTTOM = 5; // -y
 
-    private static final float CAPE_TILT_DEGREES = 11f;
+    private static final float CAPE_TILT_DEGREES = 10f;
     private static final float AUTO_ROTATE_DEGREES_PER_SECOND = 28f;
     private static final float MODEL_CENTER_Y = 16f;
     private static final float MODEL_FIT_HEIGHT = 36f;
@@ -40,12 +40,16 @@ public class PlayerPreviewView extends View {
 
     private static final class Part {
         final boolean cape;
+        final float overlayZBias;
         final float[][] baseFaces = new float[6][12];
         final float[][] overlayFaces = new float[6][12];
         final Rect[] baseRects = new Rect[6];
         final Rect[] overlayRects = new Rect[6];
         boolean hasOverlay;
-        Part(boolean cape) { this.cape = cape; }
+        Part(boolean cape, float overlayZBias) {
+            this.cape = cape;
+            this.overlayZBias = overlayZBias;
+        }
     }
 
     private final List<Part> mParts = new ArrayList<>();
@@ -146,20 +150,20 @@ public class PlayerPreviewView extends View {
         int s = Math.max(1, mSkinW / 64);
         float armWidth = mSlim ? 3 : 4;
 
-        //                x               y   z   w         h   d  u   v   ou  ov  inflate
-        addBody(s, -4,            24, -4, 8,        8,  8,  0,  0, 32,  0, 0.5f);  // head
-        addBody(s, -4,            12, -2, 8,        12, 4, 16, 16, 16, 32, 0.25f); // body
-        addBody(s, -4 - armWidth, 12, -2, armWidth, 12, 4, 40, 16, 40, 32, 0.25f); // right arm
-        addBody(s,  4,            12, -2, armWidth, 12, 4, 32, 48, 48, 48, 0.25f); // left arm
-        addBody(s, -4,            0,  -2, 4,        12, 4,  0, 16,  0, 32, 0.25f); // right leg
-        addBody(s,  0,            0,  -2, 4,        12, 4, 16, 48,  0, 48, 0.25f); // left leg
+        //                x               y   z   w         h   d  u   v   ou  ov  inflate  overlayZBias
+        addBody(s, -4,            24, -4, 8,        8,  8,  0,  0, 32,  0, 0.50f, 0.08f); // head
+        addBody(s, -4,            12, -2, 8,        12, 4, 16, 16, 16, 32, 0.28f, 0.06f); // body
+        addBody(s, -4 - armWidth, 12, -2, armWidth, 12, 4, 40, 16, 40, 32, 0.25f, 0.04f); // right arm
+        addBody(s,  4,            12, -2, armWidth, 12, 4, 32, 48, 48, 48, 0.25f, 0.04f); // left arm
+        addBody(s, -4,            0,  -2, 4,        12, 4,  0, 16,  0, 32, 0.24f, 0.02f); // right leg
+        addBody(s,  0,            0,  -2, 4,        12, 4, 16, 48,  0, 48, 0.23f, 0.01f); // left leg
 
         if (mCape != null) addCape(Math.max(1, mCapeW / 64));
     }
 
     private void addBody(int s, float x, float y, float z, float w, float h, float d,
-                         int u, int v, int ou, int ov, float inflate) {
-        Part part = new Part(false);
+                         int u, int v, int ou, int ov, float inflate, float overlayZBias) {
+        Part part = new Part(false, overlayZBias);
         fillFaces(part.baseFaces, x, y, z, w, h, d, 0);
         fillRects(part.baseRects, s, u, v, (int) w, (int) h, (int) d, false);
         part.hasOverlay = true;
@@ -169,12 +173,12 @@ public class PlayerPreviewView extends View {
     }
 
     private void addCape(int s) {
-        Part part = new Part(true);
-        // Anchored tightly at top-back of torso (torso back is z = -2.0; cape front is z = -2.1)
-        float x = -5f, y = 7.8f, z = -3.1f, w = 10f, h = 16f, d = 1f;
+        Part part = new Part(true, 0f);
+        // Sit cleanly behind torso jacket (z = -2.28) and arm sleeves (z = -2.25)
+        float x = -4.5f, y = 8.0f, z = -3.28f, w = 9.0f, h = 15.6f, d = 0.8f;
         fillFaces(part.baseFaces, x, y, z, w, h, d, 0);
         fillRects(part.baseRects, s, 0, 0, 10, 16, 1, true);
-        float pivotY = 23.8f, pivotZ = -2.1f;
+        float pivotY = 23.6f, pivotZ = -2.48f;
         tilt(part.baseFaces, pivotY, pivotZ, (float) Math.toRadians(CAPE_TILT_DEGREES));
         mParts.add(part);
     }
@@ -279,22 +283,22 @@ public class PlayerPreviewView extends View {
         float originX = mBufW * 0.5f;
         float originY = mBufH * 0.5f;
 
-        // Draw base layers first, then overlays (with tiny depth bias) so inner faces never bleed
+        // Draw base layers first, then overlays (with deterministic per-part depth bias) so seams never z-fight
         for (Part part : mParts) {
             if (part.cape) {
                 if (mCapePixels != null) {
                     rasterizeBox(mCapePixels, mCapeW, mCapeH, part.baseFaces, part.baseRects,
-                            cy, sy, cp, sp, scale, originX, originY, 0f, true);
+                            cy, sy, cp, sp, scale, originX, originY, 0f);
                 }
             } else {
                 rasterizeBox(mSkinPixels, mSkinW, mSkinH, part.baseFaces, part.baseRects,
-                        cy, sy, cp, sp, scale, originX, originY, 0f, false);
+                        cy, sy, cp, sp, scale, originX, originY, 0f);
             }
         }
         for (Part part : mParts) {
             if (!part.cape && part.hasOverlay) {
                 rasterizeBox(mSkinPixels, mSkinW, mSkinH, part.overlayFaces, part.overlayRects,
-                        cy, sy, cp, sp, scale, originX, originY, 0.02f, false);
+                        cy, sy, cp, sp, scale, originX, originY, part.overlayZBias);
             }
         }
 
@@ -320,7 +324,7 @@ public class PlayerPreviewView extends View {
                               float[][] faces, Rect[] rects,
                               float cy, float sy, float cp, float sp,
                               float scale, float originX, float originY,
-                              float zBias, boolean isCape) {
+                              float zBias) {
         for (int f = 0; f < 6; f++) {
             float[] c = faces[f];
             for (int i = 0; i < 4; i++) {
@@ -330,11 +334,7 @@ public class PlayerPreviewView extends View {
             float rx = mView[3] - mView[0], ry = mView[4] - mView[1];
             float dx = mView[6] - mView[0], dy = mView[7] - mView[1];
             float facing = rx * dy - ry * dx;
-            if (isCape) {
-                if (Math.abs(facing) <= 0.05f) continue;
-            } else {
-                if (facing <= 0.05f) continue;
-            }
+            if (facing <= 0.05f) continue;
 
             Rect src = rects[f];
             float u0 = src.left;
@@ -387,7 +387,7 @@ public class PlayerPreviewView extends View {
                 float w0 = ((bx - fx) * (cy - fy) - (by - fy) * (cx - fx)) * invArea;
                 float w1 = ((cx - fx) * (ay - fy) - (cy - fy) * (ax - fx)) * invArea;
                 float w2 = 1f - w0 - w1;
-                if (w0 < -0.001f || w1 < -0.001f || w2 < -0.001f) continue;
+                if (w0 < -1e-5f || w1 < -1e-5f || w2 < -1e-5f) continue;
 
                 float z = w0 * az + w1 * bz + w2 * cz;
                 int idx = rowOff + px;
