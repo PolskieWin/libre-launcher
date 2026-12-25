@@ -21,9 +21,9 @@ RepoType: git
 Repo: https://github.com/PolskieWin/libre-launcher.git
 
 Builds:
-  - versionName: '4.20'
-    versionCode: 420
-    commit: 0a408b8971149f5a2fce2eca8f1da5f4e9d68503
+  - versionName: '4.30'
+    versionCode: 430
+    commit: 42c341cbed9947f66d5a221c70f955b057071caa
     subdir: app_libre
     submodules: true
     sudo:
@@ -41,16 +41,16 @@ Builds:
     build:
       - export PATH="$HOME/.cargo/bin:$PATH"
       - mkdir -p src/main/jniLibs/arm64-v8a
-      - pushd ../libre_controls
+      - pushd src/main/rust/libre_controls
       - CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang
         cargo build --release --offline --target aarch64-linux-android
       - cp target/aarch64-linux-android/release/liblibre_controls.so
-        ../app_libre/src/main/jniLibs/arm64-v8a/
+        ../../jniLibs/arm64-v8a/
       - popd
     ndk: 29.0.14206865
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: '4.20'
-CurrentVersionCode: 420
+CurrentVersion: '4.30'
+CurrentVersionCode: 430
