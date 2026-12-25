@@ -138,6 +138,69 @@ pub fn format_fake_cpuinfo(existing: Option<&str>, soc: &str, cpus: usize) -> St
     out
 }
 
+fn ensure_non_empty_file(path: &std::path::Path, content: &str) -> bool {
+    if path.exists() {
+        let valid = std::fs::metadata(path)
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false);
+        if valid {
+            return true;
+        }
+        let _ = std::fs::remove_file(path);
+    }
+    std::fs::write(path, content).is_ok()
+}
+
+pub fn setup_fake_proc_files(
+    fake_proc_dir: &str,
+    soc: &str,
+    kernel_ver: &str,
+    cpus: usize,
+    now_sec: u64,
+    uptime_sec: u64,
+) -> bool {
+    if fake_proc_dir.is_empty() {
+        return false;
+    }
+    let dir = std::path::Path::new(fake_proc_dir);
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+
+    let cpu_count = if cpus == 0 { 8 } else { cpus };
+    let kver = if kernel_ver.is_empty() { "5.10.0" } else { kernel_ver };
+
+    let version_content = format!(
+        "Linux version {}-android (android-build@google) (Android clang version 14.0.6) #1 SMP PREEMPT\n",
+        kver
+    );
+    let mut ok = ensure_non_empty_file(&dir.join("version"), &version_content);
+
+    let mut stat_content = String::from("cpu  100000 5000 20000 8000000 10000 1000 2000 0 0 0\n");
+    let per_cpu_user = 100000 / cpu_count;
+    let per_cpu_idle = 8000000 / cpu_count;
+    for i in 0..cpu_count {
+        stat_content.push_str(&format!(
+            "cpu{} {} 500 2000 {} 1000 100 200 0 0 0\n",
+            i, per_cpu_user, per_cpu_idle
+        ));
+    }
+    let btime = now_sec.saturating_sub(3600);
+    stat_content.push_str(&format!(
+        "intr 10000000 0 0 0 0 0 0 0\nctxt 50000000\nbtime {}\nprocesses 10000\nprocs_running 1\nprocs_blocked 0\nsoftirq 500000 0 0 0 0 0 0 0 0 0 0\n",
+        btime
+    ));
+    ok &= ensure_non_empty_file(&dir.join("stat"), &stat_content);
+
+    let uptime_content = format!("{}.00 {}.00\n", uptime_sec, uptime_sec.saturating_mul(4));
+    ok &= ensure_non_empty_file(&dir.join("uptime"), &uptime_content);
+
+    let existing_cpuinfo = std::fs::read_to_string("/proc/cpuinfo").ok();
+    let cpuinfo = format_fake_cpuinfo(existing_cpuinfo.as_deref(), soc, cpu_count);
+    ok &= std::fs::write(dir.join("cpuinfo"), cpuinfo).is_ok();
+    ok
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +221,22 @@ mod tests {
         assert!(out.contains("model name\t: Snapdragon 8 Gen 1 (SM8450)"));
         assert!(!out.contains("model name\t: old"));
         assert!(out.contains("Hardware\t: Snapdragon 8 Gen 1 (SM8450)"));
+    }
+
+    #[test]
+    fn test_setup_fake_proc_files() {
+        let dir = std::env::temp_dir().join(format!("libre_fake_proc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(setup_fake_proc_files(dir.to_str().unwrap(), "Snapdragon 8 Gen 2 (SM8550)", "6.1.0", 4, 10000, 250));
+        let version = std::fs::read_to_string(dir.join("version")).unwrap();
+        let stat = std::fs::read_to_string(dir.join("stat")).unwrap();
+        let uptime = std::fs::read_to_string(dir.join("uptime")).unwrap();
+        let cpuinfo = std::fs::read_to_string(dir.join("cpuinfo")).unwrap();
+        assert!(version.contains("6.1.0-android"));
+        assert!(stat.contains("cpu3 "));
+        assert!(stat.contains("btime 6400"));
+        assert_eq!(uptime, "250.00 1000.00\n");
+        assert!(cpuinfo.contains("Hardware\t: Snapdragon 8 Gen 2 (SM8550)"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

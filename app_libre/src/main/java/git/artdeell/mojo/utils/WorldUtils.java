@@ -8,24 +8,18 @@ import androidx.annotation.Nullable;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import org.json.JSONObject;
+import org.libre.launcher.RustManifestParser;
+
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.Arrays;
-import java.util.Enumeration;
 import java.util.Locale;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import java.util.zip.ZipOutputStream;
 
 import git.artdeell.mojo.R;
 import git.artdeell.mojo.Tools;
 import git.artdeell.mojo.instances.Instance;
 import git.artdeell.mojo.instances.Instances;
-
-import org.apache.commons.io.IOUtils;
 
 /**
  * Where the worlds and datapacks of the selected instance live, a world chooser and the zip
@@ -109,9 +103,7 @@ public final class WorldUtils {
     /** Strips what can't be in a folder name, never returns an empty string */
     @NonNull
     public static String sanitizeName(@Nullable String name) {
-        String clean = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
-        while (clean.startsWith(".")) clean = clean.substring(1);
-        return clean.isEmpty() ? "World" : clean;
+        return RustManifestParser.sanitizeWorldName(name == null ? "" : name);
     }
 
     /**
@@ -124,110 +116,32 @@ public final class WorldUtils {
     @NonNull
     public static File extractWorldZip(@NonNull File zipFile, @NonNull File savesDir,
                                        @NonNull String fallbackName) throws IOException {
-        try (ZipFile zip = new ZipFile(zipFile)) {
-            String root = findWorldRoot(zip);
-            if (root == null) throw new IOException("The zip has no world in it, level.dat is missing");
-
-            String name = fallbackName;
-            if (!root.isEmpty()) {
-                String trimmed = root.substring(0, root.length() - 1);
-                name = trimmed.substring(trimmed.lastIndexOf('/') + 1);
+        String raw = RustManifestParser.extractWorldZipJson(
+                zipFile.getAbsolutePath(), savesDir.getAbsolutePath(), fallbackName);
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (obj.has("error")) {
+                throw new IOException(obj.getString("error"));
             }
-            FileUtils.ensureDirectory(savesDir);
-            File destination = uniqueDirectory(savesDir, sanitizeName(name));
-            FileUtils.ensureDirectory(destination);
-            try {
-                extractRoot(zip, root, destination);
-            } catch (IOException | RuntimeException e) {
-                org.apache.commons.io.FileUtils.deleteQuietly(destination);
-                throw e;
-            }
-            return destination;
+            return new File(obj.getString("path"));
+        } catch (IOException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IOException("Failed to extract world zip", t);
         }
-    }
-
-    /** Folder in the zip that holds level.dat, "" for the top level, null when there is none */
-    @Nullable
-    private static String findWorldRoot(ZipFile zip) {
-        String best = null;
-        int bestDepth = Integer.MAX_VALUE;
-        Enumeration<? extends ZipEntry> entries = zip.entries();
-        while (entries.hasMoreElements()) {
-            ZipEntry entry = entries.nextElement();
-            String name = normalizeEntryName(entry.getName());
-            if (entry.isDirectory() || name.startsWith("__MACOSX/")) continue;
-            if (!name.equals(LEVEL_DAT) && !name.endsWith("/" + LEVEL_DAT)) continue;
-            String root = name.substring(0, name.length() - LEVEL_DAT.length());
-            int depth = 0;
-            for (int i = 0; i < root.length(); i++) if (root.charAt(i) == '/') depth++;
-            if (depth < bestDepth) {
-                best = root;
-                bestDepth = depth;
-            }
-        }
-        return best;
-    }
-
-    private static void extractRoot(ZipFile zip, String root, File destination) throws IOException {
-        String destinationPath = destination.getCanonicalPath() + File.separator;
-        Enumeration<? extends ZipEntry> entries = zip.entries();
-        while (entries.hasMoreElements()) {
-            ZipEntry entry = entries.nextElement();
-            String name = normalizeEntryName(entry.getName());
-            if (!name.startsWith(root) || name.startsWith("__MACOSX/")) continue;
-            String relative = name.substring(root.length());
-            if (relative.isEmpty()) continue;
-
-            File output = new File(destination, relative);
-            if (!output.getCanonicalPath().startsWith(destinationPath)) {
-                throw new IOException("Unsafe path in the zip: " + entry.getName());
-            }
-            if (entry.isDirectory()) {
-                FileUtils.ensureDirectory(output);
-                continue;
-            }
-            FileUtils.ensureParentDirectory(output);
-            try (InputStream input = zip.getInputStream(entry);
-                 OutputStream out = new FileOutputStream(output)) {
-                IOUtils.copy(input, out);
-            }
-        }
-    }
-
-    private static String normalizeEntryName(String name) {
-        String normalized = name.replace('\\', '/');
-        while (normalized.startsWith("/")) normalized = normalized.substring(1);
-        return normalized;
     }
 
     /** Zips a world folder, with the folder itself as the top level entry, so it can be imported again */
     public static void zipWorld(@NonNull File worldDir, @NonNull File zipFile) throws IOException {
-        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(zipFile))) {
-            zipFolder(zip, worldDir, worldDir.getName() + "/");
-        }
-    }
-
-    private static void zipFolder(ZipOutputStream zip, File folder, String prefix) throws IOException {
-        File[] children = folder.listFiles();
-        if (children == null) return;
-        for (File child : children) {
-            if (child.isDirectory()) {
-                zip.putNextEntry(new ZipEntry(prefix + child.getName() + "/"));
-                zip.closeEntry();
-                zipFolder(zip, child, prefix + child.getName() + "/");
-            } else if (!child.getName().equals("session.lock")) {
-                zip.putNextEntry(new ZipEntry(prefix + child.getName()));
-                try (InputStream in = new java.io.FileInputStream(child)) {
-                    IOUtils.copy(in, zip);
-                }
-                zip.closeEntry();
-            }
+        String err = RustManifestParser.zipWorld(worldDir.getAbsolutePath(), zipFile.getAbsolutePath());
+        if (err != null && !err.isEmpty()) {
+            throw new IOException(err);
         }
     }
 
     /** Size of everything in a folder, in bytes */
     public static long folderSize(@NonNull File folder) {
-        return org.apache.commons.io.FileUtils.sizeOfDirectory(folder);
+        return RustManifestParser.folderSize(folder.getAbsolutePath());
     }
 
     /** Lower-case extension check that also accepts the ".disabled" suffix */

@@ -62,43 +62,19 @@ public class ComparableVersionString implements Comparable<ComparableVersionStri
 
     public static ComparableVersionString parse(String str) {
         if (str == null) return new ComparableVersionString("");
-        String trimmed = str.trim();
-        java.util.regex.Matcher snapMatcher = java.util.regex.Pattern.compile("^(\\d{2})w(\\d{2})([a-z])", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(trimmed);
-        if (snapMatcher.find()) {
-            try {
-                int year = Integer.parseInt(snapMatcher.group(1));
-                int week = Integer.parseInt(snapMatcher.group(2));
-                int sub = snapMatcher.group(3).toLowerCase().charAt(0) - 'a' + 1;
-                return new ComparableVersionString(str, year, week, sub);
-            } catch (Exception ignored) {}
-        }
-        String[] split = trimmed.split("\\.");
-        if (split.length < 2) return new ComparableVersionString(str);
-
+        String parsed = org.libre.launcher.RustManifestParser.parseComparableVersion(str);
+        if (parsed == null || parsed.isEmpty()) return new ComparableVersionString(str);
+        String[] parts = parsed.split(":");
+        if (parts.length != 3) return new ComparableVersionString(str);
         try {
-            int major = parseLeadingInt(split[0]);
-            int minor = parseLeadingInt(split[1]);
-            int patch = 0;
-            if (split.length >= 3) {
-                patch = parseLeadingInt(split[2]);
-            } else {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:snapshot|pre|rc)[\\s-]*(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(split[1]);
-                if (m.find()) {
-                    patch = Integer.parseInt(m.group(1));
-                }
-            }
-            return new ComparableVersionString(str, major, minor, patch);
-        } catch (Exception e) {
+            return new ComparableVersionString(
+                    str,
+                    Integer.parseInt(parts[0]),
+                    Integer.parseInt(parts[1]),
+                    Integer.parseInt(parts[2])
+            );
+        } catch (NumberFormatException e) {
             return new ComparableVersionString(str);
         }
-    }
-
-    private static int parseLeadingInt(String s) {
-        if (s == null) return 0;
-        int i = 0;
-        while (i < s.length() && Character.isDigit(s.charAt(i))) {
-            i++;
-        }
-        return i > 0 ? Integer.parseInt(s.substring(0, i)) : 0;
     }
 }

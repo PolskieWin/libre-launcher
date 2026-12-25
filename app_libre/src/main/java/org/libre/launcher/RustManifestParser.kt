@@ -114,6 +114,46 @@ object RustManifestParser {
     ): String
 
     @JvmStatic
+    external fun isPreferredVulkanBackend(gameDirPath: String): Boolean
+
+    @JvmStatic
+    external fun planLibreMobileEnvJson(requestJson: String): String
+
+    @JvmStatic
+    external fun selectBestTurnipDriver(candidatesJson: String, sdkInt: Int): Int
+
+    @JvmStatic
+    external fun mcVersionForNeoforge(neoVersion: String): String
+
+    @JvmStatic
+    external fun parseComparableVersion(raw: String): String
+
+    @JvmStatic
+    external fun planJreSelectionJson(requestJson: String): String
+
+    @JvmStatic
+    external fun sanitizeWorldName(name: String): String
+
+    @JvmStatic
+    external fun extractWorldZipJson(zipPath: String, savesDir: String, fallbackName: String): String
+
+    @JvmStatic
+    external fun zipWorld(worldDir: String, zipPath: String): String
+
+    @JvmStatic
+    external fun folderSize(dirPath: String): Long
+
+    @JvmStatic
+    external fun setupFakeProcFiles(
+        fakeProcDir: String,
+        soc: String,
+        kernelVer: String,
+        cpus: Int,
+        nowSec: Long,
+        uptimeSec: Long,
+    ): Boolean
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null

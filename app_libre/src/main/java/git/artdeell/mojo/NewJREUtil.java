@@ -11,73 +11,68 @@ import git.artdeell.mojo.instances.Instance;
 import git.artdeell.mojo.instances.Instances;
 import git.artdeell.mojo.multirt.MultiRTUtils;
 import git.artdeell.mojo.multirt.Runtime;
+import git.artdeell.mojo.prefs.LauncherPreferences;
 import git.artdeell.mojo.progresskeeper.DownloaderProgressWrapper;
-import git.artdeell.mojo.modding.forge.ForgelikeUtils;
 import git.artdeell.mojo.utils.DownloadUtils;
-import git.artdeell.mojo.utils.MathUtils;
 import git.artdeell.mojo.utils.SignatureCheckUtil;
 import git.artdeell.mojo.utils.jre.RuntimeSelectionException;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.libre.launcher.RustManifestParser;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
 public class NewJREUtil {
     private static final String DOWNLOAD_URL = "https://mojolauncher.github.io/jre-download/";
-    
-    private static String getRemoteRuntimeVersion(InternalRuntime internalRuntime) throws IOException{
-        return DownloadUtils.downloadString(DOWNLOAD_URL+internalRuntime.path+"/version");
+
+    private static String getRemoteRuntimeVersion(String runtimePath) throws IOException {
+        return DownloadUtils.downloadString(DOWNLOAD_URL + runtimePath + "/version");
     }
 
-    private static boolean checkLastUpdateTime(InternalRuntime internalRuntime) {
-        long lastUpdateTime = MultiRTUtils.readLastUpdateTime(internalRuntime.name);
+    private static boolean checkLastUpdateTime(String runtimeName) {
+        long lastUpdateTime = MultiRTUtils.readLastUpdateTime(runtimeName);
         long currentTime = System.currentTimeMillis() / 1000L;
         return lastUpdateTime != -1 && currentTime - lastUpdateTime < 259200;
     }
 
-    private static void writeLastUpdateTime(InternalRuntime internalRuntime) {
-        MultiRTUtils.writeLastUpdateTime(internalRuntime.name, System.currentTimeMillis() / 1000L);
+    private static void writeLastUpdateTime(String runtimeName) {
+        MultiRTUtils.writeLastUpdateTime(runtimeName, System.currentTimeMillis() / 1000L);
     }
 
-    private static void checkInternalRuntime(AssetManager assetManager, InternalRuntime internalRuntime) throws RuntimeSelectionException {
-        String remote_runtime_version;
-        String installed_runtime_version = MultiRTUtils.readInternalRuntimeVersion(internalRuntime.name);
-        if(installed_runtime_version != null && checkLastUpdateTime(internalRuntime)) return;
+    private static void checkInternalRuntime(AssetManager assetManager, String runtimeName, String runtimePath, int majorVersion) throws RuntimeSelectionException {
+        String installedVersion = MultiRTUtils.readInternalRuntimeVersion(runtimeName);
+        if (installedVersion != null && checkLastUpdateTime(runtimeName)) return;
+        String remoteVersion;
         try {
-            remote_runtime_version = getRemoteRuntimeVersion(internalRuntime);
-        }catch (IOException exc) {
+            remoteVersion = getRemoteRuntimeVersion(runtimePath);
+        } catch (IOException exc) {
             Log.i("NewJreUtil", "Failed to get remote runtime version", exc);
-            // We failed to get the version of the runtime available on the web server.
-            // Let's just hope that we have an internal version installed in that case.
-            if(installed_runtime_version == null)
-                throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INTERNAL_RUNTIME_MISSING, internalRuntime.majorVersion);
+            if (installedVersion == null) {
+                throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INTERNAL_RUNTIME_MISSING, majorVersion);
+            }
             return;
         }
-        // this implicitly checks for null, so it will unpack the runtime even if we don't have one installed
-        if(!remote_runtime_version.equals(installed_runtime_version)) unpackInternalRuntime(assetManager, internalRuntime, remote_runtime_version);
-        writeLastUpdateTime(internalRuntime);
+        if (!remoteVersion.equals(installedVersion)) {
+            unpackRuntime(assetManager, runtimeName, runtimePath, majorVersion, remoteVersion);
+        }
+        writeLastUpdateTime(runtimeName);
     }
 
     private static class RuntimeDownloaderVerifier {
-        
         private final Map<String, byte[]> mSignatures;
         private final String mRuntimePath;
         private final byte[] mDownloadBuffer = new byte[8192];
         private final SignatureCheckUtil mSignatureCheckUtil;
 
-        public RuntimeDownloaderVerifier(Map<String, byte[]> signatures, InternalRuntime internalRuntime, SignatureCheckUtil mSignatureCheckUtil) {
-            this.mSignatures = signatures;
-            this.mRuntimePath = DOWNLOAD_URL + internalRuntime.path + "/";
-            this.mSignatureCheckUtil = mSignatureCheckUtil;
-        }
-
-        public RuntimeDownloaderVerifier(Map<String, byte[]> signatures, String runtimePath, SignatureCheckUtil mSignatureCheckUtil) {
+        public RuntimeDownloaderVerifier(Map<String, byte[]> signatures, String runtimePath, SignatureCheckUtil signatureCheckUtil) {
             this.mSignatures = signatures;
             this.mRuntimePath = runtimePath;
-            this.mSignatureCheckUtil = mSignatureCheckUtil;
+            this.mSignatureCheckUtil = signatureCheckUtil;
         }
 
         public boolean downloadAndVerify(String component, File output, int progressString) throws IOException {
@@ -86,27 +81,23 @@ public class NewJREUtil {
                     new DownloaderProgressWrapper(progressString, ProgressLayout.UNPACK_RUNTIME)
             );
             byte[] signature = mSignatures.get(component);
-            try (FileInputStream fileInputStream = new FileInputStream(output)){
+            try (FileInputStream fileInputStream = new FileInputStream(output)) {
                 return mSignatureCheckUtil.verify(fileInputStream, signature);
             }
         }
     }
 
-    private static void throwInstallFail(InternalRuntime internalRuntime, Throwable cause) throws RuntimeSelectionException {
-        RuntimeSelectionException e = new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, internalRuntime.majorVersion);
-        e.initCause(cause);
+    private static void throwInstallFail(int majorVersion, Throwable cause) throws RuntimeSelectionException {
+        RuntimeSelectionException e = new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, majorVersion);
+        if (cause != null) e.initCause(cause);
         throw e;
     }
 
-    private static void throwInstallFail(InternalRuntime internalRuntime) throws RuntimeSelectionException {
-        throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, internalRuntime.majorVersion);
-    }
-
-    private static void unpackInternalRuntime(AssetManager assetManager, InternalRuntime internalRuntime, String versionSignatures) throws RuntimeSelectionException {
+    private static void unpackRuntime(AssetManager assetManager, String runtimeName, String runtimePath, int majorVersion, String versionSignatures) throws RuntimeSelectionException {
         Map<String, byte[]> signatures = SignatureCheckUtil.decodeSignatureBundle(versionSignatures);
-        String platformBinFile = "bin-"+archAsString(Tools.DEVICE_ARCHITECTURE)+".tar.xz";
-        if(!signatures.containsKey("universal.tar.xz") || !signatures.containsKey(platformBinFile)) {
-            throwInstallFail(internalRuntime);
+        String platformBinFile = "bin-" + archAsString(Tools.DEVICE_ARCHITECTURE) + ".tar.xz";
+        if (!signatures.containsKey("universal.tar.xz") || !signatures.containsKey(platformBinFile)) {
+            throwInstallFail(majorVersion, null);
         }
 
         File universalCache = null, platformCache = null;
@@ -114,136 +105,85 @@ public class NewJREUtil {
             SignatureCheckUtil signatureCheckUtil = SignatureCheckUtil.create(assetManager);
             universalCache = File.createTempFile("jre-install-", "-universal", Tools.DIR_CACHE);
             platformCache = File.createTempFile("jre-install-", "-platform", Tools.DIR_CACHE);
-            RuntimeDownloaderVerifier runtimeDownloaderVerifier = new RuntimeDownloaderVerifier(signatures, internalRuntime, signatureCheckUtil);
-            if (!runtimeDownloaderVerifier.downloadAndVerify("universal.tar.xz", universalCache, R.string.downloading_java_runtime_uni) ||
-                    !runtimeDownloaderVerifier.downloadAndVerify(platformBinFile, platformCache, R.string.downloading_java_runtime_platform)) {
-                throwInstallFail(internalRuntime);
+            RuntimeDownloaderVerifier verifier = new RuntimeDownloaderVerifier(
+                    signatures, DOWNLOAD_URL + runtimePath + "/", signatureCheckUtil);
+            if (!verifier.downloadAndVerify("universal.tar.xz", universalCache, R.string.downloading_java_runtime_uni) ||
+                    !verifier.downloadAndVerify(platformBinFile, platformCache, R.string.downloading_java_runtime_platform)) {
+                throwInstallFail(majorVersion, null);
             }
 
-            try (FileInputStream universal = new FileInputStream(universalCache); FileInputStream platform = new FileInputStream(platformCache)) {
-                MultiRTUtils.installRuntimeNamedBinpack(universal, platform, internalRuntime.name, versionSignatures);
-                MultiRTUtils.postPrepare(internalRuntime.name);
-                MultiRTUtils.forceReread(internalRuntime.name);
+            try (FileInputStream universal = new FileInputStream(universalCache);
+                 FileInputStream platform = new FileInputStream(platformCache)) {
+                MultiRTUtils.installRuntimeNamedBinpack(universal, platform, runtimeName, versionSignatures);
+                MultiRTUtils.postPrepare(runtimeName);
+                MultiRTUtils.forceReread(runtimeName);
             }
         } catch (IOException e) {
-            throwInstallFail(internalRuntime, e);
+            throwInstallFail(majorVersion, e);
         } finally {
             ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
-            // Those files being deleted are on a "i wish" basis
-            if(universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
+            if (universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
                 universalCache.delete();
-            if(platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
+            if (platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
                 platformCache.delete();
         }
     }
 
-    private static InternalRuntime getInternalRuntime(Runtime runtime) {
-        for(InternalRuntime internalRuntime : InternalRuntime.values()) {
-            if(internalRuntime.name.equals(runtime.name)) return internalRuntime;
-        }
-        return null;
-    }
-
-    private static MathUtils.RankedValue<Runtime> getNearestInstalledRuntime(int targetVersion) {
-        List<Runtime> runtimes = MultiRTUtils.getRuntimes();
-        return MathUtils.findNearestPositive(targetVersion, runtimes, (runtime)->runtime.javaVersion);
-    }
-
-    private static MathUtils.RankedValue<InternalRuntime> getNearestInternalRuntime(int targetVersion) {
-        List<InternalRuntime> runtimeList = new java.util.ArrayList<>();
-        for (InternalRuntime r : InternalRuntime.values()) {
-            if (git.artdeell.mojo.prefs.LauncherPreferences.isStrippedMode() && r.majorVersion < 21) {
-                continue;
-            }
-            runtimeList.add(r);
-        }
-        return MathUtils.findNearestPositive(targetVersion, runtimeList, (runtime)->runtime.majorVersion);
-    }
-
-
     public static void installNewJreIfNeeded(AssetManager assetManager, JVersionList.Version versionInfo) throws IOException, RuntimeSelectionException {
-        //Now we have the reliable information to check if our runtime settings are good enough
-        if (versionInfo.javaVersion == null) {
-            int detectedJavaVersion = 8;
-            String id = versionInfo.id != null ? versionInfo.id.toLowerCase() : "";
-            String inherits = versionInfo.inheritsFrom != null ? versionInfo.inheritsFrom.toLowerCase() : "";
-            if (id.startsWith("neoforge-")) {
-                inherits = ForgelikeUtils.getMcVersionForNeoVersion(id.substring("neoforge-".length())).toLowerCase();
-            }
-            if (id.startsWith("26.") || id.startsWith("26w") || id.contains("26.4") || id.startsWith("25.") || id.startsWith("25w") || id.startsWith("24.") || id.startsWith("24w") || id.startsWith("1.21") || id.startsWith("1.20.5") || id.startsWith("1.20.6")
-                    || inherits.startsWith("26.") || inherits.startsWith("26w") || inherits.contains("26.4") || inherits.startsWith("25.") || inherits.startsWith("25w") || inherits.startsWith("24.") || inherits.startsWith("24w") || inherits.startsWith("1.21") || inherits.startsWith("1.20.5") || inherits.startsWith("1.20.6")) {
-                detectedJavaVersion = 21;
-            } else if (id.startsWith("1.18") || id.startsWith("1.19") || id.startsWith("1.20") || inherits.startsWith("1.18") || inherits.startsWith("1.19") || inherits.startsWith("1.20")) {
-                detectedJavaVersion = 17;
-            } else if (id.startsWith("1.17") || inherits.startsWith("1.17")) {
-                detectedJavaVersion = 16;
-            }
-            if (detectedJavaVersion > 8) {
-                versionInfo.javaVersion = new JVersionList.JavaVersionInfo();
-                versionInfo.javaVersion.majorVersion = detectedJavaVersion;
-                versionInfo.javaVersion.component = "java-runtime-alpha";
-            }
-        }
-
-        if (versionInfo.javaVersion == null || "jre-legacy".equalsIgnoreCase(versionInfo.javaVersion.component)) return;
-
-        int gameRequiredVersion = versionInfo.javaVersion.majorVersion;
-
         Instance instance = Instances.loadSelectedInstance();
         String profileRuntime = Tools.getSelectedRuntime(instance);
         Runtime runtime = MultiRTUtils.read(profileRuntime);
-        // Partly trust the user with his own selection, if the game can even try to run in this case
-        if (runtime.javaVersion >= gameRequiredVersion) {
-            // Check whether the selection is an internal runtime
-            InternalRuntime internalRuntime = getInternalRuntime(runtime);
-            // If it is, check if updates are available from the APK file
-            if(internalRuntime != null) {
-                // Not calling showRuntimeFail on failure here because we did, technically, find the compatible runtime
-                checkInternalRuntime(assetManager, internalRuntime);
+        List<Runtime> installed = MultiRTUtils.getRuntimes();
+
+        JSONObject req = new JSONObject();
+        JSONObject plan;
+        try {
+            JSONArray installedArr = new JSONArray();
+            for (Runtime r : installed) {
+                JSONObject item = new JSONObject();
+                item.put("name", r.name == null ? "" : r.name);
+                item.put("javaVersion", r.javaVersion);
+                installedArr.put(item);
             }
-            return;
+            req.put("versionId", versionInfo.id == null ? "" : versionInfo.id);
+            req.put("inheritsFrom", versionInfo.inheritsFrom == null ? "" : versionInfo.inheritsFrom);
+            req.put("hasJavaVersion", versionInfo.javaVersion != null);
+            req.put("declaredJavaMajor", versionInfo.javaVersion != null ? versionInfo.javaVersion.majorVersion : 0);
+            req.put("declaredComponent", versionInfo.javaVersion != null && versionInfo.javaVersion.component != null ? versionInfo.javaVersion.component : "");
+            req.put("profileRuntimeName", runtime != null && runtime.name != null ? runtime.name : "");
+            req.put("profileRuntimeMajor", runtime != null ? runtime.javaVersion : 0);
+            req.put("installedRuntimes", installedArr);
+            req.put("strippedMode", LauncherPreferences.isStrippedMode());
+            plan = new JSONObject(RustManifestParser.planJreSelectionJson(req.toString()));
+        } catch (Throwable t) {
+            throw new IOException("Failed to plan JRE selection", t);
         }
 
-        // If the runtime version selected by the user is not appropriate for this version (which means the game won't run at all)
-        // automatically pick from either an already installed runtime, or a runtime packed with the launcher
-        MathUtils.RankedValue<?> nearestInstalledRuntime = getNearestInstalledRuntime(gameRequiredVersion);
-        MathUtils.RankedValue<?> nearestInternalRuntime = getNearestInternalRuntime(gameRequiredVersion);
-
-        MathUtils.RankedValue<?> selectedRankedRuntime = MathUtils.objectMin(
-                nearestInternalRuntime, nearestInstalledRuntime, (value)->value.rank
-        );
-
-        // No possible selections
-        if(selectedRankedRuntime == null) {
-            throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_SELECTION_FAILED, gameRequiredVersion);
+        int inferredMajor = plan.optInt("inferredJavaMajor", 0);
+        if (versionInfo.javaVersion == null && inferredMajor > 8) {
+            versionInfo.javaVersion = new JVersionList.JavaVersionInfo();
+            versionInfo.javaVersion.majorVersion = inferredMajor;
+            versionInfo.javaVersion.component = "java-runtime-alpha";
         }
 
-        Object selected = selectedRankedRuntime.value;
-        String appropriateRuntime;
-        InternalRuntime internalRuntime;
+        String action = plan.optString("action", "none");
+        if ("none".equals(action)) return;
 
-        // Perform checks on the picked runtime
-        if(selected instanceof Runtime) {
-            // If it's an already installed runtime, save its name and check if
-            // it's actually an internal one (just in case)
-            Runtime selectedRuntime = (Runtime) selected;
-            appropriateRuntime = selectedRuntime.name;
-            internalRuntime = getInternalRuntime(selectedRuntime);
-        } else if (selected instanceof InternalRuntime) {
-            // If it's an internal runtime, set it's name as the appropriate one.
-            internalRuntime = (InternalRuntime) selected;
-            appropriateRuntime = internalRuntime.name;
-        } else {
-            throw new RuntimeException("Unexpected type of selected: "+selected.getClass().getName());
+        int requiredMajor = plan.optInt("requiredMajor", 0);
+        if ("fail".equals(action)) {
+            throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_SELECTION_FAILED, requiredMajor);
         }
 
-        // If it turns out the selected runtime is actually an internal one, attempt automatic installation or update
-        if(internalRuntime != null) {
-            checkInternalRuntime(assetManager, internalRuntime);
+        String internalPath = plan.optString("internalPath", "");
+        int internalMajor = plan.optInt("internalMajor", 0);
+        if (!internalPath.isEmpty()) {
+            checkInternalRuntime(assetManager, plan.optString("selectedName", ""), internalPath, internalMajor);
         }
 
-        instance.selectedRuntime = appropriateRuntime;
-        instance.write();
+        if ("select".equals(action)) {
+            instance.selectedRuntime = plan.optString("selectedName", "");
+            instance.write();
+        }
     }
 
     public enum ExternalRuntime {
@@ -263,68 +203,12 @@ public class NewJREUtil {
         }
 
         public void downloadRuntime(AssetManager assetManager) throws RuntimeSelectionException {
-            tryDownloadExternalRuntime(assetManager, this);
-        }
-    }
-
-    private static void tryDownloadExternalRuntime(AssetManager assetManager, ExternalRuntime externalRuntime) throws RuntimeSelectionException {
-        try {
-            String remoteVersion = DownloadUtils.downloadString(DOWNLOAD_URL + externalRuntime.path + "/version");
-            unpackExternalRuntime(assetManager, externalRuntime, remoteVersion);
-        } catch (IOException e) {
-            throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, externalRuntime.majorVersion);
-        }
-    }
-
-    private static void unpackExternalRuntime(AssetManager assetManager, ExternalRuntime externalRuntime, String versionSignatures) throws RuntimeSelectionException {
-        Map<String, byte[]> signatures = SignatureCheckUtil.decodeSignatureBundle(versionSignatures);
-        String platformBinFile = "bin-"+archAsString(Tools.DEVICE_ARCHITECTURE)+".tar.xz";
-        if(!signatures.containsKey("universal.tar.xz") || !signatures.containsKey(platformBinFile)) {
-            throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, externalRuntime.majorVersion);
-        }
-
-        File universalCache = null, platformCache = null;
-        try {
-            SignatureCheckUtil signatureCheckUtil = SignatureCheckUtil.create(assetManager);
-            universalCache = File.createTempFile("jre-install-", "-universal", Tools.DIR_CACHE);
-            platformCache = File.createTempFile("jre-install-", "-platform", Tools.DIR_CACHE);
-
-            String runtimePath = DOWNLOAD_URL + externalRuntime.path + "/";
-            RuntimeDownloaderVerifier verifier = new RuntimeDownloaderVerifier(signatures, runtimePath, signatureCheckUtil);
-
-            if (!verifier.downloadAndVerify("universal.tar.xz", universalCache, R.string.downloading_java_runtime_uni) ||
-                    !verifier.downloadAndVerify(platformBinFile, platformCache, R.string.downloading_java_runtime_platform)) {
-                throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, externalRuntime.majorVersion);
+            try {
+                String remoteVersion = getRemoteRuntimeVersion(this.path);
+                unpackRuntime(assetManager, this.name, this.path, this.majorVersion, remoteVersion);
+            } catch (IOException e) {
+                throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, this.majorVersion);
             }
-
-            try (FileInputStream universal = new FileInputStream(universalCache); FileInputStream platform = new FileInputStream(platformCache)) {
-                MultiRTUtils.installRuntimeNamedBinpack(universal, platform, externalRuntime.name, versionSignatures);
-                MultiRTUtils.postPrepare(externalRuntime.name);
-                MultiRTUtils.forceReread(externalRuntime.name);
-            }
-        } catch (IOException e) {
-            throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, externalRuntime.majorVersion);
-        } finally {
-            ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
-            if(universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                universalCache.delete();
-            if(platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                platformCache.delete();
         }
     }
-
-    private enum InternalRuntime {
-        JRE_17(17, "Internal-17", "components/jre-new"),
-        JRE_21(21, "Internal-21", "components/jre-21"),
-        JRE_25(25, "Internal-25", "components/jre-25");
-        public final int majorVersion;
-        public final String name;
-        public final String path;
-        InternalRuntime(int majorVersion, String name, String path) {
-            this.majorVersion = majorVersion;
-            this.name = name;
-            this.path = path;
-        }
-    }
-
 }

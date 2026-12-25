@@ -1,3 +1,6 @@
+pub mod world;
+pub mod jre_select;
+pub mod render_env;
 pub mod modrinth;
 pub mod mrpack_export;
 pub mod soc_utils;
@@ -573,4 +576,172 @@ pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseModrinthM
     );
     let out = serde_json::to_string(&res).unwrap_or_else(|_| "[]".to_string());
     env.new_string(out).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_isPreferredVulkanBackend(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    game_dir_path: jni::objects::JString,
+) -> jni::sys::jboolean {
+    let dir: String = env.get_string(&game_dir_path).map(|s| s.into()).unwrap_or_default();
+    if crate::render_env::is_preferred_vulkan_backend(&dir) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_planLibreMobileEnvJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    request_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&request_json).map(|s| s.into()).unwrap_or_default();
+    let out = match serde_json::from_str::<crate::render_env::RenderEnvRequest>(&raw) {
+        Ok(req) => {
+            let plan = crate::render_env::plan_libre_mobile_env(&req);
+            serde_json::to_string(&plan).unwrap_or_else(|_| "{}".to_string())
+        }
+        Err(_) => "{}".to_string(),
+    };
+    env.new_string(out).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_selectBestTurnipDriver(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    candidates_json: jni::objects::JString,
+    sdk_int: jni::sys::jint,
+) -> jni::sys::jint {
+    let raw: String = env.get_string(&candidates_json).map(|s| s.into()).unwrap_or_default();
+    let candidates: Vec<crate::render_env::DriverCandidate> =
+        serde_json::from_str(&raw).unwrap_or_default();
+    crate::render_env::select_best_turnip_driver(&candidates, sdk_int)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_mcVersionForNeoforge(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    neo_version: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&neo_version).map(|s| s.into()).unwrap_or_default();
+    let res = crate::jre_select::mc_version_for_neoforge(&raw);
+    env.new_string(res).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_parseComparableVersion(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    raw_version: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&raw_version).map(|s| s.into()).unwrap_or_default();
+    let res = match crate::jre_select::parse_comparable_version(&raw) {
+        Some((major, minor, patch)) => format!("{}:{}:{}", major, minor, patch),
+        None => String::new(),
+    };
+    env.new_string(res).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_planJreSelectionJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    request_json: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&request_json).map(|s| s.into()).unwrap_or_default();
+    let out = match serde_json::from_str::<crate::jre_select::JreSelectionRequest>(&raw) {
+        Ok(req) => {
+            let plan = crate::jre_select::plan_jre_selection(&req);
+            serde_json::to_string(&plan).unwrap_or_else(|_| "{}".to_string())
+        }
+        Err(_) => "{}".to_string(),
+    };
+    env.new_string(out).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_sanitizeWorldName(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    name: jni::objects::JString,
+) -> jni::sys::jstring {
+    let raw: String = env.get_string(&name).map(|s| s.into()).unwrap_or_default();
+    let res = crate::world::sanitize_name(&raw);
+    env.new_string(res).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_extractWorldZipJson(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    zip_path: jni::objects::JString,
+    saves_dir: jni::objects::JString,
+    fallback_name: jni::objects::JString,
+) -> jni::sys::jstring {
+    let gs = |e: &mut jni::JNIEnv, s: &jni::objects::JString| -> String {
+        e.get_string(s).map(|j| j.into()).unwrap_or_default()
+    };
+    let z = gs(&mut env, &zip_path);
+    let s = gs(&mut env, &saves_dir);
+    let f = gs(&mut env, &fallback_name);
+    let json = match crate::world::extract_world_zip(&z, &s, &f) {
+        Ok(path) => serde_json::json!({ "path": path }).to_string(),
+        Err(err) => serde_json::json!({ "error": err }).to_string(),
+    };
+    env.new_string(json).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_zipWorld(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    world_dir: jni::objects::JString,
+    zip_path: jni::objects::JString,
+) -> jni::sys::jstring {
+    let w: String = env.get_string(&world_dir).map(|s| s.into()).unwrap_or_default();
+    let z: String = env.get_string(&zip_path).map(|s| s.into()).unwrap_or_default();
+    let res = match crate::world::zip_world(&w, &z) {
+        Ok(()) => String::new(),
+        Err(err) => err,
+    };
+    env.new_string(res).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_folderSize(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    dir_path: jni::objects::JString,
+) -> jni::sys::jlong {
+    let d: String = env.get_string(&dir_path).map(|s| s.into()).unwrap_or_default();
+    crate::world::folder_size(&d) as jni::sys::jlong
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_libre_launcher_RustManifestParser_setupFakeProcFiles(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    fake_proc_dir: jni::objects::JString,
+    soc: jni::objects::JString,
+    kernel_ver: jni::objects::JString,
+    cpus: jni::sys::jint,
+    now_sec: jni::sys::jlong,
+    uptime_sec: jni::sys::jlong,
+) -> jni::sys::jboolean {
+    let gs = |e: &mut jni::JNIEnv, s: &jni::objects::JString| -> String {
+        e.get_string(s).map(|j| j.into()).unwrap_or_default()
+    };
+    let dir = gs(&mut env, &fake_proc_dir);
+    let soc_name = gs(&mut env, &soc);
+    let kver = gs(&mut env, &kernel_ver);
+    let ok = crate::soc_utils::setup_fake_proc_files(
+        &dir,
+        &soc_name,
+        &kver,
+        cpus.max(0) as usize,
+        now_sec.max(0) as u64,
+        uptime_sec.max(0) as u64,
+    );
+    if ok { 1 } else { 0 }
 }
