@@ -1,6 +1,6 @@
 [submodule "glfw"]
 	path = glfw
-	url = https://github.com/MojoLauncher/glfw
+	url = https://github.com/PolskieWin/glfw.git
 [submodule "mojoexec"]
 	path = mojoexec
 	url = https://github.com/PolskieWin/mojoexec.git
