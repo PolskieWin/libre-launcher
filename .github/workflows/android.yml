@@ -415,7 +415,7 @@ jobs:
             ### Fixed
             - **Touch Click Offset (~5 cm) on LibreGL & LibreMobile (Normal + Alternate Surface)**: Recreates `EGLSurface` on resize (`surfaceUpdated`), queries authoritative `eglQuerySurface(EGL_WIDTH / EGL_HEIGHT)` dimensions, delivers deferred GLFW window/framebuffer callbacks, fixes `FLAG_MOUSE_POS`/`FLAG_APP_FOCUS` bit-shift typo, adds lock-free `GLFW.nativeGetWindowSizePacked()` sync in `GameView`, clamps cursor before UI draw, stops double-scaling in surface providers, and guards `options.txt` against `0×0`.
             - **Control Editor Properties Drawer & Stray Handles**: Full-height scrollable drawer with docked `DELETE` / `CLONE` / `+ SUB` header actions, weighted ConstraintLayout chains, `44dp` seekbars without thumb clipping, no duplicate floating pills or stray handles on deselect/remove, bounds-clamped resize handle with `24dp` min size, and fixed Y-clamp.
-            - **3D Skin & Cape Preview (`PlayerPreviewView`)**: Per-pixel software Z-buffer, cape pushed behind jacket/sleeve overlays (`z = -2.48` front, width `9.0`, `10°` tilt), uniform outward-normal back-face culling, per-part overlay inflation + depth bias, and tightened seam threshold.
+            - **3D Skin & Cape Preview (`PlayerPreviewView`)**: Restored crisp native-resolution hardware-Canvas previewer (reverted blurry low-resolution software Z-buffer).
 
             Full changelog: https://polskiewin.github.io/changelog/
             Commit: ${{ github.sha }}
