@@ -91,9 +91,10 @@ public class ThemeColorPreference extends Preference {
 
         float density = context.getResources().getDisplayMetrics().density;
         GradientDrawable rainbow = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, HUE_COLORS);
-        rainbow.setCornerRadius(14 * density);
-        rainbow.setSize(-1, (int) (14 * density));
-        hueBar.setBackground(new android.graphics.drawable.InsetDrawable(rainbow, (int) (14 * density), (int) (7 * density), (int) (14 * density), (int) (7 * density)));
+        rainbow.setCornerRadius(8 * density);
+        rainbow.setSize(-1, (int) (16 * density));
+        hueBar.setBackground(new android.graphics.drawable.InsetDrawable(rainbow, (int) (10 * density), (int) (12 * density), (int) (10 * density), (int) (12 * density)));
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(hueBar, true);
 
         boolean dark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;

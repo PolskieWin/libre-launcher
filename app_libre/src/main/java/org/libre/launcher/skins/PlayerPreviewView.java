@@ -34,11 +34,12 @@ public class PlayerPreviewView extends View {
     private static final int F_TOP = 4;    // +y
     private static final int F_BOTTOM = 5; // -y
 
-    private static final float CAPE_TILT_DEGREES = 8f;
+    private static final float CAPE_TILT_DEGREES = 12f;
     private static final float AUTO_ROTATE_DEGREES_PER_SECOND = 28f;
     private static final float MODEL_CENTER_Y = 16f;
     private static final float MODEL_FIT_HEIGHT = 36f;
     private static final float MODEL_FIT_WIDTH = 24f;
+    private static final int MAX_FACE_CMDS = 84; // 7 parts * 2 layers * 6 faces
 
     /** One textured box (plus, for body parts, its outer layer) */
     private static final class Part {
@@ -47,14 +48,29 @@ public class PlayerPreviewView extends View {
         final float[][] overlayFaces = new float[6][12];
         final Rect[] baseRects = new Rect[6];
         final Rect[] overlayRects = new Rect[6];
+        final boolean[] overlayVisible = new boolean[6];
         boolean hasOverlay;
         float centerX, centerY, centerZ;
-        float depth;
         Part(boolean cape) { this.cape = cape; }
     }
 
+    /** Pre-allocated projected face entry for allocation-free per-face depth sorting */
+    private static final class FaceCmd {
+        Bitmap texture;
+        Rect src;
+        final float[] dst = new float[6];
+        float sortZ;
+        int layerOrder; // 0 = base, 1 = overlay
+    }
+
     private final List<Part> mParts = new ArrayList<>();
-    private final Comparator<Part> mDepthOrder = (a, b) -> Float.compare(a.depth, b.depth);
+    private final List<FaceCmd> mFacePool = new ArrayList<>(MAX_FACE_CMDS);
+    private final List<FaceCmd> mActiveFaces = new ArrayList<>(MAX_FACE_CMDS);
+    private final Comparator<FaceCmd> mFaceDepthOrder = (a, b) -> {
+        int cmp = Float.compare(a.sortZ, b.sortZ);
+        if (cmp != 0) return cmp;
+        return Integer.compare(a.layerOrder, b.layerOrder);
+    };
 
     private Bitmap mSkin;
     private boolean mSlim;
@@ -93,6 +109,9 @@ public class PlayerPreviewView extends View {
         mPaint.setAntiAlias(false);
         mPaint.setFilterBitmap(false); // keep the pixels crisp
         mPaint.setDither(false);
+        for (int i = 0; i < MAX_FACE_CMDS; i++) {
+            mFacePool.add(new FaceCmd());
+        }
     }
 
     /** @param skin any skin bitmap, it gets normalized to the 64x64 layout; null clears the player */
@@ -145,21 +164,40 @@ public class PlayerPreviewView extends View {
         part.hasOverlay = true;
         fillFaces(part.overlayFaces, x, y, z, w, h, d, inflate);
         fillRects(part.overlayRects, s, ou, ov, (int) w, (int) h, (int) d, false);
+        for (int f = 0; f < 6; f++) {
+            part.overlayVisible[f] = hasVisiblePixels(mSkin, part.overlayRects[f]);
+        }
         part.centerX = x + w / 2; part.centerY = y + h / 2; part.centerZ = z + d / 2;
         mParts.add(part);
     }
 
+    private static boolean hasVisiblePixels(@Nullable Bitmap bmp, @NonNull Rect rect) {
+        if (bmp == null) return false;
+        int x0 = Math.max(0, rect.left);
+        int y0 = Math.max(0, rect.top);
+        int x1 = Math.min(bmp.getWidth(), rect.right);
+        int y1 = Math.min(bmp.getHeight(), rect.bottom);
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                if ((bmp.getPixel(x, y) >>> 24) > 0) return true;
+            }
+        }
+        return false;
+    }
+
     private void addCape(int s) {
         Part part = new Part(true);
-        // 10x16x1 box hanging off the back of the body
-        float x = -5, y = 8, z = -3, w = 10, h = 16, d = 1;
+        // 10x16x1 box hanging cleanly behind the torso & overlay (front face at z = -2.45)
+        float x = -5f, y = 7.5f, z = -3.45f, w = 10f, h = 16f, d = 1f;
         fillFaces(part.baseFaces, x, y, z, w, h, d, 0);
         fillRects(part.baseRects, s, 0, 0, 10, 16, 1, true);
-        // Let it hang slightly away from the body, pivoting on the shoulders
-        tilt(part.baseFaces, 24f, -2f, (float) Math.toRadians(CAPE_TILT_DEGREES));
-        part.centerX = 0; part.centerY = 16; part.centerZ = -2.5f;
+        // Tilt outward ~12 deg around the shoulder pivot so the bottom swings away (-z)
+        float pivotY = 23.5f, pivotZ = -2.45f;
+        float angle = (float) Math.toRadians(CAPE_TILT_DEGREES);
+        tilt(part.baseFaces, pivotY, pivotZ, angle);
+        part.centerX = 0f; part.centerY = 15.5f; part.centerZ = -2.95f;
         float[] c = {part.centerX, part.centerY, part.centerZ};
-        tiltPoint(c, 24f, -2f, (float) Math.toRadians(CAPE_TILT_DEGREES));
+        tiltPoint(c, pivotY, pivotZ, angle);
         part.centerX = c[0]; part.centerY = c[1]; part.centerZ = c[2];
         mParts.add(part);
     }
@@ -248,25 +286,36 @@ public class PlayerPreviewView extends View {
         float originX = getWidth() / 2f;
         float originY = getHeight() / 2f;
 
-        // Far parts first
-        for (Part part : mParts) {
-            part.depth = transformZ(part.centerX, part.centerY, part.centerZ, cy, sy, cp, sp);
-        }
-        Collections.sort(mParts, mDepthOrder);
-
+        // Collect all visible front-facing quads and depth-sort per face (back-to-front)
+        mActiveFaces.clear();
+        int poolIdx = 0;
         for (Part part : mParts) {
             Bitmap texture = part.cape ? mCape : mSkin;
-            drawFaces(canvas, texture, part.baseFaces, part.baseRects, cy, sy, cp, sp, scale, originX, originY);
+            if (texture == null) continue;
+            poolIdx = collectFaces(texture, part.baseFaces, part.baseRects, null, 0,
+                    cy, sy, cp, sp, scale, originX, originY, poolIdx);
             if (part.hasOverlay) {
-                drawFaces(canvas, texture, part.overlayFaces, part.overlayRects, cy, sy, cp, sp, scale, originX, originY);
+                poolIdx = collectFaces(texture, part.overlayFaces, part.overlayRects, part.overlayVisible, 1,
+                        cy, sy, cp, sp, scale, originX, originY, poolIdx);
             }
         }
-        postInvalidateOnAnimation();
-    }
+        Collections.sort(mActiveFaces, mFaceDepthOrder);
 
-    private static float transformZ(float x, float y, float z, float cy, float sy, float cp, float sp) {
-        float z1 = -x * sy + z * cy;
-        return (y - MODEL_CENTER_Y) * sp + z1 * cp;
+        for (int i = 0; i < mActiveFaces.size(); i++) {
+            FaceCmd cmd = mActiveFaces.get(i);
+            float sw = cmd.src.width(), sh = cmd.src.height();
+            mSrcPoints[0] = 0;  mSrcPoints[1] = 0;
+            mSrcPoints[2] = sw; mSrcPoints[3] = 0;
+            mSrcPoints[4] = 0;  mSrcPoints[5] = sh;
+            if (!mMatrix.setPolyToPoly(mSrcPoints, 0, cmd.dst, 0, 3)) continue;
+
+            mDst.set(0, 0, sw, sh);
+            canvas.save();
+            canvas.concat(mMatrix);
+            canvas.drawBitmap(cmd.texture, cmd.src, mDst, mPaint);
+            canvas.restore();
+        }
+        postInvalidateOnAnimation();
     }
 
     /** Projects model space to screen space; result in out[0..2] = screenX, screenY, depth */
@@ -282,10 +331,14 @@ public class PlayerPreviewView extends View {
         out[offset + 2] = z2;
     }
 
-    private void drawFaces(Canvas canvas, Bitmap texture, float[][] faces, Rect[] rects,
-                           float cy, float sy, float cp, float sp,
-                           float scale, float originX, float originY) {
+    private int collectFaces(Bitmap texture, float[][] faces, Rect[] rects,
+                             @Nullable boolean[] visibleMask, int layerOrder,
+                             float cy, float sy, float cp, float sp,
+                             float scale, float originX, float originY, int poolIdx) {
+        float layerBias = layerOrder == 1 ? 0.05f : 0f;
         for (int f = 0; f < 6; f++) {
+            if (visibleMask != null && !visibleMask[f]) continue;
+            if (poolIdx >= mFacePool.size()) break;
             float[] c = faces[f];
             for (int i = 0; i < 4; i++) {
                 project(c[i * 3], c[i * 3 + 1], c[i * 3 + 2], cy, sy, cp, sp,
@@ -296,24 +349,19 @@ public class PlayerPreviewView extends View {
             float dx = mView[6] - mView[0], dy = mView[7] - mView[1];
             // Screen y points down, so the sign of the 2D cross product tells the facing
             float facing = rx * dy - ry * dx;
-            if (facing <= 0.5f) continue;
+            if (facing <= 0.1f) continue;
 
-            Rect src = rects[f];
-            float sw = src.width(), sh = src.height();
-            mSrcPoints[0] = 0;  mSrcPoints[1] = 0;
-            mSrcPoints[2] = sw; mSrcPoints[3] = 0;
-            mSrcPoints[4] = 0;  mSrcPoints[5] = sh;
-            mDstPoints[0] = mView[0]; mDstPoints[1] = mView[1];
-            mDstPoints[2] = mView[3]; mDstPoints[3] = mView[4];
-            mDstPoints[4] = mView[6]; mDstPoints[5] = mView[7];
-            if (!mMatrix.setPolyToPoly(mSrcPoints, 0, mDstPoints, 0, 3)) continue;
-
-            mDst.set(0, 0, sw, sh);
-            canvas.save();
-            canvas.concat(mMatrix);
-            canvas.drawBitmap(texture, src, mDst, mPaint);
-            canvas.restore();
+            FaceCmd cmd = mFacePool.get(poolIdx++);
+            cmd.texture = texture;
+            cmd.src = rects[f];
+            cmd.dst[0] = mView[0]; cmd.dst[1] = mView[1];
+            cmd.dst[2] = mView[3]; cmd.dst[3] = mView[4];
+            cmd.dst[4] = mView[6]; cmd.dst[5] = mView[7];
+            cmd.sortZ = (mView[2] + mView[5] + mView[8] + mView[11]) * 0.25f + layerBias;
+            cmd.layerOrder = layerOrder;
+            mActiveFaces.add(cmd);
         }
+        return poolIdx;
     }
 
     // ------------------------------------------------------------------ touch

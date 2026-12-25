@@ -12,26 +12,15 @@ import org.libre.launcher.prefs.LauncherPreferences;
 public abstract class TouchEventProcessor {
     protected final PointerTracker mTracker = new PointerTracker();
     private final GameView mHostView;
+    private final double[] mTmpCursor = new double[2];
     public TouchEventProcessor(GameView hostView) {
         mHostView = hostView;
     }
 
     protected void sendTouchCoordinates(float x, float y) {
-        float viewWidth = mHostView.getWidth();
-        float viewHeight = mHostView.getHeight();
-        if (viewWidth > 0 && viewHeight > 0 && CallbackBridge.windowWidth > 0 && CallbackBridge.windowHeight > 0) {
-            float sx = org.libre.launcher.TouchScaleState.scaleX;
-            float sy = org.libre.launcher.TouchScaleState.scaleY;
-            if (sx > 0f && sy > 0f) {
-                Platform.cursorX = x * sx;
-                Platform.cursorY = y * sy;
-            } else {
-                Platform.cursorX = (x / viewWidth) * CallbackBridge.windowWidth;
-                Platform.cursorY = (y / viewHeight) * CallbackBridge.windowHeight;
-            }
-        } else if (mHostView.cursorRatioX > 0 && mHostView.cursorRatioY > 0) {
-            Platform.cursorX = x / mHostView.cursorRatioX;
-            Platform.cursorY = y / mHostView.cursorRatioY;
+        if (mHostView.mapViewTouchToWindow(x, y, mTmpCursor)) {
+            Platform.cursorX = mTmpCursor[0];
+            Platform.cursorY = mTmpCursor[1];
         }
         Platform.sendCursorPosition();
     }

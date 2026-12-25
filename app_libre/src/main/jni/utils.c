@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <android/native_window_jni.h>
 
 #include "log.h"
 #include "utils.h"
@@ -151,6 +152,20 @@ JNIEXPORT jstring JNICALL Java_org_libre_launcher_game_renderer_GameRenderer_nat
     return missing != NULL ? (*env)->NewStringUTF(env, missing) : NULL;
 }
 
+
+JNIEXPORT jintArray JNICALL Java_org_libre_launcher_game_GameView_nativeGetSurfaceSize(
+        JNIEnv *env, jclass clazz, jobject surface) {
+    (void)clazz;
+    if (surface == NULL) return NULL;
+    ANativeWindow *win = ANativeWindow_fromSurface(env, surface);
+    if (win == NULL) return NULL;
+    jint dims[2] = { ANativeWindow_getWidth(win), ANativeWindow_getHeight(win) };
+    ANativeWindow_release(win);
+    jintArray out = (*env)->NewIntArray(env, 2);
+    if (out == NULL) return NULL;
+    (*env)->SetIntArrayRegion(env, out, 0, 2, dims);
+    return out;
+}
 
 JNIEXPORT jint JNICALL Java_org_libre_launcher_utils_JREUtils_chdir(JNIEnv *env, jclass clazz, jstring nameStr) {
 	const char *name = (*env)->GetStringUTFChars(env, nameStr, NULL);

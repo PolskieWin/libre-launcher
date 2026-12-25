@@ -289,6 +289,7 @@ class MobileGluesFragment : LauncherPreferenceFragment() {
 
         seek.max = GlslCacheScale.STEPS
         seek.progress = GlslCacheScale.positionFor(current, ceiling)
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(seek)
         valueView.text = cacheLabel(current)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {

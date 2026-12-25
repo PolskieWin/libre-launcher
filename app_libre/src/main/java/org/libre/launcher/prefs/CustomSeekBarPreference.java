@@ -81,9 +81,7 @@ public class CustomSeekBarPreference extends SeekBarPreference {
         mTextView.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
         SeekBar seekBar = (SeekBar) view.findViewById(R.id.seekbar);
         if (seekBar != null) {
-            seekBar.setSplitTrack(false);
-            seekBar.setThumb(androidx.core.content.ContextCompat.getDrawable(seekBar.getContext(), R.drawable.thumb_slider_bar));
-            seekBar.setProgressDrawable(androidx.core.content.ContextCompat.getDrawable(seekBar.getContext(), R.drawable.seekbar_track_bar));
+            org.libre.launcher.utils.M3ExpressiveSlider.apply(seekBar);
         }
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {

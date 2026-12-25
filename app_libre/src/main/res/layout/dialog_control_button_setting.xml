@@ -7,6 +7,8 @@
     android:id="@+id/edit_layout"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:paddingHorizontal="@dimen/padding_moderate"
     android:paddingVertical="@dimen/padding_moderate"
     app:layout_optimizationLevel="standard|dimensions|chains">
@@ -423,7 +425,8 @@
     <SeekBar
         android:id="@+id/editStrokeWidth_seekbar"
         android:layout_width="0dp"
-        android:layout_height="@dimen/_36sdp"
+        android:layout_height="40dp"
+        android:minHeight="40dp"
 
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_bias="0.538"
@@ -479,7 +482,8 @@
     <SeekBar
         android:id="@+id/editCornerRadius_seekbar"
         android:layout_width="0dp"
-        android:layout_height="@dimen/_36sdp"
+        android:layout_height="40dp"
+        android:minHeight="40dp"
 
 
         app:layout_constraintEnd_toEndOf="parent"
@@ -513,7 +517,8 @@
     <SeekBar
         android:id="@+id/editButtonOpacity_seekbar"
         android:layout_width="0dp"
-        android:layout_height="@dimen/_36sdp"
+        android:layout_height="40dp"
+        android:minHeight="40dp"
 
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"

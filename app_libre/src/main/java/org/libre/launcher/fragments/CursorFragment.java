@@ -156,6 +156,8 @@ public class CursorFragment extends Fragment {
         // Size slider logic
         int currentSizePercent = (int) (LauncherPreferences.PREF_MOUSESCALE * 100);
         mSeekBarSize.setProgress(Math.max(0, currentSizePercent - 20));
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(mSeekBarSize);
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(mSeekBrushOrThreshold);
         mTxtSizeVal.setText(currentSizePercent + "%");
 
         mSeekBarSize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {

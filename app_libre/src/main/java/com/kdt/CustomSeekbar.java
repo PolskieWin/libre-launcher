@@ -128,9 +128,7 @@ public class CustomSeekbar extends SeekBar {
     }
 
     public void setup(@Nullable AttributeSet attrs) {
-        setSplitTrack(false);
-        setThumb(androidx.core.content.ContextCompat.getDrawable(getContext(), R.drawable.thumb_slider_bar));
-        setProgressDrawable(androidx.core.content.ContextCompat.getDrawable(getContext(), R.drawable.seekbar_track_bar));
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(this);
 
         try (TypedArray attributes = getContext().obtainStyledAttributes(attrs, R.styleable.CustomSeekbar)) {
             setIncrement(attributes.getInt(R.styleable.CustomSeekbar_seekBarIncrement, 1));

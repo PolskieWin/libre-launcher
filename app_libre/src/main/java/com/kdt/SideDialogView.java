@@ -108,11 +108,8 @@ public abstract class SideDialogView {
         mDialogLayout.setElevation(10);
         mDialogLayout.setTranslationZ(10);
 
-        mDialogLayout.setVisibility(View.VISIBLE);
+        mDialogLayout.setVisibility(View.GONE);
         mDialogLayout.setBackground(ResourcesCompat.getDrawable(mDialogLayout.getResources(), R.drawable.background_control_editor, mDialogLayout.getContext().getTheme()));
-
-        //TODO offset better according to view width
-        mDialogLayout.setX(-mDialogLayout.getResources().getDimensionPixelOffset(R.dimen._280sdp));
 
         // Set up UI elements
         if (mTitleStringId != 0) setTitle(mTitleStringId);
@@ -153,24 +150,33 @@ public abstract class SideDialogView {
             onInflate();
         }
 
+        if (mSideDialogAnimator != null) {
+            mSideDialogAnimator.removeAllListeners();
+            mSideDialogAnimator.cancel();
+        }
+
         // To avoid UI sizing issue when the dialog is not fully inflated
         onAppear();
-        ViewGroup parent = getParent();
-        mScrollView.post(()->{
-            if(mDialogLayout == null) return;
-            if(mSideDialogAnimator == null) throw new RuntimeException("Unexpected side animator state when dialog is inflated");
+        final ViewGroup parent = getParent();
+        mDialogLayout.setVisibility(View.VISIBLE);
+        mDisplaying = true;
+        mDialogLayout.post(() -> {
+            if (mDialogLayout == null || !mDisplaying) return;
+            if (mSideDialogAnimator == null) throw new RuntimeException("Unexpected side animator state when dialog is inflated");
+            int dialogW = mDialogLayout.getWidth() > 0 ? mDialogLayout.getWidth() : mDialogLayout.getMeasuredWidth();
+            int parentW = parent.getWidth();
             if (fromRight) {
-                if (!mDisplaying || !isAtRight()) {
-                    mSideDialogAnimator.setFloatValues(parent.getWidth(), parent.getWidth() - mScrollView.getWidth() - mMargin);
-                    mSideDialogAnimator.start();
-                    mDisplaying = true;
-                }
+                float startX = parentW + mMargin;
+                float endX = parentW - dialogW - mMargin;
+                mDialogLayout.setX(startX);
+                mSideDialogAnimator.setFloatValues(startX, endX);
+                mSideDialogAnimator.start();
             } else {
-                if (!mDisplaying || isAtRight()) {
-                    mSideDialogAnimator.setFloatValues(-mDialogLayout.getWidth(), mMargin);
-                    mSideDialogAnimator.start();
-                    mDisplaying = true;
-                }
+                float startX = -dialogW - mMargin;
+                float endX = mMargin;
+                mDialogLayout.setX(startX);
+                mSideDialogAnimator.setFloatValues(startX, endX);
+                mSideDialogAnimator.start();
             }
         });
     }
@@ -192,7 +198,13 @@ public abstract class SideDialogView {
             return;
         }
 
+        if (mSideDialogAnimator != null) {
+            mSideDialogAnimator.removeAllListeners();
+            mSideDialogAnimator.cancel();
+        }
+
         if (!mDisplaying) {
+            mDialogLayout.setVisibility(View.GONE);
             if(destroy) {
                 onDisappear();
                 onDestroy();
@@ -202,21 +214,27 @@ public abstract class SideDialogView {
         }
 
         mDisplaying = false;
-        if (isAtRight())
-            mSideDialogAnimator.setFloatValues(getParent().getWidth() - mDialogLayout.getWidth() - mMargin, getParent().getWidth());
-        else
-            mSideDialogAnimator.setFloatValues(mMargin, -mDialogLayout.getWidth());
+        int dialogW = mDialogLayout.getWidth() > 0 ? mDialogLayout.getWidth() : mDialogLayout.getMeasuredWidth();
+        int parentW = getParent().getWidth();
+        float startX = mDialogLayout.getX();
+        float endX = isAtRight() ? (parentW + mMargin) : (-dialogW - mMargin);
+        mSideDialogAnimator.setFloatValues(startX, endX);
 
         if(destroy) {
             onDisappear();
             onDestroy();
-            mSideDialogAnimator.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    deflateLayout();
-                }
-            });
         }
+        mSideDialogAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (!mDisplaying && mDialogLayout != null) {
+                    mDialogLayout.setVisibility(View.GONE);
+                    if (destroy) {
+                        deflateLayout();
+                    }
+                }
+            }
+        });
 
         mSideDialogAnimator.start();
     }

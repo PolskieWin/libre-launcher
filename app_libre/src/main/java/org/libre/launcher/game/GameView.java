@@ -58,7 +58,11 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     final Object mSurfaceReadyListenerLock = new Object();
     /* View holding the surface, either a SurfaceView or a TextureView */
     View mSurface;
+    private Surface mActiveSurface = null;
+    private final double[] mTmpCursorXY = new double[2];
     GameCursorView mCursorView;
+
+    private static native int[] nativeGetSurfaceSize(Surface surface);
 
     private final InGameEventProcessor mIngameProcessor = new InGameEventProcessor(this, mSensitivityFactor);
     private final InGUIEventProcessor mInGUIProcessor = new InGUIEventProcessor(this);
@@ -185,20 +189,20 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
             // Mouse found
             // Avoid going through the JNI each time.
             if(Platform.isGrabbing()) return false;
-            float vw = getWidth();
-            float vh = getHeight();
-            if (vw > 0 && vh > 0 && windowWidth > 0 && windowHeight > 0) {
-                Platform.cursorX = (e.getX(i) / vw) * windowWidth;
-                Platform.cursorY = (e.getY(i) / vh) * windowHeight;
-            } else if (cursorRatioX > 0 && cursorRatioY > 0) {
-                Platform.cursorX = e.getX(i) / cursorRatioX;
-                Platform.cursorY = e.getY(i) / cursorRatioY;
+            if (mapViewTouchToWindow(e.getX(i), e.getY(i), mTmpCursorXY)) {
+                Platform.cursorX = mTmpCursorXY[0];
+                Platform.cursorY = mTmpCursorXY[1];
             }
             Platform.sendCursorPosition();
             return true; //mouse event handled successfully
         }
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            syncActualSurfaceDimensions();
+        }
         if (org.libre.launcher.input.TouchBridge.isEnabled()) {
-            org.libre.launcher.input.TouchBridge.pushMotionEvent(e, getWidth(), getHeight(), windowWidth, windowHeight);
+            int surfW = (mSurface != null && mSurface.getWidth() > 0) ? mSurface.getWidth() : getWidth();
+            int surfH = (mSurface != null && mSurface.getHeight() > 0) ? mSurface.getHeight() : getHeight();
+            org.libre.launcher.input.TouchBridge.pushMotionEvent(e, surfW, surfH, windowWidth, windowHeight);
         }
         if (mIngameProcessor == null || mInGUIProcessor == null) return true;
         boolean ret = mCurrentTouchProcessor.processTouchEvent(e);
@@ -251,14 +255,9 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
 
         switch(event.getActionMasked()) {
             case MotionEvent.ACTION_HOVER_MOVE:
-                float hvw = getWidth();
-                float hvh = getHeight();
-                if (hvw > 0 && hvh > 0 && windowWidth > 0 && windowHeight > 0) {
-                    Platform.cursorX = (event.getX(mouseCursorIndex) / hvw) * windowWidth;
-                    Platform.cursorY = (event.getY(mouseCursorIndex) / hvh) * windowHeight;
-                } else if (cursorRatioX > 0 && cursorRatioY > 0) {
-                    Platform.cursorX = event.getX(mouseCursorIndex) / cursorRatioX;
-                    Platform.cursorY = event.getY(mouseCursorIndex) / cursorRatioY;
+                if (mapViewTouchToWindow(event.getX(mouseCursorIndex), event.getY(mouseCursorIndex), mTmpCursorXY)) {
+                    Platform.cursorX = mTmpCursorXY[0];
+                    Platform.cursorY = mTmpCursorXY[1];
                 }
                 Platform.sendCursorPosition();
                 return true;
@@ -363,6 +362,70 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     /** One-shot sync triggered once Platform switches from DummyBackend to GLFW/SDL. */
     public void onPlatformBackendReady() {
         applyResolution(true, true);
+        syncActualSurfaceDimensions();
+        post(this::syncActualSurfaceDimensions);
+    }
+
+    /**
+     * Aligns CallbackBridge.windowWidth/windowHeight and cursor ratios with the real
+     * ANativeWindow dimensions reported to GLFW. Fixes touch offset on Minecraft 1.21.11+
+     * when EGL/SurfaceView/TextureView buffer dimensions differ from the scaled request
+     * (e.g. after ANativeWindow_setBuffersGeometry(0, 0, ...) reset in GLFW).
+     */
+    public void syncActualSurfaceDimensions() {
+        if (PLATFORM != null && "SDL".equals(PLATFORM.backendName())) {
+            return;
+        }
+        Surface surface = mActiveSurface;
+        if (surface == null || !surface.isValid()) return;
+        int[] dims = null;
+        try {
+            dims = nativeGetSurfaceSize(surface);
+        } catch (Throwable ignored) {}
+        if (dims == null || dims.length < 2) return;
+        int actualW = dims[0];
+        int actualH = dims[1];
+        int surfW = (mSurface != null && mSurface.getWidth() > 0) ? mSurface.getWidth() : getWidth();
+        int surfH = (mSurface != null && mSurface.getHeight() > 0) ? mSurface.getHeight() : getHeight();
+        if (actualW <= 0 || actualH <= 0 || surfW <= 0 || surfH <= 0) return;
+
+        double newRatioX = (double) surfW / actualW;
+        double newRatioY = (double) surfH / actualH;
+        if (actualW != windowWidth || actualH != windowHeight
+                || Math.abs(cursorRatioX - newRatioX) > 1e-4
+                || Math.abs(cursorRatioY - newRatioY) > 1e-4) {
+            windowWidth = actualW;
+            windowHeight = actualH;
+            sCurrentViewWidth = surfW;
+            sCurrentViewHeight = surfH;
+            cursorRatioX = newRatioX;
+            cursorRatioY = newRatioY;
+            org.libre.launcher.TouchScaleState.update(actualW, actualH, surfW, surfH);
+        }
+    }
+
+    /**
+     * Maps a touch coordinate in GameView space into the live surface window coordinate space,
+     * accounting for any surface view offset and synced ANativeWindow dimensions.
+     */
+    public boolean mapViewTouchToWindow(float rawX, float rawY, double[] outXY) {
+        int surfLeft = mSurface != null ? mSurface.getLeft() : 0;
+        int surfTop = mSurface != null ? mSurface.getTop() : 0;
+        int surfW = (mSurface != null && mSurface.getWidth() > 0) ? mSurface.getWidth() : getWidth();
+        int surfH = (mSurface != null && mSurface.getHeight() > 0) ? mSurface.getHeight() : getHeight();
+        float localX = Math.max(0f, Math.min(rawX - surfLeft, surfW));
+        float localY = Math.max(0f, Math.min(rawY - surfTop, surfH));
+        if (surfW > 0 && surfH > 0 && windowWidth > 0 && windowHeight > 0) {
+            outXY[0] = (localX / (double) surfW) * windowWidth;
+            outXY[1] = (localY / (double) surfH) * windowHeight;
+            return true;
+        }
+        if (cursorRatioX > 0 && cursorRatioY > 0) {
+            outXY[0] = localX / cursorRatioX;
+            outXY[1] = localY / cursorRatioY;
+            return true;
+        }
+        return false;
     }
 
     private boolean updateResolutionState(int fallbackViewW, int fallbackViewH) {
@@ -531,6 +594,7 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
 
     @Override
     public void onSurfaceAvailable(Surface surface) {
+        mActiveSurface = surface;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && surface != null && surface.isValid()) {
             try {
                 surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
@@ -541,6 +605,8 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         }
         applyResolution(false, false);
         Platform.updateSurface(surface);
+        syncActualSurfaceDimensions();
+        post(this::syncActualSurfaceDimensions);
         if (mRefreshOnly) {
             if (PLATFORM != null) PLATFORM.surfaceUpdated();
             return;
@@ -552,6 +618,8 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     @Override
     public void onSurfaceResized(int surfaceWidth, int surfaceHeight) {
         updateResolutionState(surfaceWidth, surfaceHeight);
+        syncActualSurfaceDimensions();
+        post(this::syncActualSurfaceDimensions);
         if (mResolutionChangedListener != null) {
             mResolutionChangedListener.run();
         }
@@ -561,12 +629,15 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
 
     @Override
     public void onSurfaceBufferUpdated() {
+        syncActualSurfaceDimensions();
+        post(this::syncActualSurfaceDimensions);
         if (PLATFORM != null)
             PLATFORM.surfaceUpdated();
     }
 
     @Override
     public void onSurfaceDestroyed() {
+        mActiveSurface = null;
         if(PLATFORM != null)
             PLATFORM.surfaceDestroyed();
     }

@@ -24,6 +24,7 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
         mTextureView = new TextureView(context);
         mTextureView.setOpaque(true);
         mTextureView.setAlpha(1.0f);
+        mTextureView.setTransform(null);
         mTextureView.setSurfaceTextureListener(new CallbackAdapter());
         callback.onPrepareSurfaceSize(0, 0);
         return mTextureView;
@@ -32,6 +33,7 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
     @Override
     public void updateSize() {
         if (mTextureView == null || windowWidth <= 0 || windowHeight <= 0) return;
+        mTextureView.setTransform(null);
         SurfaceTexture surfaceTexture = mTextureView.getSurfaceTexture();
         if (surfaceTexture != null) {
             surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
@@ -45,6 +47,7 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
 
         @Override
         public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surfaceTexture, int i, int i1) {
+            mTextureView.setTransform(null);
             mCallback.onPrepareSurfaceSize(i, i1);
             if (windowWidth > 0 && windowHeight > 0)
                 surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
@@ -65,6 +68,7 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
 
         @Override
         public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surfaceTexture, int i, int i1) {
+            mTextureView.setTransform(null);
             mCallback.onPrepareSurfaceSize(i, i1);
             if (windowWidth > 0 && windowHeight > 0) {
                 surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);

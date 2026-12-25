@@ -32,6 +32,8 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
 
     private static class CallbackAdapter implements SurfaceHolder.Callback {
         private final SurfaceCallback mCallback;
+        private int mLastRequestedW = 0;
+        private int mLastRequestedH = 0;
 
         private CallbackAdapter(SurfaceCallback mCallback) {
             this.mCallback = mCallback;
@@ -47,13 +49,23 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
             }
             mCallback.onPrepareSurfaceSize(width, height);
             if (windowWidth > 0 && windowHeight > 0 && (width != windowWidth || height != windowHeight)) {
-                surfaceHolder.setFixedSize(windowWidth, windowHeight);
+                if (mLastRequestedW != windowWidth || mLastRequestedH != windowHeight) {
+                    mLastRequestedW = windowWidth;
+                    mLastRequestedH = windowHeight;
+                    surfaceHolder.setFixedSize(windowWidth, windowHeight);
+                    // Wait for the follow-up surfaceChanged carrying the actual resized surface
+                    return;
+                }
             }
+            mLastRequestedW = 0;
+            mLastRequestedH = 0;
             mCallback.onSurfaceResized(width, height);
         }
 
         @Override
         public void surfaceCreated(@NonNull SurfaceHolder surfaceHolder) {
+            mLastRequestedW = 0;
+            mLastRequestedH = 0;
             Surface surface = surfaceHolder.getSurface();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && surface != null && surface.isValid()) {
                 try {
@@ -69,6 +81,8 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
 
         @Override
         public void surfaceDestroyed(@NonNull SurfaceHolder surfaceHolder) {
+            mLastRequestedW = 0;
+            mLastRequestedH = 0;
             mCallback.onSurfaceDestroyed();
         }
     }

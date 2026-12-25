@@ -345,6 +345,9 @@ public class EditControlSideDialog extends SideDialogView {
         mStrokeWidthSeekbar = mDialogContent.findViewById(R.id.editStrokeWidth_seekbar);
         mCornerRadiusSeekbar = mDialogContent.findViewById(R.id.editCornerRadius_seekbar);
         mAlphaSeekbar = mDialogContent.findViewById(R.id.editButtonOpacity_seekbar);
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(mStrokeWidthSeekbar);
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(mCornerRadiusSeekbar);
+        org.libre.launcher.utils.M3ExpressiveSlider.apply(mAlphaSeekbar);
         mSelectBackgroundBitmap = mDialogContent.findViewById(R.id.setBackgroundBitmap_textView);
         mSelectBackgroundColor = mDialogContent.findViewById(R.id.editBackgroundColor_textView);
         mSelectStrokeColor = mDialogContent.findViewById(R.id.editStrokeColor_textView);
