@@ -1,13 +1,20 @@
-package org.libre.launcher.home;
+package org.libre.launcher.home
 
-import androidx.annotation.DrawableRes;
-import androidx.annotation.Nullable;
-import androidx.annotation.StringRes;
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import org.libre.launcher.R
 
-import org.libre.launcher.R;
-
-/** Every kind of tile the home screen can show */
-public enum HomeTileType {
+/** Every kind of tile the home screen can show. */
+enum class HomeTileType(
+    @JvmField @field:StringRes val label: Int,
+    @JvmField @field:DrawableRes val icon: Int,
+    @JvmField val defaultW: Int,
+    @JvmField val defaultH: Int,
+    /** The height can't be changed; the tile is a thin line. */
+    @JvmField val lockHeight: Boolean,
+    /** Only one tile of the type makes sense. */
+    @JvmField val unique: Boolean,
+) {
     WIKI(R.string.mcl_tab_wiki, R.drawable.ic_px_book, 4, 1, false, true),
     DISCORD(R.string.mcl_button_social_media, R.drawable.ic_social_media, 4, 1, false, true),
     CONTROLLER_SETTINGS(R.string.home_tile_controller_settings, R.drawable.ic_px_gestures, 4, 1, false, true),
@@ -22,32 +29,16 @@ public enum HomeTileType {
     TEXT(R.string.home_tile_text, R.drawable.ic_px_drag_handle, 6, 1, true, false),
     SEPARATOR(R.string.home_tile_separator, R.drawable.ic_px_drag_handle, HomeTileStore.COLUMNS, 1, true, false);
 
-    @StringRes public final int label;
-    @DrawableRes public final int icon;
-    public final int defaultW;
-    public final int defaultH;
-    /** The height can't be changed, the tile is a thin line */
-    public final boolean lockHeight;
-    /** Only one tile of the type makes sense */
-    public final boolean unique;
-
-    HomeTileType(int label, int icon, int defaultW, int defaultH, boolean lockHeight, boolean unique) {
-        this.label = label;
-        this.icon = icon;
-        this.defaultW = defaultW;
-        this.defaultH = defaultH;
-        this.lockHeight = lockHeight;
-        this.unique = unique;
-    }
-
-    /** @return the type with this name, null when it is not known (a tile saved by another version) */
-    @Nullable
-    public static HomeTileType fromName(@Nullable String name) {
-        if (name == null) return null;
-        try {
-            return valueOf(name);
-        } catch (IllegalArgumentException e) {
-            return null;
+    companion object {
+        /** @return the type with this name, null when it is not known. */
+        @JvmStatic
+        fun fromName(name: String?): HomeTileType? {
+            if (name == null) return null
+            return try {
+                valueOf(name)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         }
     }
 }
