@@ -9,11 +9,7 @@ public class ExtraConstants {
     public static final String OPEN_GL_VERSION = "open_gl_version";
     /* ExtraCore constant: When the microsoft authentication via webview is done */
     public static final String MICROSOFT_LOGIN_TODO = "ms_login_done";
-    /* ExtraCore constant: Mojang or "local" authentication to perform */
-    public static final String MOJANG_LOGIN_TODO = "mojang_login_todo";
-    /* ExtraCore constant: Ely.by authentication to perform */
-    public static final String ELYBY_LOGIN_TODO = "elyby_login_done";
-    /* ExtraCore constant: Add minecraft account procedure, the user has to select between mojang or microsoft */
+    /* ExtraCore constant: Add minecraft account procedure (Microsoft OAuth only) */
     public static final String SELECT_AUTH_METHOD = "start_login_procedure";
     /* ExtraCore constant: Selected file or folder, as a String */
     public static final String FILE_SELECTOR = "file_selector";

@@ -13,6 +13,7 @@ import androidx.annotation.NonNull;
 import org.libre.launcher.Architecture;
 import org.libre.launcher.Logger;
 import org.libre.launcher.Tools;
+import org.libre.launcher.authenticator.AuthGuard;
 import org.libre.launcher.awt.AWTView;
 import org.libre.launcher.multirt.MultiRTUtils;
 import org.libre.launcher.multirt.Runtime;
@@ -268,6 +269,11 @@ public class JavaRunner {
         while(iterator.hasNext()) {
             String arg = iterator.next();
             if (arg == null || arg.trim().isEmpty()) {
+                iterator.remove();
+                continue;
+            }
+            if (AuthGuard.isJvmArgForbidden(arg)) {
+                Log.w("JavaRunner", "Blocked forbidden JVM argument");
                 iterator.remove();
                 continue;
             }

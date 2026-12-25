@@ -6,6 +6,20 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 
 ---
 
+## [v4.40](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.40) — 2026-12-25
+
+### Security & Added
+- **Native C99 + Java Auth Hardening (`auth_guard.c` / `AuthGuard` in `libmojort.so`)**: Added pure-C99 FIPS 180-4 SHA-256 and RFC 2104 HMAC-SHA256 account sealing backed by a per-install CSPRNG key (`<dataDir>/.libre_auth.key`, mode `0600`), strict Minecraft JWT validation (`header.payload.sig`, non-`none` `alg`, `>=32 B` signature, `exp`/`nbf`, `xuid`/`yggt`/`auth`/`pfd` claims), username/UUID validation, and single-use 120s in-process launch tickets verified in `jre_launcher.c` before `JNI_CreateJavaVM`.
+- **JVM Argument & Agent Filtering**: Blocks `-agentlib:`, `-agentpath:`, `-Dminecraft.api.*`, `-Dyggdrasil.*`, `-Dauthlib*`, and unauthorized `-javaagent:` (including `authlib-injector`) in both `JavaRunner` and native `jre_launcher.c`, while allowing `<gameHome>/caciocavallo17/*.jar` and `<dataDir>/libre-lib-patcher.jar`.
+- **Synchronous Pre-Launch Session Refresh & Legacy Upgrade Sealing (`MicrosoftBackgroundLogin.refreshAccountBlocking`)**: Automatically refreshes expired or pre-hardening Microsoft sessions before launch, re-verifies ownership + profile, reads `expires_in` from the MC token response, and writes the HMAC `integrityTag`.
+- **Token Log Redaction & Transport Hardening**: Removed raw OAuth/XBL/XSTS/MC tokens and auth codes from `MicrosoftBackgroundLogin` logs, redacted `--accessToken`/`--session` in `GameRunner` logs, and locked `netconfig.xml` to system trust-anchor CAs only (blocking user-installed MITM proxy certificates).
+- **Repository Policy (`AGENTS.md`)**: Added explicit anti-piracy and anti-low-effort-reskin policy preserving official Microsoft OAuth verification and LGPLv3 attribution.
+
+### Removed
+- **Dead Non-Microsoft Auth Code**: Removed `AuthType.ELY_BY`, `AuthType.LOCAL`, `ElyByBackgroundLogin`, `ElyByLoginFragment`, `LocalLoginFragment`, `fragment_local_login.xml`, `button_local_authentication`, `MOJANG_LOGIN_TODO`/`ELYBY_LOGIN_TODO` listeners, and `DownloadUtils.pingInjectorUrl`.
+
+---
+
 ## [v4.30](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.30) — 2026-12-25
 
 ### Added

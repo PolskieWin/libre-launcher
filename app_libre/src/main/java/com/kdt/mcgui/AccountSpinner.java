@@ -84,14 +84,6 @@ public class AccountSpinner extends AppCompatSpinner implements LoginListener, A
 
     /* Login listeners */
     private final ExtraListener<String> mMicrosoftLoginListener = new LoginExtraListener(AuthType.MICROSOFT);
-    private final ExtraListener<String> mElyByLoginListener = (key, value) -> {
-        onLoginError(new IllegalStateException(getContext().getString(R.string.ms_auth_required)));
-        return false;
-    };
-    private final ExtraListener<String[]> mMojangLoginListener = (key, value) -> {
-        onLoginError(new IllegalStateException(getContext().getString(R.string.ms_auth_required)));
-        return false;
-    };
 
     /* Account main menu refresh listener */
     private final ExtraListener<Boolean> mRefreshAccountsListener = (k,v)->{
@@ -143,9 +135,7 @@ public class AccountSpinner extends AppCompatSpinner implements LoginListener, A
         mLoginStepAnimator.addUpdateListener(this);
         mLoginStep = mMaxSteps;
 
-        ExtraCore.addExtraListener(ExtraConstants.MOJANG_LOGIN_TODO, mMojangLoginListener);
         ExtraCore.addExtraListener(ExtraConstants.MICROSOFT_LOGIN_TODO, mMicrosoftLoginListener);
-        ExtraCore.addExtraListener(ExtraConstants.ELYBY_LOGIN_TODO, mElyByLoginListener);
         ExtraCore.addExtraListener(ExtraConstants.REFRESH_ACCOUNT_SPINNER, mRefreshAccountsListener);
     }
 

@@ -14,7 +14,9 @@ import org.libre.launcher.JVersionList;
 import org.libre.launcher.Logger;
 import org.libre.launcher.Tools;
 import org.libre.launcher.authenticator.accounts.Account;
+import org.libre.launcher.authenticator.AuthGuard;
 import org.libre.launcher.authenticator.AuthType;
+import org.libre.launcher.authenticator.impl.MicrosoftBackgroundLogin;
 import org.libre.launcher.game.renderer.def.Renderers;
 import org.libre.launcher.game.renderer.impl.GLESRenderSpec;
 import org.libre.launcher.instances.Instance;
@@ -214,17 +216,23 @@ public class GameRunner {
 
     public static void launchGame(final AppCompatActivity activity, Account account,
                                   Instance instance, String versionId, File[] classpath, GameRenderer gameRenderer) throws Throwable {
-        boolean hasToken = account != null && (
-                (account.accessToken != null && !account.accessToken.equals("0") && !account.accessToken.trim().isEmpty())
-                || (account.refreshToken != null && !account.refreshToken.equals("0") && !account.refreshToken.trim().isEmpty())
-        );
-        boolean hasValidProfile = account != null
-                && account.username != null && !account.username.trim().isEmpty()
-                && !account.username.equals("0") && !account.username.equals("Steve") && !account.username.equals("Demo.Player")
-                && account.profileId != null && !account.profileId.trim().isEmpty()
-                && !account.profileId.equals("00000000-0000-0000-0000-000000000000");
-        if (account == null || account.authType != AuthType.MICROSOFT || !account.isMicrosoft || !hasToken || !hasValidProfile) {
+        if (!AuthGuard.isAccountValid(account)) {
             throw new IllegalStateException("Valid Microsoft authentication and verified Minecraft: Java Edition ownership are strictly required to launch Minecraft: Java Edition.");
+        }
+        boolean needsRefresh = account.integrityTag == null
+                || !AuthGuard.verifyAccount(account)
+                || !AuthGuard.validateJwt(account.accessToken, true)
+                || System.currentTimeMillis() >= account.expiresAt - 60_000L;
+        if (needsRefresh) {
+            if (account.refreshToken != null && !account.refreshToken.equals("0") && !account.refreshToken.trim().isEmpty()) {
+                try {
+                    MicrosoftBackgroundLogin.refreshAccountBlocking(account);
+                } catch (Exception e) {
+                    throw new IllegalStateException("Microsoft session expired or Minecraft ownership could not be verified: " + e.getMessage(), e);
+                }
+            } else {
+                throw new IllegalStateException("Microsoft session expired. Please sign in again.");
+            }
         }
 
         int freeDeviceMemory = Tools.getFreeDeviceMemory(activity);
@@ -596,7 +604,7 @@ public class GameRunner {
 
         activity.runOnUiThread(() -> Toast.makeText(activity, activity.getString(R.string.autoram_info_msg,LauncherPreferences.PREF_RAM_ALLOCATION), Toast.LENGTH_SHORT).show());
 
-        Log.i("GameRunner", "Running with "+ launchArgs.toString());
+        Log.i("GameRunner", "Running with " + AuthGuard.redactLaunchArgsForLog(launchArgs));
 
         String mainClass = versionInfo.mainClass;
         if (mainClass == null || mainClass.trim().isEmpty()) {
@@ -612,6 +620,9 @@ public class GameRunner {
 
         try {
             launchArgs = sanitizeQuickPlayArgs(launchArgs);
+            if (!AuthGuard.authorizeLaunch(account)) {
+                throw new IllegalStateException("Native authentication verification failed. Official Microsoft account with Minecraft: Java Edition is required.");
+            }
             JavaRunner.nativeSetupExit(activity);
             JavaRunner.startJvm(runtime, javaArgList, launchClassPath, mainClass, launchArgs);
         }catch (VMLoadException e) {

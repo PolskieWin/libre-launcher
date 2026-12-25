@@ -185,8 +185,6 @@ public class SkinEditorFragment extends Fragment {
                     result.unsupported = true;
                 } else if (result.account.authType == AuthType.MICROSOFT) {
                     loadInBackground(result, seedName);
-                } else if (result.account.authType == AuthType.LOCAL) {
-                    loadLocalInBackground(result);
                 } else {
                     result.unsupported = true;
                 }
@@ -299,7 +297,7 @@ public class SkinEditorFragment extends Fragment {
             return;
         }
         if (result.account != null) mAccount = result.account;
-        mLocal = mAccount != null && mAccount.authType == AuthType.LOCAL;
+        mLocal = false;
         mLoaded = true;
 
         mSkins.clear();

@@ -14,6 +14,7 @@ extern const char* mojo_get_native_lib_dir(void);
 #include "utils.h"
 #include "load_stages.h"
 #include "elf_hinter.h"
+#include "auth_guard.h"
 #include <mojoexec.h>
 
 #define TAG __FILE_NAME__
@@ -261,6 +262,36 @@ JNIEXPORT jboolean JNICALL
 Java_org_libre_launcher_utils_jre_JavaRunner_nativeLoadJVM(JNIEnv *env, jclass clazz, jstring vmpath, jlong vmArgsL, jstring mainClass, jlong appArgsL, jboolean hasJavaAgents) {
     heap_str_array* vmArgs = (heap_str_array*) vmArgsL;
     heap_str_array* appArgs = (heap_str_array*) appArgsL;
+
+    if(mainClass == NULL) {
+        hstr_free(vmArgs);
+        hstr_free(appArgs);
+        throwException(env, STAGE_RUN_MAIN, JNI_ERR, "Main class name is NULL");
+        return JNI_FALSE;
+    }
+
+    const char* mainClassNameBuf = (*env)->GetStringUTFChars(env, mainClass, NULL);
+    size_t mainClassLen = strlen(mainClassNameBuf) + 1;
+    char mainClassName[mainClassLen + 1];
+    strncpy(mainClassName, mainClassNameBuf, mainClassLen + 1);
+    (*env)->ReleaseStringUTFChars(env, mainClass, mainClassNameBuf);
+
+    char authErr[160];
+    if(!auth_check_vm_args(vmArgs, authErr, sizeof(authErr))) {
+        hstr_free(vmArgs);
+        hstr_free(appArgs);
+        throwException(env, STAGE_CREATE_RUNTIME, JNI_ERR, authErr);
+        return JNI_FALSE;
+    }
+    if(auth_is_minecraft_launch(mainClassName, appArgs)) {
+        if(!auth_verify_launch_args(appArgs, authErr, sizeof(authErr))) {
+            hstr_free(vmArgs);
+            hstr_free(appArgs);
+            throwException(env, STAGE_CREATE_RUNTIME, JNI_ERR, authErr);
+            return JNI_FALSE;
+        }
+    }
+
     java_vm_t java_vm;
     setup_abort_wait();
     prepareSignalHandlers();
@@ -293,20 +324,6 @@ Java_org_libre_launcher_utils_jre_JavaRunner_nativeLoadJVM(JNIEnv *env, jclass c
     }
 
     jobjectArray vm_appArgs = hstr_to_jni(vm_env, appArgs, true);
-
-    if(mainClass == NULL) {
-        (*java_vm.vm)->DetachCurrentThread(java_vm.vm);
-        (*java_vm.vm)->DestroyJavaVM(java_vm.vm);
-        unloadJavaVM(&java_vm);
-        throwException(env, STAGE_RUN_MAIN, JNI_ERR, "Main class name is NULL");
-        return JNI_FALSE;
-    }
-
-    const char* mainClassNameBuf = (*env)->GetStringUTFChars(env, mainClass, NULL);
-    size_t mainClassLen = strlen(mainClassNameBuf) + 1;
-    char mainClassName[mainClassLen + 1];
-    strncpy(mainClassName, mainClassNameBuf, mainClassLen + 1);
-    (*env)->ReleaseStringUTFChars(env, mainClass, mainClassNameBuf);
 
     bool main_result = executeMain(vm_env, mainClassName, vm_appArgs);
     (*java_vm.vm)->DetachCurrentThread(java_vm.vm);

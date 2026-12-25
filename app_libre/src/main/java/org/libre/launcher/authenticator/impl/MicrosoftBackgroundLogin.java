@@ -13,6 +13,7 @@ import com.kdt.mcgui.ProgressLayout;
 
 import org.libre.launcher.R;
 import org.libre.launcher.Tools;
+import org.libre.launcher.authenticator.AuthGuard;
 import org.libre.launcher.authenticator.AuthType;
 import org.libre.launcher.authenticator.BackgroundLogin;
 import org.libre.launcher.authenticator.accounts.Account;
@@ -84,6 +85,9 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
                 String[] xsts = acquireXsts(xboxLiveToken);
                 notifyProgress(loginListener, 4);
                 String token = acquireToken(xsts[0], xsts[1]);
+                if (!AuthGuard.validateJwt(token, true)) {
+                    throw new PresentableException(R.string.global_error, R.string.microsoft_login_generic, "Invalid access token");
+                }
                 notifyProgress(loginListener, 5);
                 checkProfile(token);
                 fetchOwnedItems(token);
@@ -91,7 +95,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
                 if (!doesOwnGame) {
                     throw new PresentableException(R.string.mc_not_owned);
                 }
-                if (!hasProfile || mcName == null || mcUuid == null || mcName.trim().isEmpty() || mcUuid.trim().isEmpty() || mcUuid.equals("00000000-0000-0000-0000-000000000000") || mcName.equals("Demo.Player") || mcName.equals("Steve")) {
+                if (!hasProfile || !AuthGuard.isValidUsername(mcName) || !AuthGuard.isValidUuid(mcUuid)) {
                     throw new PresentableException(R.string.minecraft_no_username_set);
                 }
 
@@ -116,7 +120,42 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
         acc.refreshToken = msRefreshToken;
         acc.msaRefreshToken = msRefreshToken;
         acc.expiresAt = expiresAt;
+        String seal = AuthGuard.sealAccount(acc);
+        if (seal == null) {
+            throw new IllegalStateException("Failed to seal Microsoft account integrity.");
+        }
+        acc.integrityTag = seal;
         acc.updateSkinFace();
+    }
+
+    /**
+     * Synchronously refreshes the Microsoft OAuth session, verifies Minecraft: Java Edition
+     * ownership and profile, re-seals the account HMAC tag, and persists it.
+     */
+    public static void refreshAccountBlocking(@NonNull Account account) throws Exception {
+        if (account.refreshToken == null || account.refreshToken.equals("0") || account.refreshToken.trim().isEmpty()) {
+            throw new PresentableException(R.string.ms_auth_required);
+        }
+        MicrosoftBackgroundLogin login = new MicrosoftBackgroundLogin();
+        String accessToken = login.acquireAccessToken(true, account.refreshToken);
+        String xboxLiveToken = login.acquireXBLToken(accessToken);
+        String[] xsts = login.acquireXsts(xboxLiveToken);
+        String token = login.acquireToken(xsts[0], xsts[1]);
+        if (!AuthGuard.validateJwt(token, true)) {
+            throw new PresentableException(R.string.global_error, R.string.microsoft_login_generic, "Invalid access token");
+        }
+        login.checkProfile(token);
+        login.fetchOwnedItems(token);
+        if (!login.doesOwnGame) {
+            throw new PresentableException(R.string.mc_not_owned);
+        }
+        if (!login.hasProfile || !AuthGuard.isValidUsername(login.mcName) || !AuthGuard.isValidUuid(login.mcUuid)) {
+            throw new PresentableException(R.string.minecraft_no_username_set);
+        }
+        login.msXsts = xsts[0];
+        login.fillAccount(account);
+        account.save();
+        Accounts.setCurrent(account);
     }
 
     @Override
@@ -158,7 +197,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
 
     private String acquireAccessToken(boolean isRefresh, String authcode) throws IOException, JSONException, PresentableException {
         URL url = new URL(authTokenUrl);
-        Log.i("MicrosoftLogin", "isRefresh=" + isRefresh + ", authCode= " + authcode);
+        Log.i("MicrosoftLogin", "Acquiring OAuth token (isRefresh=" + isRefresh + ")");
 
         String formData = convertToFormData(
                 "client_id", "00000000402b5328",
@@ -167,8 +206,6 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
                 "redirect_url", "https://login.live.com/oauth20_desktop.srf",
                 "scope", "service::user.auth.xboxlive.com::MBI_SSL"
         );
-
-        Log.i("MicroAuth", formData);
 
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
@@ -186,7 +223,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             JSONObject jo = new JSONObject(Tools.read(conn.getInputStream()));
             msRefreshToken = jo.getString("refresh_token");
             conn.disconnect();
-            Log.i("MicrosoftLogin", "Access Token = " + jo.getString("access_token"));
+            Log.i("MicrosoftLogin", "OAuth token acquired");
             return jo.getString("access_token");
         } else {
             throw getResponseThrowable(conn);
@@ -216,7 +253,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
         if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
             JSONObject jo = new JSONObject(Tools.read(conn.getInputStream()));
             conn.disconnect();
-            Log.i("MicrosoftLogin", "Xbl Token = " + jo.getString("Token"));
+            Log.i("MicrosoftLogin", "XBL token acquired");
             return jo.getString("Token");
         } else {
             throw getResponseThrowable(conn);
@@ -236,10 +273,8 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
         data.put("TokenType", "JWT");
 
         String req = data.toString();
-        Log.i("MicroAuth", req);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         setCommonProperties(conn, req);
-        Log.i("MicroAuth", conn.getRequestMethod());
         conn.connect();
 
         try (OutputStream wr = conn.getOutputStream()) {
@@ -251,7 +286,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             String uhs = jo.getJSONObject("DisplayClaims").getJSONArray("xui").getJSONObject(0).getString("uhs");
             String token = jo.getString("Token");
             conn.disconnect();
-            Log.i("MicrosoftLogin", "Xbl Xsts = " + token + "; Uhs = " + uhs);
+            Log.i("MicrosoftLogin", "XSTS token acquired");
             return new String[]{uhs, token};
         } else if (conn.getResponseCode() == 401) {
             String responseContents = Tools.read(conn.getErrorStream());
@@ -283,12 +318,14 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
         }
 
         if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
-            expiresAt = System.currentTimeMillis() + 86400000;
             JSONObject jo = new JSONObject(Tools.read(conn.getInputStream()));
             conn.disconnect();
-            Log.i("MicrosoftLogin", "MC token: " + jo.getString("access_token"));
+            long expiresIn = jo.optLong("expires_in", 86400L);
+            if (expiresIn <= 0 || expiresIn > 86400L) expiresIn = 86400L;
+            expiresAt = System.currentTimeMillis() + expiresIn * 1000L;
             mcToken = jo.getString("access_token");
-            return jo.getString("access_token");
+            Log.i("MicrosoftLogin", "MC access token acquired");
+            return mcToken;
         } else {
             throw getResponseThrowable(conn);
         }
@@ -309,7 +346,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
                 String s = Tools.read(conn.getInputStream());
                 conn.disconnect();
-                Log.i("MicrosoftLogin", "profile:" + s);
+                Log.i("MicrosoftLogin", "Profile verified");
                 JSONObject jsonObject = new JSONObject(s);
                 String name = jsonObject.optString("name", null);
                 String uuid = jsonObject.optString("id", null);

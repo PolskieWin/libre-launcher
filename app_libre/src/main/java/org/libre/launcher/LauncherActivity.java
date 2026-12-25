@@ -37,6 +37,7 @@ import androidx.fragment.app.FragmentManager;
 import com.kdt.mcgui.LauncherWallpaperView;
 import com.kdt.mcgui.ProgressLayout;
 
+import org.libre.launcher.authenticator.AuthGuard;
 import org.libre.launcher.authenticator.AuthType;
 import org.libre.launcher.authenticator.accounts.Account;
 import org.libre.launcher.authenticator.accounts.Accounts;
@@ -160,16 +161,7 @@ public class LauncherActivity extends BaseActivity {
         }
 
         Account currentAccount = Accounts.getCurrent();
-        boolean hasToken = currentAccount != null && (
-                (currentAccount.accessToken != null && !currentAccount.accessToken.equals("0") && !currentAccount.accessToken.trim().isEmpty())
-                || (currentAccount.refreshToken != null && !currentAccount.refreshToken.equals("0") && !currentAccount.refreshToken.trim().isEmpty())
-        );
-        boolean hasValidProfile = currentAccount != null
-                && currentAccount.username != null && !currentAccount.username.trim().isEmpty()
-                && !currentAccount.username.equals("0") && !currentAccount.username.equals("Steve") && !currentAccount.username.equals("Demo.Player")
-                && currentAccount.profileId != null && !currentAccount.profileId.trim().isEmpty()
-                && !currentAccount.profileId.equals("00000000-0000-0000-0000-000000000000");
-        if(currentAccount == null || currentAccount.authType != AuthType.MICROSOFT || !currentAccount.isMicrosoft || !hasToken || !hasValidProfile){
+        if (!AuthGuard.isAccountValid(currentAccount)) {
             Toast.makeText(this, R.string.ms_auth_required_launch, Toast.LENGTH_LONG).show();
             ExtraCore.setValue(ExtraConstants.SELECT_AUTH_METHOD, true);
             return false;

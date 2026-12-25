@@ -404,18 +404,15 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            ### Added
-            - **Native Rust Controls Schema & Converters (`liblibre_controls.so`)**: Pure-`std` Rust controls layout schema with Pojav and Zalith layout converters, JNI/Java bindings (`LibreControls`, `LayoutConverter`), and offline unit tests.
-            - **Hold-to-Lock Draggable Menu Button (`DrawerPullButton`)**: Replaced the fixed cogwheel with a `44dp × 44dp` draggable Material 3 Expressive menu button; tap opens the menu, drag repositions with persisted coordinates, and hold (~500 ms) toggles Locked/Unlocked with haptic feedback, padlock badge, and toast.
-            - **Material 3 Expressive Sliders (`M3ExpressiveSlider`)**: Unified custom M3 Expressive slider styling across launcher settings and control editor seekbars.
-            - **Upgraded Built-in File Explorer**: Single-column list layout default, clean 4-item toolbar, overflow menu, item count pluralization, and file management actions.
-            - **LibreGL Backend Option & Force Backend Toggle**: Experimental LibreGL fast-path backend inside LibreMobile alongside Mesa Zink Kopper and MobileGlues, plus a Force Backend override toggle.
-            - **Home-Screen Widgets**: Reworked Quick Launch and Time Played widgets with tonal cards, pill badges, and live theme sync.
+            ### Security & Added
+            - **Native C99 + Java Auth Hardening (`auth_guard.c` / `AuthGuard` in `libmojort.so`)**: Pure-C99 SHA-256 & HMAC-SHA256 account sealing with per-install CSPRNG key (`0600`), strict Minecraft JWT validation (`header.payload.sig`, non-`none` `alg`, `>=32 B` signature, `exp`/`nbf`, `xuid`/`yggt`/`auth`/`pfd`), username/UUID checks, and single-use 120s launch tickets verified in `jre_launcher.c` before `JNI_CreateJavaVM`.
+            - **JVM Agent & Auth-Host Filtering**: Blocks `-agentlib:`, `-agentpath:`, `-Dminecraft.api.*`, `-Dyggdrasil.*`, `-Dauthlib*`, and unauthorized `-javaagent:` (including `authlib-injector`) in both `JavaRunner` and native `jre_launcher.c`.
+            - **Pre-Launch Session Refresh & Legacy Upgrade**: Automatically refreshes expired or unsealed Microsoft sessions (`refreshAccountBlocking`), re-verifies ownership/profile, uses `expires_in`, and writes HMAC `integrityTag`.
+            - **Token Redaction & System-CA-Only TLS**: Redacts OAuth/XBL/XSTS/MC tokens and `--accessToken`/`--session` from logs; locks `netconfig.xml` to system CAs only.
+            - **Repository Policy (`AGENTS.md`)**: Documents anti-piracy and anti-low-effort-reskin policy.
 
-            ### Fixed
-            - **Touch Click Offset (~5 cm) on LibreGL & LibreMobile (Normal + Alternate Surface)**: Recreates `EGLSurface` on resize (`surfaceUpdated`), queries authoritative `eglQuerySurface(EGL_WIDTH / EGL_HEIGHT)` dimensions, delivers deferred GLFW window/framebuffer callbacks, fixes `FLAG_MOUSE_POS`/`FLAG_APP_FOCUS` bit-shift typo, adds lock-free `GLFW.nativeGetWindowSizePacked()` sync in `GameView`, clamps cursor before UI draw, stops double-scaling in surface providers, and guards `options.txt` against `0×0`.
-            - **Control Editor Properties Drawer & Stray Handles**: Full-height scrollable drawer with docked `DELETE` / `CLONE` / `+ SUB` header actions, weighted ConstraintLayout chains, `44dp` seekbars without thumb clipping, no duplicate floating pills or stray handles on deselect/remove, bounds-clamped resize handle with `24dp` min size, and fixed Y-clamp.
-            - **3D Skin & Cape Preview (`PlayerPreviewView`)**: Restored crisp native-resolution hardware-Canvas previewer (reverted blurry low-resolution software Z-buffer).
+            ### Removed
+            - **Dead Non-Microsoft Auth Code**: Removed `AuthType.ELY_BY`, `AuthType.LOCAL`, `ElyByBackgroundLogin`, `ElyByLoginFragment`, `LocalLoginFragment`, `fragment_local_login.xml`, `button_local_authentication`, and `DownloadUtils.pingInjectorUrl`.
 
             Full changelog: https://polskiewin.github.io/changelog/
             Commit: ${{ github.sha }}

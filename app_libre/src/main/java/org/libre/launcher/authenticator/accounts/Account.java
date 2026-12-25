@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory;
 import android.util.Log;
 
 import org.libre.launcher.Tools;
+import org.libre.launcher.authenticator.AuthGuard;
 import org.libre.launcher.authenticator.AuthType;
 import org.libre.launcher.utils.FileUtils;
 import org.libre.launcher.utils.JSONUtils;
@@ -33,6 +34,7 @@ public class Account {
     public String msaRefreshToken;
     public String xuid;
     public long expiresAt;
+    public String integrityTag;
     private transient Bitmap mFaceCache;
 
     protected Account() {}
@@ -73,7 +75,7 @@ public class Account {
      * for a while, so downloading it again right after an upload would still give the old head.
      */
     public void updateSkinFace(byte[] skinPng) {
-        if(authType.skinUrl == null && authType != AuthType.LOCAL) return;
+        if(authType.skinUrl == null) return;
         Bitmap skinBitmap = BitmapFactory.decodeByteArray(skinPng, 0, skinPng.length);
         if(skinBitmap == null) return;
         Bitmap skinFace = new SkinHeadRenderer().render(100, skinBitmap);
@@ -88,7 +90,7 @@ public class Account {
     }
 
     public boolean isLocal(){
-        return accessToken == null || accessToken.equals("0") || authType != AuthType.MICROSOFT;
+        return !AuthGuard.isAccountValid(this);
     }
 
     @Deprecated
@@ -123,7 +125,7 @@ public class Account {
      }
 
     public Bitmap getSkinFace(){
-        if(isLocal() && authType != AuthType.LOCAL) return null;
+        if(isLocal()) return null;
         File skinFaceFile = getSkinFaceFile();
         if(!skinFaceFile.exists()) return null;
         if(mFaceCache == null) {
@@ -140,8 +142,6 @@ public class Account {
     }
 
     private File getSkinFaceFile() {
-        // Local accounts all share the same empty profile id, so the name tells them apart
-        String id = authType == AuthType.LOCAL ? username : profileId;
-        return new File(Tools.DIR_CACHE,  "skin-face-" + id +"-"+authType.name() + ".webp");
+        return new File(Tools.DIR_CACHE, "skin-face-" + profileId + "-" + authType.name() + ".webp");
     }
 }

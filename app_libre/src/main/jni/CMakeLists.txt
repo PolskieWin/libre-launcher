@@ -70,6 +70,7 @@ add_library(mojort SHARED
         jvm_hooks/java_exec_hooks.c
         jvm_hooks/lwjgl_dlopen_hook.c
         jre_launcher/jre_launcher.c
+        jre_launcher/auth_guard.c
         jre_launcher/native_library_hook.c
         jre_launcher/elf_hinter.c
         jre_launcher/abort_wait.c

@@ -3,6 +3,7 @@ package org.libre.launcher.authenticator.accounts;
 import android.util.Log;
 
 import org.libre.launcher.Tools;
+import org.libre.launcher.authenticator.AuthGuard;
 import org.libre.launcher.authenticator.AuthType;
 import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.utils.FileUtils;
@@ -75,20 +76,10 @@ public class Accounts {
 				acc.refreshToken = "0";
 			}
 		}
-		if (acc.authType == null) {
-			acc.authType = acc.isMicrosoft ? AuthType.MICROSOFT : AuthType.LOCAL;
+		if (acc.authType != AuthType.MICROSOFT || !acc.isMicrosoft) {
+			return null;
 		}
-		if (acc.authType == AuthType.MICROSOFT || acc.isMicrosoft) {
-			acc.authType = AuthType.MICROSOFT;
-			acc.isMicrosoft = true;
-		}
-		boolean hasValidToken = (acc.accessToken != null && !acc.accessToken.equals("0") && !acc.accessToken.trim().isEmpty())
-				|| (acc.refreshToken != null && !acc.refreshToken.equals("0") && !acc.refreshToken.trim().isEmpty());
-		boolean hasValidProfile = acc.username != null && !acc.username.trim().isEmpty()
-				&& !acc.username.equals("0") && !acc.username.equals("Steve") && !acc.username.equals("Demo.Player")
-				&& acc.profileId != null && !acc.profileId.trim().isEmpty()
-				&& !acc.profileId.equals("00000000-0000-0000-0000-000000000000");
-		if (acc.authType != AuthType.MICROSOFT || !acc.isMicrosoft || !hasValidToken || !hasValidProfile) {
+		if (!AuthGuard.isAccountValid(acc)) {
 			return null;
 		}
 		return acc;

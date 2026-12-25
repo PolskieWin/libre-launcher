@@ -1,0 +1,6 @@
+- Hardened Microsoft auth in native C (libmojort.so) + Java before JVM boot.
+- Added per-install HMAC-SHA256 account sealing, MC JWT validation & single-use launch tickets.
+- Blocked unauthorized JVM agents (authlib-injector) and auth host overrides.
+- Auto-refreshes expired/legacy MS sessions and redacts tokens from logs.
+- Removed dead offline/Ely.by auth code; restricted netconfig.xml to system CAs.
+- Added AGENTS.md anti-piracy/anti-reskin policy.
