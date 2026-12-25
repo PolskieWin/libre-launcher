@@ -36,9 +36,10 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
         backendPref.entries = arrayOf(
             getString(R.string.lm_backend_auto),
             getString(R.string.lm_backend_zink),
+            getString(R.string.lm_backend_mobileglues),
             getString(R.string.lm_backend_libregl),
         )
-        backendPref.entryValues = arrayOf("auto", "zink", "libregl")
+        backendPref.entryValues = arrayOf("auto", "zink", "mobileglues", "libregl")
 
         val glVersionPref = requirePreference(
             LauncherPreferences.PREF_KEY_LM_GL_VERSION,
@@ -88,6 +89,8 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
     }
 
     private fun syncFromPreferences() {
+        findPreference<SwitchPreferenceCompat>(LauncherPreferences.PREF_KEY_LM_FORCE_BACKEND)?.isChecked =
+            LauncherPreferences.PREF_LM_FORCE_BACKEND
         findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_BACKEND)?.value =
             LauncherPreferences.PREF_LM_BACKEND
         findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_GL_VERSION)?.value =
@@ -108,6 +111,21 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
     private fun updateDynamicSummaries() {
         val scalePercent = (LauncherPreferences.PREF_SCALE_FACTOR * 100f).roundToInt()
         val fsr1Enabled = LauncherPreferences.PREF_LM_FSR1
+        val forceBackend = LauncherPreferences.PREF_LM_FORCE_BACKEND
+        val backendPref = findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_BACKEND)
+        val backendLabel = when (LauncherPreferences.PREF_LM_BACKEND) {
+            "zink" -> getString(R.string.lm_backend_zink)
+            "mobileglues" -> getString(R.string.lm_backend_mobileglues)
+            "libregl" -> getString(R.string.lm_backend_libregl)
+            else -> getString(R.string.lm_backend_auto)
+        }
+        findPreference<SwitchPreferenceCompat>(LauncherPreferences.PREF_KEY_LM_FORCE_BACKEND)?.summary =
+            if (forceBackend && LauncherPreferences.PREF_LM_BACKEND != "auto") {
+                getString(R.string.lm_force_backend_summary_on, backendLabel)
+            } else {
+                getString(R.string.lm_force_backend_summary_off)
+            }
+        backendPref?.isEnabled = true
 
         findPreference<SwitchPreferenceCompat>(LauncherPreferences.PREF_KEY_LM_FSR1)?.summary = when {
             !fsr1Enabled -> getString(R.string.lm_fsr1_summary_off)

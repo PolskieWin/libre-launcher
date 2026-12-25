@@ -79,6 +79,10 @@ pub struct RenderEnvRequest {
     #[serde(default)]
     pub backend: String,
     #[serde(default)]
+    pub force_backend: bool,
+    #[serde(default)]
+    pub mg_dir_path: Option<String>,
+    #[serde(default)]
     pub shader_cache_dir: Option<String>,
     #[serde(default)]
     pub compat_env: BTreeMap<String, String>,
@@ -137,7 +141,11 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
     let mut set = BTreeMap::new();
     let mut remove = BTreeSet::new();
 
-    let direct_vulkan = req.has_vulkan_mod
+    let backend = req.backend.trim().to_ascii_lowercase();
+    let explicit_backend = matches!(backend.as_str(), "zink" | "mobileglues" | "libregl");
+    let force_active = req.force_backend && explicit_backend;
+
+    let detected_direct_vulkan = req.has_vulkan_mod
         || req.native_vulkan_mode
         || req
             .compat_env
@@ -149,6 +157,7 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
             .get("LIBRE_VULKANMOD_ACTIVE")
             .map(|v| v == "1")
             .unwrap_or(false);
+    let direct_vulkan = !force_active && detected_direct_vulkan;
 
     let trimmed_ver = req.gl_version_override.trim();
     let gl_version_override = if trimmed_ver.is_empty() {
@@ -228,8 +237,14 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         if req.force_vsync { "1" } else { "0" }.to_string(),
     );
 
-    let backend = req.backend.trim().to_ascii_lowercase();
     let use_libregl = !direct_vulkan && backend == "libregl";
+    let use_mobileglues = !direct_vulkan && backend == "mobileglues";
+    let skip_mesa_zink = direct_vulkan || use_libregl || use_mobileglues;
+    if force_active {
+        put_env(&mut set, &mut remove, "LIBREMOBILE_FORCE_BACKEND", "1".to_string());
+    } else {
+        del_env(&mut set, &mut remove, "LIBREMOBILE_FORCE_BACKEND");
+    }
     let gpu_family = if req.is_adreno {
         "adreno"
     } else if req.is_mali {
@@ -248,6 +263,21 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         }
         del_env(&mut set, &mut remove, "LIBREGL_ACTIVE");
         strip_mesa_and_zink_env(&mut set, &mut remove);
+    } else if use_mobileglues {
+        del_env(&mut set, &mut remove, "LIBRE_GRAPHICS_API");
+        del_env(&mut set, &mut remove, "LIBRE_VULKANMOD_ACTIVE");
+        del_env(&mut set, &mut remove, "LIBRE_VULKANMOD_ICD_BYPASS");
+        del_env(&mut set, &mut remove, "LIBREGL_ACTIVE");
+        strip_mesa_and_zink_env(&mut set, &mut remove);
+        put_env(&mut set, &mut remove, "LIBREMOBILE_BACKEND", "mobileglues".to_string());
+        if let Some(mg_dir) = req.mg_dir_path.as_deref() {
+            if !mg_dir.is_empty() {
+                put_env(&mut set, &mut remove, "MG_DIR_PATH", mg_dir.to_string());
+            }
+        }
+        if req.is_mali || (req.capability_mask & req.mask_fbo_blit_fallback) == 0 {
+            put_env(&mut set, &mut remove, "LIBGL_NOERROR", "1".to_string());
+        }
     } else if use_libregl {
         del_env(&mut set, &mut remove, "LIBRE_GRAPHICS_API");
         del_env(&mut set, &mut remove, "LIBRE_VULKANMOD_ACTIVE");
@@ -334,7 +364,7 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         } else {
             del_env(&mut set, &mut remove, "TU_DEBUG");
         }
-        if !direct_vulkan && !use_libregl {
+        if !skip_mesa_zink {
             put_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE", present_mode.to_string());
         } else {
             del_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE");
@@ -343,7 +373,7 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
     } else if req.is_mali {
         del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
         del_env(&mut set, &mut remove, "TU_DEBUG");
-        if !direct_vulkan && !use_libregl {
+        if !skip_mesa_zink {
             put_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE", present_mode.to_string());
             put_env(&mut set, &mut remove, "ZINK_DEBUG", "compact".to_string());
         } else {
@@ -355,7 +385,7 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         del_env(&mut set, &mut remove, "TU_DEBUG");
         del_env(&mut set, &mut remove, "ZINK_DEBUG");
         del_env(&mut set, &mut remove, "RADV_DEBUG");
-        if !direct_vulkan && !use_libregl {
+        if !skip_mesa_zink {
             put_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE", present_mode.to_string());
         } else {
             del_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE");
@@ -363,14 +393,14 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
     } else {
         del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
         del_env(&mut set, &mut remove, "TU_DEBUG");
-        if !direct_vulkan && !use_libregl {
+        if !skip_mesa_zink {
             put_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE", present_mode.to_string());
         } else {
             del_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE");
         }
     }
 
-    if !direct_vulkan && !use_libregl {
+    if !skip_mesa_zink {
         if let Some(dir) = req.shader_cache_dir.as_deref() {
             if !dir.is_empty() {
                 let cache_size = if req.is_xclipse { "1024M" } else { "512M" };
@@ -386,13 +416,14 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         put_env(&mut set, &mut remove, k, v.clone());
     }
 
-    if direct_vulkan {
+    if skip_mesa_zink {
         strip_mesa_and_zink_env(&mut set, &mut remove);
-    } else if use_libregl {
-        strip_mesa_and_zink_env(&mut set, &mut remove);
+        if use_mobileglues && (req.is_mali || (req.capability_mask & req.mask_fbo_blit_fallback) == 0) {
+            put_env(&mut set, &mut remove, "LIBGL_NOERROR", "1".to_string());
+        }
     }
 
-    if !direct_vulkan && !use_libregl {
+    if !skip_mesa_zink {
         if let Some(glsl_ver) = glsl_version_for_override(gl_version_override) {
             put_env(&mut set, &mut remove, "MESA_GL_VERSION_OVERRIDE", gl_version_override.to_string());
             put_env(&mut set, &mut remove, "MESA_GLSL_VERSION_OVERRIDE", glsl_ver.to_string());
@@ -419,7 +450,7 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         }
     }
 
-    if !direct_vulkan && !use_libregl && !req.single_file_cache {
+    if !skip_mesa_zink && !req.single_file_cache {
         apply_cache_env(&mut set, &mut remove, false);
     }
 
@@ -524,6 +555,8 @@ mod tests {
             freedreno_sysmem: true,
             tu_debug_nobin: false,
             backend: "auto".to_string(),
+            force_backend: false,
+            mg_dir_path: Some("/data/MobileGlues".to_string()),
             shader_cache_dir: Some("/cache/libre_shaders".to_string()),
             compat_env: BTreeMap::new(),
         }
@@ -668,5 +701,50 @@ mod tests {
         let plan = plan_libre_mobile_env(&req);
         assert!(plan.direct_vulkan);
         assert!(!plan.set.contains_key("LIBREGL_ACTIVE"));
+    }
+
+    #[test]
+    fn forced_mobileglues_overrides_vulkanmod_and_strips_mesa() {
+        let mut req = base_req();
+        req.backend = "mobileglues".to_string();
+        req.force_backend = true;
+        req.has_vulkan_mod = true;
+        req.is_adreno = false;
+        req.is_mali = true;
+        let plan = plan_libre_mobile_env(&req);
+        assert!(!plan.direct_vulkan);
+        assert_eq!(plan.set.get("LIBREMOBILE_FORCE_BACKEND").map(String::as_str), Some("1"));
+        assert_eq!(plan.set.get("LIBREMOBILE_BACKEND").map(String::as_str), Some("mobileglues"));
+        assert_eq!(plan.set.get("MG_DIR_PATH").map(String::as_str), Some("/data/MobileGlues"));
+        assert_eq!(plan.set.get("LIBGL_NOERROR").map(String::as_str), Some("1"));
+        assert!(!plan.set.contains_key("MESA_LOADER_DRIVER_OVERRIDE"));
+        assert!(!plan.set.contains_key("ZINK_DEBUG"));
+        assert!(!plan.set.contains_key("LIBREGL_ACTIVE"));
+    }
+
+    #[test]
+    fn forced_libregl_overrides_vulkanmod() {
+        let mut req = base_req();
+        req.backend = "libregl".to_string();
+        req.force_backend = true;
+        req.has_vulkan_mod = true;
+        let plan = plan_libre_mobile_env(&req);
+        assert!(!plan.direct_vulkan);
+        assert_eq!(plan.set.get("LIBREMOBILE_FORCE_BACKEND").map(String::as_str), Some("1"));
+        assert_eq!(plan.set.get("LIBREMOBILE_BACKEND").map(String::as_str), Some("libregl"));
+        assert_eq!(plan.set.get("LIBREGL_ACTIVE").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn forced_zink_overrides_native_vulkan_mode() {
+        let mut req = base_req();
+        req.backend = "zink".to_string();
+        req.force_backend = true;
+        req.native_vulkan_mode = true;
+        let plan = plan_libre_mobile_env(&req);
+        assert!(!plan.direct_vulkan);
+        assert_eq!(plan.set.get("LIBREMOBILE_FORCE_BACKEND").map(String::as_str), Some("1"));
+        assert_eq!(plan.set.get("LIBREMOBILE_BACKEND").map(String::as_str), Some("zink"));
+        assert_eq!(plan.set.get("MESA_LOADER_DRIVER_OVERRIDE").map(String::as_str), Some("zink"));
     }
 }

@@ -29,6 +29,7 @@ public class LauncherPreferences {
     public static final String PREF_KEY_CURRENT_INSTANCE = "currentInstance";
     public static final String PREF_KEY_SKIP_NOTIFICATION_CHECK = "skipNotificationPermissionCheck";
 
+    public static final String PREF_KEY_LM_FORCE_BACKEND = "libremobile_force_backend";
     public static final String PREF_KEY_LM_BACKEND = "libremobile_backend";
     public static final String PREF_KEY_LM_GL_VERSION = "libremobile_gl_version";
     public static final String PREF_KEY_LM_DISABLE_MULTIDRAW = "libremobile_disable_multidraw";
@@ -99,6 +100,7 @@ public class LauncherPreferences {
     public static boolean PREF_DISABLE_BLOCKLIST = false;
     public static String PREF_VULKAN_DRIVER = null;
 
+    public static boolean PREF_LM_FORCE_BACKEND = false;
     public static String PREF_LM_BACKEND = "auto";
     public static String PREF_LM_GL_VERSION = "auto";
     public static boolean PREF_LM_DISABLE_MULTIDRAW = false;
@@ -194,6 +196,7 @@ public class LauncherPreferences {
         PREF_DISABLE_BLOCKLIST = false;
         PREF_VULKAN_DRIVER = DEFAULT_PREF.getString("customVulkanDriver", null);
 
+        PREF_LM_FORCE_BACKEND = DEFAULT_PREF.getBoolean(PREF_KEY_LM_FORCE_BACKEND, false);
         String lmBackend = DEFAULT_PREF.getString(PREF_KEY_LM_BACKEND, "auto");
         PREF_LM_BACKEND = (lmBackend == null || lmBackend.trim().isEmpty()) ? "auto" : lmBackend.trim();
         String lmGlVersion = DEFAULT_PREF.getString(PREF_KEY_LM_GL_VERSION, "auto");
@@ -326,6 +329,7 @@ public class LauncherPreferences {
     }
 
     public static void resetLibreMobileDefaults() {
+        PREF_LM_FORCE_BACKEND = false;
         PREF_LM_BACKEND = "auto";
         PREF_LM_GL_VERSION = "auto";
         PREF_LM_DISABLE_MULTIDRAW = false;
@@ -335,6 +339,7 @@ public class LauncherPreferences {
         PREF_LM_SINGLE_FILE_CACHE = true;
         if (DEFAULT_PREF != null) {
             DEFAULT_PREF.edit()
+                    .putBoolean(PREF_KEY_LM_FORCE_BACKEND, PREF_LM_FORCE_BACKEND)
                     .putString(PREF_KEY_LM_BACKEND, PREF_LM_BACKEND)
                     .putString(PREF_KEY_LM_GL_VERSION, PREF_LM_GL_VERSION)
                     .putBoolean(PREF_KEY_LM_DISABLE_MULTIDRAW, PREF_LM_DISABLE_MULTIDRAW)

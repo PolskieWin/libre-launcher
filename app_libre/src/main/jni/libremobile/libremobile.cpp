@@ -2650,7 +2650,29 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
     const char* present_mode = vsync_forced ? "fifo" : "mailbox";
-    bool direct_vk = is_direct_vulkan_env();
+    const char* backend_env = getenv("LIBREMOBILE_BACKEND");
+    const char* force_backend_env = getenv("LIBREMOBILE_FORCE_BACKEND");
+    bool backend_forced = force_backend_env && strcmp(force_backend_env, "1") == 0;
+    bool use_mobileglues = backend_env && strcasecmp(backend_env, "mobileglues") == 0;
+    bool use_libregl_req = backend_env && strcasecmp(backend_env, "libregl") == 0;
+    bool use_zink_req = backend_env && strcasecmp(backend_env, "zink") == 0;
+    bool force_override_vk = backend_forced && (use_mobileglues || use_libregl_req || use_zink_req);
+    bool direct_vk = !force_override_vk && is_direct_vulkan_env();
+
+    if (use_mobileglues) {
+        if (backend_forced) {
+            LOGI("Forcing LibreMobile backend: mobileglues");
+        } else {
+            LOGI("Using LibreMobile backend: mobileglues");
+        }
+        unsetenv("FD_DEV_FEATURES");
+        unsetenv("TU_DEBUG");
+        unsetenv("ZINK_DEBUG");
+        unsetenv("RADV_DEBUG");
+        unsetenv("MESA_VK_WSI_PRESENT_MODE");
+        libre_gl_backend_shutdown();
+        return JNI_TRUE;
+    }
 
     if (isAdreno) {
         s_is_adreno_gpu.store(true, std::memory_order_release);
@@ -2659,7 +2681,7 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
 
         LOGI("Configuring %s Snapdragon Turnip profile (7xx/8xx=%d, present=%s)",
              isFlagship ? "Flagship" : "Mid-Range", is7xx8xx, present_mode);
-        if (!direct_vk) {
+        if (!direct_vk && !use_libregl_req) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
@@ -2674,7 +2696,7 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
         LOGI("Configuring MediaTek / ARM Mali-Immortalis profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        if (!direct_vk) {
+        if (!direct_vk && !use_libregl_req) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
             setenv("ZINK_DEBUG", "compact", 0);
         } else {
@@ -2688,7 +2710,7 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
         unsetenv("TU_DEBUG");
         unsetenv("ZINK_DEBUG");
         unsetenv("RADV_DEBUG");
-        if (!direct_vk) {
+        if (!direct_vk && !use_libregl_req) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
@@ -2696,16 +2718,18 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     } else {
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        if (!direct_vk) {
+        if (!direct_vk && !use_libregl_req) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
         }
     }
 
-    const char* backend_env = getenv("LIBREMOBILE_BACKEND");
-    bool use_libregl = !direct_vk && backend_env && strcasecmp(backend_env, "libregl") == 0;
+    bool use_libregl = !direct_vk && use_libregl_req;
     if (use_libregl) {
+        if (backend_forced) {
+            LOGI("Forcing LibreMobile backend: libregl");
+        }
         const char* disable_mdi_env = getenv("LIBREGL_DISABLE_MULTIDRAW");
         bool disable_mdi = disable_mdi_env && strcmp(disable_mdi_env, "1") == 0;
         const char* ver_override = getenv("LIBREGL_GL_VERSION");

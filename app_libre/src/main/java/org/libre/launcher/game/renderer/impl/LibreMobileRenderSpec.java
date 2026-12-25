@@ -63,7 +63,18 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         this.mHasVulkanMod = hasVulkanMod;
     }
 
+    private String getSelectedBackend() {
+        String b = LauncherPreferences.PREF_LM_BACKEND;
+        return (b == null || b.trim().isEmpty()) ? "auto" : b.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private boolean isBackendForced() {
+        String b = getSelectedBackend();
+        return LauncherPreferences.PREF_LM_FORCE_BACKEND && !"auto".equals(b);
+    }
+
     private boolean isDirectVulkanMode() {
+        if (isBackendForced()) return false;
         return mHasVulkanMod
                 || mNativeVulkanMode
                 || (mCompatEnvVars != null
@@ -142,11 +153,20 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             req.put("hasVulkanMod", mHasVulkanMod);
             req.put("freedrenoSysmem", LauncherPreferences.PREF_FREEDRENO_SYSMEM);
             req.put("tuDebugNobin", LauncherPreferences.PREF_TU_DEBUG_NOBIN);
-            req.put("backend", LauncherPreferences.PREF_LM_BACKEND == null ? "auto" : LauncherPreferences.PREF_LM_BACKEND);
+            String selectedBackend = getSelectedBackend();
+            req.put("backend", selectedBackend);
+            req.put("forceBackend", LauncherPreferences.PREF_LM_FORCE_BACKEND);
+            if (Tools.DIR_DATA != null) {
+                req.put("mgDirPath", Tools.DIR_DATA + "/MobileGlues");
+            }
             if (!shaderCachePath.isEmpty()) {
                 req.put("shaderCacheDir", shaderCachePath);
             }
             req.put("compatEnv", compatJson);
+
+            if ("mobileglues".equals(selectedBackend) && isMali) {
+                org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(context);
+            }
 
             String rawPlan = RustManifestParser.planLibreMobileEnvJson(req.toString());
             JSONObject plan = new JSONObject(rawPlan);
@@ -248,9 +268,28 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         if (System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
             MojoExec.preloadVulkan();
         }
-        if (isDirectVulkanMode()) {
+        String selectedBackend = getSelectedBackend();
+        boolean forced = isBackendForced();
+        if (!forced && isDirectVulkanMode()) {
             Log.i("LibreMobile", "Direct Vulkan / VulkanMod passthrough active: skipping libEGL_mesa.so preload");
             return true;
+        }
+        if ("mobileglues".equals(selectedBackend)) {
+            if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libmobileglues.so").exists()) {
+                Log.i("LibreMobile", "Loading MobileGlues backend (forced=" + forced + ")");
+                return MojoExec.prepareEgl("libmobileglues.so", false, true, 3);
+            }
+            Log.w("LibreMobile", "libmobileglues.so missing, falling back to Mesa");
+        }
+        if ("libregl".equals(selectedBackend)) {
+            if (hasMesa()) {
+                Log.i("LibreMobile", "Loading LibreGL backend on Mesa EGL (forced=" + forced + ")");
+                return super.setupRenderer();
+            }
+            if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libmobileglues.so").exists()) {
+                Log.w("LibreMobile", "libEGL_mesa.so missing, falling back LibreGL to libmobileglues.so");
+                return MojoExec.prepareEgl("libmobileglues.so", false, true, 3);
+            }
         }
         return super.setupRenderer();
     }

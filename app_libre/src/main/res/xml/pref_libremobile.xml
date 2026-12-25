@@ -5,6 +5,14 @@
     <org.libre.launcher.prefs.BackButtonPreference />
 
     <PreferenceCategory android:title="@string/lm_group_rendering">
+        <androidx.preference.SwitchPreferenceCompat
+            android:widgetLayout="@layout/preference_widget_material_switch"
+            android:key="libremobile_force_backend"
+            android:title="@string/lm_force_backend_title"
+            android:summary="@string/lm_force_backend_summary_off"
+            android:icon="@drawable/ic_px_mg_version"
+            android:defaultValue="false" />
+
         <androidx.preference.ListPreference
             android:key="libremobile_backend"
             android:title="@string/lm_backend_title"
