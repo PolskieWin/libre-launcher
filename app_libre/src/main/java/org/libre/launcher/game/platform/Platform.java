@@ -226,8 +226,8 @@ public class Platform {
      *
      */
     public static void sendCursorPosition() {
-        if(mCursorImplementor != null) mCursorImplementor.onCursorPosition();
         if (!isGrabbing) clampCursorPosition();
+        if(mCursorImplementor != null) mCursorImplementor.onCursorPosition();
         PLATFORM.sendMousePosition(Math.floor(Platform.cursorX), Math.floor(Platform.cursorY), isGrabbing);
     }
 

@@ -30,7 +30,7 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
             mSurfaceView.getHolder().setFixedSize(windowWidth, windowHeight);
     }
 
-    private static class CallbackAdapter implements SurfaceHolder.Callback {
+    private class CallbackAdapter implements SurfaceHolder.Callback {
         private final SurfaceCallback mCallback;
         private int mLastRequestedW = 0;
         private int mLastRequestedH = 0;
@@ -47,7 +47,9 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
                     surface.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
                 } catch (Throwable ignored) {}
             }
-            mCallback.onPrepareSurfaceSize(width, height);
+            int vw = (mSurfaceView != null && mSurfaceView.getWidth() > 0) ? mSurfaceView.getWidth() : width;
+            int vh = (mSurfaceView != null && mSurfaceView.getHeight() > 0) ? mSurfaceView.getHeight() : height;
+            mCallback.onPrepareSurfaceSize(vw, vh);
             if (windowWidth > 0 && windowHeight > 0 && (width != windowWidth || height != windowHeight)) {
                 if (mLastRequestedW != windowWidth || mLastRequestedH != windowHeight) {
                     mLastRequestedW = windowWidth;
@@ -59,7 +61,7 @@ public class SurfaceViewSurfaceProvider implements SurfaceProvider {
             }
             mLastRequestedW = 0;
             mLastRequestedH = 0;
-            mCallback.onSurfaceResized(width, height);
+            mCallback.onSurfaceResized(vw, vh);
         }
 
         @Override

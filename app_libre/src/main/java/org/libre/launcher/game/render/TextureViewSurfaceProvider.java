@@ -82,7 +82,7 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
             if (windowWidth > 0 && windowHeight > 0) {
                 surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
             }
-            mCallback.onSurfaceResized(windowWidth, windowHeight);
+            mCallback.onSurfaceResized(i, i1);
             mTextureView.post(() -> {
                 if (mTextureView == null) return;
                 mTextureView.setTransform(null);

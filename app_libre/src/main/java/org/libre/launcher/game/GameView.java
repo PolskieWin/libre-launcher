@@ -203,9 +203,18 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
             syncActualSurfaceDimensions();
         }
         if (org.libre.launcher.input.TouchBridge.isEnabled()) {
+            float surfLeft = mSurface != null ? mSurface.getX() : 0f;
+            float surfTop = mSurface != null ? mSurface.getY() : 0f;
             int surfW = (mSurface != null && mSurface.getWidth() > 0) ? mSurface.getWidth() : getWidth();
             int surfH = (mSurface != null && mSurface.getHeight() > 0) ? mSurface.getHeight() : getHeight();
-            org.libre.launcher.input.TouchBridge.pushMotionEvent(e, surfW, surfH, windowWidth, windowHeight);
+            if (surfLeft != 0f || surfTop != 0f) {
+                MotionEvent shifted = MotionEvent.obtain(e);
+                shifted.offsetLocation(-surfLeft, -surfTop);
+                org.libre.launcher.input.TouchBridge.pushMotionEvent(shifted, surfW, surfH, windowWidth, windowHeight);
+                shifted.recycle();
+            } else {
+                org.libre.launcher.input.TouchBridge.pushMotionEvent(e, surfW, surfH, windowWidth, windowHeight);
+            }
         }
         if (mIngameProcessor == null || mInGUIProcessor == null) return true;
         boolean ret = mCurrentTouchProcessor.processTouchEvent(e);
@@ -384,8 +393,20 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
 
         int[] glfwDims = null;
         try {
-            glfwDims = nativeGetGlfwWindowSize();
+            long packed = git.artdeell.dnbootstrap.glfw.GLFW.nativeGetWindowSizePacked();
+            if (packed != 0L) {
+                int pw = (int) (packed >>> 32);
+                int ph = (int) (packed & 0xFFFFFFFFL);
+                if (pw > 0 && ph > 0) {
+                    glfwDims = new int[] { pw, ph };
+                }
+            }
         } catch (Throwable ignored) {}
+        if (glfwDims == null) {
+            try {
+                glfwDims = nativeGetGlfwWindowSize();
+            } catch (Throwable ignored) {}
+        }
 
         int[] anwDims = null;
         Surface surface = mActiveSurface;
@@ -575,6 +596,18 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
         // Initial size set. Request immedate refresh, otherwise the initial width and height for the game
         // may be broken/unknown.
         refreshSize(true);
+        if (windowWidth <= 0 || windowHeight <= 0) {
+            DisplayMetrics dm = Tools.currentDisplayMetrics;
+            if (dm != null && dm.widthPixels > 0 && dm.heightPixels > 0) {
+                int landW = Math.max(dm.widthPixels, dm.heightPixels);
+                int landH = Math.min(dm.widthPixels, dm.heightPixels);
+                windowWidth = Math.max(320, Tools.getDisplayFriendlyRes(landW, LauncherPreferences.PREF_SCALE_FACTOR));
+                windowHeight = Math.max(240, Tools.getDisplayFriendlyRes(landH, LauncherPreferences.PREF_SCALE_FACTOR));
+                try {
+                    MojoExec.setDisplayParams(windowWidth, windowHeight, windowRate);
+                } catch (UnsatisfiedLinkError ignored) {}
+            }
+        }
 
         //Load Minecraft options:
         MCOptionUtils.set("fullscreen", "false");
