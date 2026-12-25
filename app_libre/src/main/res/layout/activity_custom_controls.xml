@@ -8,41 +8,22 @@
 	android:id="@+id/customctrl_drawerlayout"
 	android:background="?attr/colorSurfaceContainer">
 
-
 	<androidx.constraintlayout.widget.ConstraintLayout
 		android:layout_height="match_parent"
 		android:layout_width="match_parent">
 
-
-		<org.libre.launcher.input.handleview.DrawerPullButton
-			android:id="@+id/drawer_button"
-			android:layout_width="40dp"
-			android:layout_height="20dp"
-			android:padding="6dp"
-			android:elevation="10dp"
-			app:layout_constraintEnd_toEndOf="parent"
-			app:layout_constraintStart_toStartOf="parent"
-			app:layout_constraintTop_toTopOf="parent" />
-
-		<TextView
-			android:layout_width="wrap_content"
-			android:layout_height="wrap_content"
-			android:layout_marginTop="12dp"
-			android:padding="8dp"
-			android:textAppearance="?attr/textAppearanceBodySmall"
-			android:textColor="?attr/colorOnSurfaceVariant"
-			android:text="@string/hint_control_mapping"
-			app:layout_constraintStart_toStartOf="parent"
-			app:layout_constraintEnd_toEndOf="parent"
-			app:layout_constraintHorizontal_bias="0.38"
-			app:layout_constraintTop_toBottomOf="@id/drawer_button" />
-
 		<org.libre.launcher.input.ControlLayout
 			android:id="@+id/customctrl_controllayout"
 			android:layout_width="match_parent"
-			android:layout_height="match_parent">
+			android:layout_height="match_parent" />
 
-		</org.libre.launcher.input.ControlLayout>
+		<org.libre.launcher.input.handleview.DrawerPullButton
+			android:id="@+id/drawer_button"
+			android:layout_width="44dp"
+			android:layout_height="44dp"
+			android:elevation="12dp"
+			app:layout_constraintEnd_toEndOf="parent"
+			app:layout_constraintTop_toTopOf="parent" />
 
 	</androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -60,4 +41,3 @@
 		android:fitsSystemWindows="false" />
 
 </androidx.drawerlayout.widget.DrawerLayout>
-
