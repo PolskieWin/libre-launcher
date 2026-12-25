@@ -59,10 +59,10 @@
 ## Screenshots
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_home.jpg" width="23%" alt="Home Screen">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_settings.jpg" width="23%" alt="Settings Screen">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_skinChangerMenu.jpg" width="23%" alt="Skin Changer">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_homeFolders.jpg" width="23%" alt="Instance Folders">
+  <img src="docs/screenshots/1_home.webp" width="23%" alt="Home Screen">
+  <img src="docs/screenshots/2_settings.webp" width="23%" alt="Settings Screen">
+  <img src="docs/screenshots/3_skinChangerMenu.webp" width="23%" alt="Skin Changer">
+  <img src="docs/screenshots/4_homeFolders.webp" width="23%" alt="Instance Folders">
 </p>
 
 ---
