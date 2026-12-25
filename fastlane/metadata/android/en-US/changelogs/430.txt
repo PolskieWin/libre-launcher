@@ -1,0 +1,6 @@
+- Native Rust controls schema & Pojav/Zalith converters.
+- Draggable hold-to-lock menu button with padlock badge & haptics.
+- M3 Expressive sliders, upgraded File Explorer, LibreGL option & themed widgets.
+- Fixed ~5 cm touch offset on LibreGL/LibreMobile (normal & alternate surfaces).
+- Fixed Control Editor drawer clipping, docked actions & stray handles.
+- Fixed 3D skin & cape clipping and seam flickering.

@@ -7,7 +7,7 @@ on:
       - 'metadata/org.libre.launcher.yml'
       - 'fastlane/**'
       - 'app_libre/build.gradle'
-      - 'libre_controls/**'
+      - 'app_libre/src/main/rust/libre_controls/**'
 
 jobs:
   fdroid-verify:

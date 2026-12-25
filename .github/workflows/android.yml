@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [v3_openjdk]
     tags: ['v*']
   workflow_dispatch:
   pull_request:
@@ -241,7 +241,7 @@ jobs:
           path: |
             /usr/local/lib/android/sdk/ndk/*/sources/third_party/shaderc/libs
             /usr/local/lib/android/sdk/ndk/*/sources/third_party/shaderc/obj
-          key: shaderc-ndk-v3-arm64-${{ runner.os }}-${{ hashFiles('app_libre/src/main/jni/CMakeLists.txt') }}
+          key: shaderc-ndk-v4-${{ runner.os }}-${{ hashFiles('app_libre/src/main/jni/CMakeLists.txt') }}
 
       - name: Pre-build Shaderc Static Libraries
         if: steps.cache-shaderc.outputs.cache-hit != 'true'
@@ -256,7 +256,7 @@ jobs:
               NDK_PROJECT_PATH=. \
               APP_BUILD_SCRIPT=Android.mk \
               APP_STL:=c++_static \
-              APP_ABI="arm64-v8a" \
+              APP_ABI="arm64-v8a armeabi-v7a" \
               APP_PLATFORM=android-23 \
               libshaderc_combined -j$(nproc)
           fi
@@ -264,6 +264,8 @@ jobs:
       - name: Test & build Rust native libraries (libre_controls, libre_downloader, libre_extractor, libre_replay)
         run: |
           set -euo pipefail
+          echo "Running cargo test --offline in app_libre/src/main/rust/libre_controls"
+          (cd app_libre/src/main/rust/libre_controls && cargo test --offline)
           for test_dir in app_libre/src/main/rust/libre-downloader app_libre/src/main/rust/libre-extractor app_libre/src/main/rust/libre-replay; do
             echo "Running cargo test in $test_dir"
             (cd "$test_dir" && cargo test)
@@ -273,8 +275,8 @@ jobs:
             NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
           fi
           TOOLCHAIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          rustup target add aarch64-linux-android
-          mkdir -p app_libre/src/main/jniLibs/arm64-v8a
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          mkdir -p app_libre/src/main/jniLibs/arm64-v8a app_libre/src/main/jniLibs/armeabi-v7a
           export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android23-clang"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar"
@@ -286,15 +288,19 @@ jobs:
           (
             cd app_libre/src/main/rust/libre_controls
             cargo build --release --offline --target aarch64-linux-android
+            cargo build --release --offline --target armv7-linux-androideabi
           )
           cp app_libre/src/main/rust/libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
+          cp app_libre/src/main/rust/libre_controls/target/armv7-linux-androideabi/release/liblibre_controls.so app_libre/src/main/jniLibs/armeabi-v7a/
           for crate_dir in libre-downloader libre-extractor libre-replay; do
             lib_name="lib$(echo "$crate_dir" | tr '-' '_').so"
             (
               cd "app_libre/src/main/rust/$crate_dir"
               cargo build --release --target aarch64-linux-android
+              cargo build --release --target armv7-linux-androideabi
             )
             cp "app_libre/src/main/rust/$crate_dir/target/aarch64-linux-android/release/$lib_name" app_libre/src/main/jniLibs/arm64-v8a/
+            cp "app_libre/src/main/rust/$crate_dir/target/armv7-linux-androideabi/release/$lib_name" app_libre/src/main/jniLibs/armeabi-v7a/
           done
 
       # Release APKs are built on every branch of the main repo (not for pull requests, they don't get secrets)
@@ -305,7 +311,7 @@ jobs:
             echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app_libre/libre_release_next.jks
           fi
 
-      - name: Build arm64-v8a stripped release APK
+      - name: Build 3 release APKs (full, noruntime, stripped)
         run: |
           mkdir -p out
 
@@ -315,9 +321,9 @@ jobs:
           fi
 
           if [ "$IS_OWNER" = "true" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
-            TASKS=":app_libre:assembleStrippedPubRelease"
+            TASKS=":app_libre:assembleFullPubRelease :app_libre:assembleNoruntimePubRelease :app_libre:assembleStrippedPubRelease"
           else
-            TASKS=":app_libre:assembleStrippedRelease"
+            TASKS=":app_libre:assembleFullRelease :app_libre:assembleNoruntimeRelease :app_libre:assembleStrippedRelease"
           fi
 
           echo "Building tasks: $TASKS"
@@ -373,7 +379,7 @@ jobs:
 
       # Only v3_openjdk publishes the nightly release, other branches just upload the APK as an artifact
       - name: Release Nightly APK
-        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && github.ref == 'refs/heads/main'
+        if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && github.ref == 'refs/heads/v3_openjdk'
         uses: softprops/action-gh-release@v3
         with:
           name: Libre Launcher Nightly Builds
@@ -383,6 +389,8 @@ jobs:
             Libre Launcher nightly build (3 APKs: full, noruntime, stripped).
             Commit hash: ${{ github.sha }}
           files: |
+            out/LibreLauncher-release.apk
+            out/LibreLauncher-noruntime-release.apk
             out/LibreLauncher-stripped-release.apk
             out/*.md5
 
@@ -396,15 +404,20 @@ jobs:
           body: |
             ## Libre Launcher ${{ github.ref_name }}
 
-            - **Per-Instance Resolution Settings**: Choose resolution presets (`Global Default`, `1280×960 Stretch`, `1440×900`, `1280×720`, `960×540`, `854×480`, or `Custom W×H`) directly in the Instance Editor, persisted per instance and applied automatically on launch.
-            - **Native OpenSL ES / AAudio Audio Tee + Optional Android Built-in Button**: Uses OpenSL ES / AAudio in-process capture (`audio_tee.c` + `NativeAudioTee.kt`) by default with zero screenshare prompt and zero mic. Because OpenSL may have slight audio delay, the `Recorder` panel also provides an optional **Android Built-in** (`AudioPlaybackCapture`) button for fewer bugs and lower delay.
-            - **Custom Recorder Resolution, FPS & Bitrate**: Added a **Recording Quality** section inside the `Recorder` panel (`Auto / 1080p / 720p / 480p / Custom W×H`, `30 / 60 / 90 / 120 FPS`, `4M / 8M / 12M / 16M / 24M / Custom 1–50 Mbps`) with dynamic Replay Buffer RAM estimates and graceful encoder fallbacks.
-            - **Auto-Stop on Low Storage**: Safely stops direct recording at `<250 MB` free space (saving the MP4 intact) and blocks replay saves below `<150 MB`.
-            - **Upgraded Mod Conflict Checker (`PrebootScanner`)**: Detects explicit `breaks`/`conflicts`/Forge `type = "incompatible"`, wrong mod loaders, Minecraft version mismatches (Fabric SemVer, Maven ranges, and `26.x` calendar versions), corrupt/truncated JARs, expanded hard-conflict pairs, and nested Forge/NeoForge `META-INF/jarjar/*.jar` manifests.
-            - **Dynamic Material 3 Warning Dialog**: Replaced hardcoded Copper dialog theme with active Material 3 colors plus `[CONFLICT]` / `[ERROR]` labels and issue count.
-            - **LibreMobile v4.30 Integrated**: Async single-file shader cache pre-warming (`512M` default / `1G` for Distant Horizons & Voxy), `CAP_AUTO_GLSL_PRECISION` single-pass `glShaderSource` rewriter (FNV-1a skip cache + 4 × 64 KB cell pool), expanded `compat/list.txt` (`RULE_V1`), and Mali/Immortalis TBDR `glFinish`→`glFlush` + `glInvalidateFramebuffer` discard.
+            ### Added
+            - **Native Rust Controls Schema & Converters (`liblibre_controls.so`)**: Pure-`std` Rust controls layout schema with Pojav and Zalith layout converters, JNI/Java bindings (`LibreControls`, `LayoutConverter`), and offline unit tests.
+            - **Hold-to-Lock Draggable Menu Button (`DrawerPullButton`)**: Replaced the fixed cogwheel with a `44dp × 44dp` draggable Material 3 Expressive menu button; tap opens the menu, drag repositions with persisted coordinates, and hold (~500 ms) toggles Locked/Unlocked with haptic feedback, padlock badge, and toast.
+            - **Material 3 Expressive Sliders (`M3ExpressiveSlider`)**: Unified custom M3 Expressive slider styling across launcher settings and control editor seekbars.
+            - **Upgraded Built-in File Explorer**: Single-column list layout default, clean 4-item toolbar, overflow menu, item count pluralization, and file management actions.
+            - **LibreGL Backend Option & Force Backend Toggle**: Experimental LibreGL fast-path backend inside LibreMobile alongside Mesa Zink Kopper and MobileGlues, plus a Force Backend override toggle.
+            - **Home-Screen Widgets**: Reworked Quick Launch and Time Played widgets with tonal cards, pill badges, and live theme sync.
 
-            Full changelog: https://polskiewin.github.io/libre-launcher-changelog/
+            ### Fixed
+            - **Touch Click Offset (~5 cm) on LibreGL & LibreMobile (Normal + Alternate Surface)**: Recreates `EGLSurface` on resize (`surfaceUpdated`), queries authoritative `eglQuerySurface(EGL_WIDTH / EGL_HEIGHT)` dimensions, delivers deferred GLFW window/framebuffer callbacks, fixes `FLAG_MOUSE_POS`/`FLAG_APP_FOCUS` bit-shift typo, adds lock-free `GLFW.nativeGetWindowSizePacked()` sync in `GameView`, clamps cursor before UI draw, stops double-scaling in surface providers, and guards `options.txt` against `0×0`.
+            - **Control Editor Properties Drawer & Stray Handles**: Full-height scrollable drawer with docked `DELETE` / `CLONE` / `+ SUB` header actions, weighted ConstraintLayout chains, `44dp` seekbars without thumb clipping, no duplicate floating pills or stray handles on deselect/remove, bounds-clamped resize handle with `24dp` min size, and fixed Y-clamp.
+            - **3D Skin & Cape Preview (`PlayerPreviewView`)**: Per-pixel software Z-buffer, cape pushed behind jacket/sleeve overlays (`z = -2.48` front, width `9.0`, `10°` tilt), uniform outward-normal back-face culling, per-part overlay inflation + depth bias, and tightened seam threshold.
+
+            Full changelog: https://polskiewin.github.io/changelog/
             Commit: ${{ github.sha }}
           files: |
             out-tagged/LibreLauncher-*-full-release.apk
