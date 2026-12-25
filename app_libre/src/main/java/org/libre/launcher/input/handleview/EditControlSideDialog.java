@@ -80,6 +80,9 @@ public class EditControlSideDialog extends SideDialogView {
     // Color selector related stuff
     private ColorSelector mColorSelector;
     private final ViewGroup mParent;
+    private DeleteButton mDeleteAction;
+    private CloneButton mCloneAction;
+    private AddSubButton mAddSubAction;
 
     public EditControlSideDialog(Context context, ViewGroup parent) {
         super(context, parent, R.layout.dialog_control_button_setting);
@@ -87,11 +90,42 @@ public class EditControlSideDialog extends SideDialogView {
     }
 
     @Override
+    protected boolean matchParentHeight() {
+        return true;
+    }
+
+    @Override
     protected void onInflate() {
         bindLayout();
+        setupHeaderActions();
         buildColorSelector();
         loadAdapter();
         setupRealTimeListeners();
+    }
+
+    private void setupHeaderActions() {
+        ViewGroup container = getHeaderActionsContainer();
+        View divider = getHeaderActionsDivider();
+        if (container == null) return;
+        container.removeAllViews();
+        Context ctx = container.getContext();
+        float d = ctx.getResources().getDisplayMetrics().density;
+        int gap = Math.round(6 * d);
+        int h = Math.round(38 * d);
+
+        mDeleteAction = new DeleteButton(ctx);
+        mCloneAction = new CloneButton(ctx);
+        mAddSubAction = new AddSubButton(ctx);
+
+        ActionButtonInterface[] buttons = { mDeleteAction, mCloneAction, mAddSubAction };
+        for (int i = 0; i < buttons.length; i++) {
+            View v = (View) buttons[i];
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, h, 1f);
+            if (i > 0) lp.setMarginStart(gap);
+            container.addView(v, lp);
+        }
+        container.setVisibility(VISIBLE);
+        if (divider != null) divider.setVisibility(VISIBLE);
     }
 
     @Override
@@ -579,6 +613,19 @@ public class EditControlSideDialog extends SideDialogView {
             mCurrentlyEditedButton.getControlView().removeOnLayoutChangeListener(mLayoutChangedListener);
         mCurrentlyEditedButton = button;
         mCurrentlyEditedButton.getControlView().addOnLayoutChangeListener(mLayoutChangedListener);
+        if (mDeleteAction != null) {
+            mDeleteAction.setFollowedView(button);
+            mDeleteAction.setVisibility(mDeleteAction.shouldBeVisible() ? VISIBLE : GONE);
+        }
+        if (mCloneAction != null) {
+            mCloneAction.setFollowedView(button);
+            mCloneAction.setVisibility(mCloneAction.shouldBeVisible() ? VISIBLE : GONE);
+        }
+        if (mAddSubAction != null) {
+            mAddSubAction.setFollowedView(button);
+            mAddSubAction.setVisibility(mAddSubAction.shouldBeVisible() ? VISIBLE : GONE);
+        }
+        scrollToTop();
     }
 
 }

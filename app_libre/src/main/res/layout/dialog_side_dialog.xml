@@ -4,11 +4,13 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="@dimen/_280sdp"
-    android:layout_marginVertical="@dimen/padding_heavy"
+    android:layout_width="@dimen/_260sdp"
+    android:layout_marginVertical="10dp"
     android:orientation="vertical"
     android:layout_height="wrap_content"
     android:layout_gravity="center_vertical"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:background="@drawable/background_control_editor">
     <TextView
         android:id="@+id/side_dialog_title_textview"
@@ -33,11 +35,35 @@
 
         tools:visibility="visible"
         />
+    <LinearLayout
+        android:id="@+id/side_dialog_header_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone"
+        tools:visibility="visible" />
+    <View
+        android:id="@+id/side_dialog_header_divider"
+        style="@style/ThickDivider"
+        android:layout_width="match_parent"
+        android:visibility="gone"
+        tools:visibility="visible" />
     <com.kdt.DefocusableScrollView
         android:id="@+id/side_dialog_scrollview"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:fadeScrollbars="false"
+        android:overScrollMode="ifContentScrolls"
+        android:paddingTop="4dp"
+        android:paddingBottom="16dp"
+        android:scrollbars="vertical"
         tools:background="?attr/colorSurfaceContainer">
         <!-- The content is inflated here -->
     </com.kdt.DefocusableScrollView>

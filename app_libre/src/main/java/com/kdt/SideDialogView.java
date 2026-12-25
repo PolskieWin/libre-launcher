@@ -42,6 +42,8 @@ public abstract class SideDialogView {
     private Button mStartButton, mEndButton;
     private TextView mTitleTextview;
     private View mTitleDivider;
+    private ViewGroup mHeaderActionsContainer;
+    private View mHeaderActionsDivider;
 
     /* Data to store when the UI element has yet to be inflated */
     private @StringRes int mStartButtonStringId, mEndButtonStringId, mTitleStringId;
@@ -49,9 +51,27 @@ public abstract class SideDialogView {
 
 
     public SideDialogView(Context context, ViewGroup parent, @LayoutRes int layoutId) {
-        mMargin = context.getResources().getDimensionPixelOffset(R.dimen._20sdp);
+        mMargin = Math.round(10 * context.getResources().getDisplayMetrics().density);
         mParent = parent;
         mLayoutId = layoutId;
+    }
+
+    protected boolean matchParentHeight() {
+        return false;
+    }
+
+    protected ViewGroup getHeaderActionsContainer() {
+        return mHeaderActionsContainer;
+    }
+
+    protected View getHeaderActionsDivider() {
+        return mHeaderActionsDivider;
+    }
+
+    protected void scrollToTop() {
+        if (mScrollView != null) {
+            mScrollView.scrollTo(0, 0);
+        }
     }
 
     public void setTitle(@StringRes int textId) {
@@ -95,6 +115,21 @@ public abstract class SideDialogView {
         mEndButton = mDialogLayout.findViewById(R.id.side_dialog_end_button);
         mTitleTextview = mDialogLayout.findViewById(R.id.side_dialog_title_textview);
         mTitleDivider = mDialogLayout.findViewById(R.id.side_dialog_title_divider);
+        mHeaderActionsContainer = mDialogLayout.findViewById(R.id.side_dialog_header_actions);
+        mHeaderActionsDivider = mDialogLayout.findViewById(R.id.side_dialog_header_divider);
+
+        if (matchParentHeight()) {
+            ViewGroup.LayoutParams lp = mDialogLayout.getLayoutParams();
+            if (lp != null) {
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                if (lp instanceof ViewGroup.MarginLayoutParams) {
+                    int vMargin = Math.round(12 * mParent.getContext().getResources().getDisplayMetrics().density);
+                    ((ViewGroup.MarginLayoutParams) lp).topMargin = vMargin;
+                    ((ViewGroup.MarginLayoutParams) lp).bottomMargin = vMargin;
+                }
+                mDialogLayout.setLayoutParams(lp);
+            }
+        }
 
         LayoutInflater.from(mParent.getContext()).inflate(mLayoutId, mScrollView, true);
         mDialogContent = mScrollView.getChildAt(0);
@@ -135,6 +170,8 @@ public abstract class SideDialogView {
         mDialogContent = null;
         mTitleTextview = null;
         mTitleDivider = null;
+        mHeaderActionsContainer = null;
+        mHeaderActionsDivider = null;
         mStartButton = null;
         mEndButton = null;
     }
@@ -163,8 +200,31 @@ public abstract class SideDialogView {
         mDialogLayout.post(() -> {
             if (mDialogLayout == null || !mDisplaying) return;
             if (mSideDialogAnimator == null) throw new RuntimeException("Unexpected side animator state when dialog is inflated");
-            int dialogW = mDialogLayout.getWidth() > 0 ? mDialogLayout.getWidth() : mDialogLayout.getMeasuredWidth();
             int parentW = parent.getWidth();
+            int parentH = parent.getHeight();
+            float density = mDialogLayout.getResources().getDisplayMetrics().density;
+            int minW = Math.round(240 * density);
+            int maxW = Math.max(minW, (int) (parentW * 0.44f));
+            int desiredW = mDialogLayout.getWidth() > 0 ? mDialogLayout.getWidth() : mDialogLayout.getMeasuredWidth();
+            ViewGroup.LayoutParams lp = mDialogLayout.getLayoutParams();
+            if (lp != null && parentW > 0) {
+                int clampedW = Math.min(desiredW > 0 ? desiredW : mDialogLayout.getResources().getDimensionPixelSize(R.dimen._260sdp), maxW);
+                if (lp.width != clampedW) {
+                    lp.width = clampedW;
+                    mDialogLayout.setLayoutParams(lp);
+                    desiredW = clampedW;
+                }
+            }
+            if (!matchParentHeight() && lp != null && parentH > 0) {
+                int vMargin = Math.round(12 * density);
+                int maxH = Math.max(0, parentH - 2 * vMargin);
+                int curH = mDialogLayout.getHeight() > 0 ? mDialogLayout.getHeight() : mDialogLayout.getMeasuredHeight();
+                if (curH > maxH && maxH > 0) {
+                    lp.height = maxH;
+                    mDialogLayout.setLayoutParams(lp);
+                }
+            }
+            int dialogW = desiredW > 0 ? desiredW : mDialogLayout.getMeasuredWidth();
             if (fromRight) {
                 float startX = parentW + mMargin;
                 float endX = parentW - dialogW - mMargin;

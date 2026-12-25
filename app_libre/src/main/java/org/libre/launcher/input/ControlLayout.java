@@ -309,6 +309,10 @@ public class ControlLayout extends FrameLayout {
 			mControlDialog.disappearColor();
             mControlDialog.disappear(false);
         }
+        if(child instanceof ControlInterface){
+            if(mActionRow != null) mActionRow.hide();
+            if(mHandleView != null) mHandleView.hide();
+        }
     }
 
     /**
@@ -430,8 +434,8 @@ public class ControlLayout extends FrameLayout {
         }
         if(isKeyboardHidden){
 			if(mControlDialog.disappearLayer()){
-				mActionRow.setFollowedButton(null);
-				mHandleView.hide();
+				if(mActionRow != null) mActionRow.hide();
+				if(mHandleView != null) mHandleView.hide();
 			}
 		}
 		return true;
@@ -447,7 +451,7 @@ public class ControlLayout extends FrameLayout {
 			mControlDialog.disappear(true);
 		}
 
-		if(mActionRow != null) mActionRow.setFollowedButton(null);
+		if(mActionRow != null) mActionRow.hide();
 		if(mHandleView != null) mHandleView.hide();
 	}
 

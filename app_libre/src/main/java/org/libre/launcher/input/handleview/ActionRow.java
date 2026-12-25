@@ -78,6 +78,11 @@ public class ActionRow extends LinearLayout {
         if(mFollowedView != null)
             mFollowedView.getViewTreeObserver().removeOnPreDrawListener(mFollowedViewListener);
 
+        if(controlInterface == null){
+            hide();
+            return;
+        }
+
         for(ActionButtonInterface buttonInterface: actionButtons){
             buttonInterface.setFollowedView(controlInterface);
             ((View)(buttonInterface)).setVisibility(buttonInterface.shouldBeVisible() ? VISIBLE : GONE);
@@ -85,8 +90,7 @@ public class ActionRow extends LinearLayout {
 
         setVisibility(VISIBLE);
         mFollowedView = (View) controlInterface;
-        if(mFollowedView != null)
-            mFollowedView.getViewTreeObserver().addOnPreDrawListener(mFollowedViewListener);
+        mFollowedView.getViewTreeObserver().addOnPreDrawListener(mFollowedViewListener);
     }
 
     private float getXPosition(int side){
@@ -137,8 +141,10 @@ public class ActionRow extends LinearLayout {
     }
 
     public void hide(){
-        if(mFollowedView != null)
+        if(mFollowedView != null) {
             mFollowedView.getViewTreeObserver().removeOnPreDrawListener(mFollowedViewListener);
+            mFollowedView = null;
+        }
         setVisibility(GONE);
     }
 }
