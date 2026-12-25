@@ -58,6 +58,15 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
                 } catch (Throwable ignored) {}
             }
             mCallback.onSurfaceAvailable(surface);
+            mTextureView.post(() -> {
+                if (mTextureView == null) return;
+                mTextureView.setTransform(null);
+                SurfaceTexture st = mTextureView.getSurfaceTexture();
+                if (st != null && windowWidth > 0 && windowHeight > 0) {
+                    st.setDefaultBufferSize(windowWidth, windowHeight);
+                }
+                if (mCallback != null) mCallback.onSurfaceBufferUpdated();
+            });
         }
 
         @Override
@@ -74,6 +83,15 @@ public class TextureViewSurfaceProvider implements SurfaceProvider {
                 surfaceTexture.setDefaultBufferSize(windowWidth, windowHeight);
             }
             mCallback.onSurfaceResized(windowWidth, windowHeight);
+            mTextureView.post(() -> {
+                if (mTextureView == null) return;
+                mTextureView.setTransform(null);
+                SurfaceTexture st = mTextureView.getSurfaceTexture();
+                if (st != null && windowWidth > 0 && windowHeight > 0) {
+                    st.setDefaultBufferSize(windowWidth, windowHeight);
+                }
+                if (mCallback != null) mCallback.onSurfaceBufferUpdated();
+            });
         }
 
         @Override

@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <vulkan/vulkan.h>
 
 #define TAG __FILE_NAME__
@@ -45,6 +46,7 @@ extern unsigned int eglSwapBuffers(void* dpy, void* surf);
 
 typedef void (*pfn_glfwSwapBuffers_t)(void* window);
 typedef void (*pfn_glfwSwapInterval_t)(int interval);
+typedef void (*pfn_glfwGetWindowSize_t)(void* window, int* width, int* height);
 typedef bool (*pfn_SDL_GL_SwapWindow_t)(void* window);
 typedef void* (*pfn_glfwGetProcAddress_t)(const char* procname);
 typedef void* (*pfn_SDL_GL_GetProcAddress_t)(const char* procname);
@@ -53,6 +55,9 @@ typedef void* (*pfn_SDL_Vulkan_GetVkGetInstanceProcAddr_t)(void);
 
 static pfn_glfwSwapBuffers_t s_orig_glfwSwapBuffers = NULL;
 static pfn_glfwSwapInterval_t s_orig_glfwSwapInterval = NULL;
+static pfn_glfwGetWindowSize_t s_orig_glfwGetWindowSize = NULL;
+static _Atomic int s_last_glfw_win_w = 0;
+static _Atomic int s_last_glfw_win_h = 0;
 static pfn_SDL_GL_SwapWindow_t s_orig_SDL_GL_SwapWindow = NULL;
 static pfn_glfwGetProcAddress_t s_orig_glfwGetProcAddress = NULL;
 static pfn_SDL_GL_GetProcAddress_t s_orig_SDL_GL_GetProcAddress = NULL;
@@ -144,7 +149,33 @@ static void* libre_SDL_GL_GetProcAddress(const char* procname) {
     return s_orig_SDL_GL_GetProcAddress ? s_orig_SDL_GL_GetProcAddress(procname) : NULL;
 }
 
+static void libre_glfwGetWindowSize(void* window, int* width, int* height) {
+    if (s_orig_glfwGetWindowSize) {
+        s_orig_glfwGetWindowSize(window, width, height);
+        if (width && height && *width > 0 && *height > 0) {
+            atomic_store_explicit(&s_last_glfw_win_w, *width, memory_order_relaxed);
+            atomic_store_explicit(&s_last_glfw_win_h, *height, memory_order_relaxed);
+        }
+    }
+}
+
 static void libre_glfwSwapBuffers(void* window) {
+    if (window != NULL) {
+        if (!s_orig_glfwGetWindowSize) {
+            void* sym = dlsym(RTLD_DEFAULT, "glfwGetWindowSize");
+            if (sym && (pfn_glfwGetWindowSize_t)sym != libre_glfwGetWindowSize) {
+                s_orig_glfwGetWindowSize = (pfn_glfwGetWindowSize_t)sym;
+            }
+        }
+        if (s_orig_glfwGetWindowSize) {
+            int gw = 0, gh = 0;
+            s_orig_glfwGetWindowSize(window, &gw, &gh);
+            if (gw > 0 && gh > 0) {
+                atomic_store_explicit(&s_last_glfw_win_w, gw, memory_order_relaxed);
+                atomic_store_explicit(&s_last_glfw_win_h, gh, memory_order_relaxed);
+            }
+        }
+    }
     if (is_libremobile_env_active()) {
         libre_fsr1_postprocess_before_swap(NULL, NULL);
         libre_tbdr_invalidate_if_default_fbo();
@@ -680,6 +711,12 @@ static jlong wrap_vk_symbol_if_needed(const char* name, void* sym) {
         }
         return (jlong)(uintptr_t)libre_glfwSwapInterval;
     }
+    if (strcmp(name, "glfwGetWindowSize") == 0) {
+        if ((pfn_glfwGetWindowSize_t)sym != libre_glfwGetWindowSize) {
+            s_orig_glfwGetWindowSize = (pfn_glfwGetWindowSize_t)sym;
+        }
+        return (jlong)(uintptr_t)libre_glfwGetWindowSize;
+    }
     if (strcmp(name, "SDL_GL_SwapWindow") == 0) {
         if ((pfn_SDL_GL_SwapWindow_t)sym != libre_SDL_GL_SwapWindow) {
             s_orig_SDL_GL_SwapWindow = (pfn_SDL_GL_SwapWindow_t)sym;
@@ -870,6 +907,19 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
 /**
  * Install the LWJGL dlopen hook. This allows us to mitigate linker bugs and add custom library overrides.
  */
+
+JNIEXPORT jintArray JNICALL Java_org_libre_launcher_game_GameView_nativeGetGlfwWindowSize(
+        JNIEnv* env, jclass clazz) {
+    (void)clazz;
+    int w = atomic_load_explicit(&s_last_glfw_win_w, memory_order_relaxed);
+    int h = atomic_load_explicit(&s_last_glfw_win_h, memory_order_relaxed);
+    if (w <= 0 || h <= 0) return NULL;
+    jint dims[2] = { w, h };
+    jintArray out = (*env)->NewIntArray(env, 2);
+    if (!out) return NULL;
+    (*env)->SetIntArrayRegion(env, out, 0, 2, dims);
+    return out;
+}
 
 __attribute__((visibility("default"), used)) void setutxent(void) {}
 __attribute__((visibility("default"), used)) void* getutxent(void) { return NULL; }

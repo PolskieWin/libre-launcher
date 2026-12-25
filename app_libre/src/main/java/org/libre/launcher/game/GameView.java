@@ -59,10 +59,13 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
     /* View holding the surface, either a SurfaceView or a TextureView */
     View mSurface;
     private Surface mActiveSurface = null;
+    private int mLastNotifiedAnwW = 0;
+    private int mLastNotifiedAnwH = 0;
     private final double[] mTmpCursorXY = new double[2];
     GameCursorView mCursorView;
 
     private static native int[] nativeGetSurfaceSize(Surface surface);
+    private static native int[] nativeGetGlfwWindowSize();
 
     private final InGameEventProcessor mIngameProcessor = new InGameEventProcessor(this, mSensitivityFactor);
     private final InGUIEventProcessor mInGUIProcessor = new InGUIEventProcessor(this);
@@ -368,26 +371,51 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
 
     /**
      * Aligns CallbackBridge.windowWidth/windowHeight and cursor ratios with the real
-     * ANativeWindow dimensions reported to GLFW. Fixes touch offset on Minecraft 1.21.11+
-     * when EGL/SurfaceView/TextureView buffer dimensions differ from the scaled request
-     * (e.g. after ANativeWindow_setBuffersGeometry(0, 0, ...) reset in GLFW).
+     * window size reported by GLFW (ground truth for Minecraft's MouseHandler), falling
+     * back to live ANativeWindow dimensions before the first GLFW frame.
      */
     public void syncActualSurfaceDimensions() {
         if (PLATFORM != null && "SDL".equals(PLATFORM.backendName())) {
             return;
         }
-        Surface surface = mActiveSurface;
-        if (surface == null || !surface.isValid()) return;
-        int[] dims = null;
-        try {
-            dims = nativeGetSurfaceSize(surface);
-        } catch (Throwable ignored) {}
-        if (dims == null || dims.length < 2) return;
-        int actualW = dims[0];
-        int actualH = dims[1];
         int surfW = (mSurface != null && mSurface.getWidth() > 0) ? mSurface.getWidth() : getWidth();
         int surfH = (mSurface != null && mSurface.getHeight() > 0) ? mSurface.getHeight() : getHeight();
-        if (actualW <= 0 || actualH <= 0 || surfW <= 0 || surfH <= 0) return;
+        if (surfW <= 0 || surfH <= 0) return;
+
+        int[] glfwDims = null;
+        try {
+            glfwDims = nativeGetGlfwWindowSize();
+        } catch (Throwable ignored) {}
+
+        int[] anwDims = null;
+        Surface surface = mActiveSurface;
+        if (surface != null && surface.isValid()) {
+            try {
+                anwDims = nativeGetSurfaceSize(surface);
+            } catch (Throwable ignored) {}
+        }
+
+        int actualW = 0;
+        int actualH = 0;
+        if (glfwDims != null && glfwDims.length >= 2 && glfwDims[0] > 0 && glfwDims[1] > 0) {
+            actualW = glfwDims[0];
+            actualH = glfwDims[1];
+            if (anwDims != null && anwDims.length >= 2 && anwDims[0] > 0 && anwDims[1] > 0) {
+                int anwW = anwDims[0];
+                int anwH = anwDims[1];
+                if ((anwW != actualW || anwH != actualH)
+                        && (anwW != mLastNotifiedAnwW || anwH != mLastNotifiedAnwH)) {
+                    mLastNotifiedAnwW = anwW;
+                    mLastNotifiedAnwH = anwH;
+                    if (PLATFORM != null) PLATFORM.surfaceUpdated();
+                }
+            }
+        } else if (anwDims != null && anwDims.length >= 2 && anwDims[0] > 0 && anwDims[1] > 0) {
+            actualW = anwDims[0];
+            actualH = anwDims[1];
+        } else {
+            return;
+        }
 
         double newRatioX = (double) surfW / actualW;
         double newRatioY = (double) surfH / actualH;
@@ -406,11 +434,11 @@ public class GameView extends FrameLayout implements PlatformGrabListener, Surfa
 
     /**
      * Maps a touch coordinate in GameView space into the live surface window coordinate space,
-     * accounting for any surface view offset and synced ANativeWindow dimensions.
+     * accounting for any surface view offset (including translation) and synced GLFW/ANativeWindow size.
      */
     public boolean mapViewTouchToWindow(float rawX, float rawY, double[] outXY) {
-        int surfLeft = mSurface != null ? mSurface.getLeft() : 0;
-        int surfTop = mSurface != null ? mSurface.getTop() : 0;
+        float surfLeft = mSurface != null ? mSurface.getX() : 0f;
+        float surfTop = mSurface != null ? mSurface.getY() : 0f;
         int surfW = (mSurface != null && mSurface.getWidth() > 0) ? mSurface.getWidth() : getWidth();
         int surfH = (mSurface != null && mSurface.getHeight() > 0) ? mSurface.getHeight() : getHeight();
         float localX = Math.max(0f, Math.min(rawX - surfLeft, surfW));
