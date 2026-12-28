@@ -18,6 +18,27 @@
 -keep class io.github.controlwear.** { *; }
 -keep class com.github.** { *; }
 
+# Gson + R8 Full Mode: preserve TypeToken generic signatures, adapters, and data models
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.TypeAdapter { *; }
+-keep class * implements com.google.gson.TypeAdapterFactory
+-keep class * implements com.google.gson.JsonSerializer
+-keep class * implements com.google.gson.JsonDeserializer
+-keepclassmembers,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep class org.libre.launcher.home.** { *; }
+-keep class org.libre.launcher.utils.** { *; }
+-keep class org.libre.launcher.modding.** { *; }
+-keep class org.libre.launcher.authenticator.** { *; }
+-keep class org.libre.launcher.input.** { *; }
+-keep class org.libre.launcher.instances.** { *; }
+-keep class org.libre.launcher.librepack.** { *; }
+-keep class org.libre.launcher.mobileglues.** { *; }
+-keep class org.libre.launcher.tasks.** { *; }
+
 # Serialization models and data classes (Gson)
 -keepclassmembers enum * { *; }
 -keep class * implements android.os.Parcelable {
