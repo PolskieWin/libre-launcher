@@ -141,9 +141,9 @@ android {
         release {
             debuggable false
             jniDebuggable false
-            minifyEnabled false
-            shrinkResources false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.customDebug
             resValue 'string', 'storageProviderAuthorities', 'org.libre.launcher.scoped.gamefolder'
             resValue 'string', 'application_package', 'org.libre.launcher'

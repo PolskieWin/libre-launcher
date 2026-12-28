@@ -41,3 +41,12 @@
 -dontwarn javax.swing.**
 -dontwarn sun.awt.**
 -dontwarn com.sun.jna.**
+
+# Submodule JNI bridges (SDL, GLFW/dnbootstrap) & file chooser views
+-keep class org.libsdl.app.** { *; }
+-keep class git.mojo.sdl.** { *; }
+-keep class git.artdeell.** { *; }
+-keep class com.kdt.** { *; }
+-keep class com.ipaulpro.afilechooser.** { *; }
+-dontwarn org.jetbrains.annotations.**
+-dontwarn javax.annotation.**
