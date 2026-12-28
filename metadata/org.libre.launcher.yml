@@ -1,11 +1,10 @@
 AntiFeatures:
   NonFreeNet:
-    en-US: Connects to Microsoft/Mojang authentication endpoints and downloads
-      official Minecraft game assets from Mojang/Microsoft content delivery
-      networks.
+    en-US: Connects to Microsoft/Mojang authentication endpoints and downloads official
+      Minecraft game assets from Mojang/Microsoft content delivery networks.
   NonFreeDep:
-    en-US: Requires a valid Microsoft account and proprietary Minecraft Java
-      Edition game files to function.
+    en-US: Requires a valid Microsoft account and proprietary Minecraft Java Edition
+      game files to function.
 Categories:
   - Game Helper
 License: LGPL-3.0-only
@@ -23,7 +22,7 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '4.40'
     versionCode: 440
-    commit: ec3dc43e138970846005e35d726caa292891b80e
+    commit: 67ddc8110d1324047543acef1e761b9ed4284315
     subdir: app_libre
     submodules: true
     sudo:
@@ -33,10 +32,10 @@ Builds:
       - noruntime
     rm:
       - app_libre/debug.keystore
+      - sdl/Xcode/SDL/pkg-support/resources/SDL_DS_Store
     prebuild:
       - sed -i '/signingConfig /d' build.gradle
-      - rustup toolchain install 1.85.0 --profile minimal --target
-        aarch64-linux-android
+      - rustup toolchain install 1.85.0 --profile minimal --target aarch64-linux-android
       - rustup default 1.85.0
     build:
       - export PATH="$HOME/.cargo/bin:$PATH"
@@ -45,8 +44,7 @@ Builds:
       - CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang
         cargo build --release --offline --target aarch64-linux-android
-      - cp target/aarch64-linux-android/release/liblibre_controls.so
-        ../../jniLibs/arm64-v8a/
+      - cp target/aarch64-linux-android/release/liblibre_controls.so ../../jniLibs/arm64-v8a/
       - popd
     ndk: 29.0.14206865
 
