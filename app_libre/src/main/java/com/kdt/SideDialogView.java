@@ -145,6 +145,7 @@ public abstract class SideDialogView {
 
         mDialogLayout.setVisibility(View.GONE);
         mDialogLayout.setBackground(ResourcesCompat.getDrawable(mDialogLayout.getResources(), R.drawable.background_control_editor, mDialogLayout.getContext().getTheme()));
+        mDialogLayout.setClipToOutline(true);
 
         // Set up UI elements
         if (mTitleStringId != 0) setTitle(mTitleStringId);

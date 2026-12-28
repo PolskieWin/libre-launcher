@@ -9,8 +9,8 @@
     android:orientation="vertical"
     android:layout_height="wrap_content"
     android:layout_gravity="center_vertical"
-    android:clipChildren="false"
-    android:clipToPadding="false"
+    android:clipChildren="true"
+    android:clipToPadding="true"
     android:background="@drawable/background_control_editor">
     <TextView
         android:id="@+id/side_dialog_title_textview"
@@ -19,6 +19,8 @@
         android:textStyle="bold"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
+        android:elevation="2dp"
         android:padding="@dimen/padding_moderate"
         android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
@@ -41,15 +43,19 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
+        android:background="?attr/colorSurface"
+        android:elevation="2dp"
         android:paddingHorizontal="10dp"
         android:paddingTop="10dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="10dp"
         android:visibility="gone"
         tools:visibility="visible" />
     <View
         android:id="@+id/side_dialog_header_divider"
         style="@style/ThickDivider"
         android:layout_width="match_parent"
+        android:layout_marginHorizontal="10dp"
+        android:elevation="2dp"
         android:visibility="gone"
         tools:visibility="visible" />
     <com.kdt.DefocusableScrollView
@@ -57,12 +63,12 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:clipChildren="false"
-        android:clipToPadding="false"
+        android:clipChildren="true"
+        android:clipToPadding="true"
         android:fadeScrollbars="false"
         android:overScrollMode="ifContentScrolls"
-        android:paddingTop="4dp"
-        android:paddingBottom="16dp"
+        android:paddingTop="0dp"
+        android:paddingBottom="0dp"
         android:scrollbars="vertical"
         tools:background="?attr/colorSurfaceContainer">
         <!-- The content is inflated here -->
@@ -71,6 +77,8 @@
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
+        android:elevation="2dp"
         android:orientation="horizontal">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/side_dialog_start_button"

@@ -11,7 +11,7 @@
     android:clipToPadding="false"
     android:paddingHorizontal="14dp"
     android:paddingTop="12dp"
-    android:paddingBottom="24dp"
+    android:paddingBottom="32dp"
     app:layout_optimizationLevel="standard|dimensions|chains">
 
 
