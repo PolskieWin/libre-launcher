@@ -40,7 +40,7 @@ Builds:
       - rustup toolchain install 1.88.0 --profile minimal --target aarch64-linux-android
       - rustup default 1.88.0
       - for c in libre-downloader libre-extractor libre-replay; do cargo fetch --manifest-path
-        "src/main/rust/${c}/Cargo.toml" --locked --target aarch64-linux-android; done
+        "src/main/rust/${c}/Cargo.toml" --locked; done
     build:
       - export PATH="$HOME/.cargo/bin:$PATH"
       - export TC="$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin"
