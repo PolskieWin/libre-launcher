@@ -73,21 +73,29 @@ public class AsyncAssetManager {
                 Tools.copyAssetFile(ctx,"resolv.conf",Tools.DIR_DATA, false);
             } catch (IOException e) {
                 Log.e("AsyncAssetManager", "Failed to unpack critical components !");
+            } finally {
+                ProgressLayout.clearProgress(ProgressLayout.EXTRACT_SINGLE_FILES);
             }
-            ProgressLayout.clearProgress(ProgressLayout.EXTRACT_SINGLE_FILES);
         });
     }
 
     public static void unpackComponents(Context ctx){
         ProgressLayout.setProgress(ProgressLayout.EXTRACT_COMPONENTS, 0);
         sExecutorService.execute(() -> {
-            tryUnpackComponent(ctx, "caciocavallo", false);
-            tryUnpackComponent(ctx, "caciocavallo17", false);
+            try {
+                tryUnpackComponent(ctx, "caciocavallo", false);
+                tryUnpackComponent(ctx, "caciocavallo17", false);
 
-            tryUnpackComponent(ctx, "security", true);
-            tryUnpackComponent(ctx, "forge_installer", true);
-            ProgressLayout.clearProgress(ProgressLayout.EXTRACT_COMPONENTS);
+                tryUnpackComponent(ctx, "security", true);
+                tryUnpackComponent(ctx, "forge_installer", true);
+            } finally {
+                ProgressLayout.clearProgress(ProgressLayout.EXTRACT_COMPONENTS);
+            }
         });
+    }
+
+    public static void ensureComponentUnpacked(Context context, String component, boolean privateDirectory) {
+        tryUnpackComponent(context, component, privateDirectory);
     }
 
     private static String readInstalledComponentVersion(File componentRoot) {
@@ -124,14 +132,20 @@ public class AsyncAssetManager {
             Log.i("AssetUnpacker", "Component "+component+" is not bundled in this APK, skipping...");
             return;
         }
-        if(installedVersion != null && installedVersion.equals(builtinVersion)) {
+        if(installedVersion != null && installedVersion.equals(builtinVersion) && hasUnpackedPayload(componentTarget)) {
             Log.i("AssetUnpacker", "Component "+component+" is up-to-date, continuing...");
             return;
         }
         Log.i("AssetUnpacker", "Updating "+component);
 
         if(componentTarget.exists()) {
-            FileUtils.deleteDirectory(componentTarget);
+            if (componentTarget.isFile()) {
+                if (!componentTarget.delete()) {
+                    throw new IOException("Failed to remove file obstructing directory for " + component);
+                }
+            } else {
+                FileUtils.deleteDirectory(componentTarget);
+            }
         }
         if(!componentTarget.mkdirs()) {
             throw new IOException("Failed to create directory for "+component);
@@ -140,6 +154,9 @@ public class AsyncAssetManager {
         String componentSource = "components/" + component;
 
         String[] fileList = am.list(componentSource);
+        if (fileList == null) {
+            throw new IOException("Failed to list bundled files for component " + component);
+        }
         for (String fileName : fileList) {
             if(fileName.equals("version")) continue;
             String sourcePath = componentSource + "/" + fileName;
@@ -149,6 +166,16 @@ public class AsyncAssetManager {
         // Always write the version file separately after extracting everything else, to improve
         // reliability.
         Tools.write(new File(componentTarget, "version"), builtinVersion);
+    }
+
+    private static boolean hasUnpackedPayload(File componentTarget) {
+        if (!componentTarget.isDirectory()) return false;
+        File[] files = componentTarget.listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            if (!"version".equals(f.getName())) return true;
+        }
+        return false;
     }
 
     public static void extractDefaultSettings(Context context, File gamedir)  {

@@ -426,8 +426,11 @@ public class GameRunner {
             if (id.startsWith("neoforge-")) {
                 inherits = ForgelikeUtils.getMcVersionForNeoVersion(id.substring("neoforge-".length())).toLowerCase();
             }
-            if (id.startsWith("26.") || id.startsWith("26w") || id.contains("26.4") || id.startsWith("25.") || id.startsWith("25w") || id.startsWith("24.") || id.startsWith("24w") || id.startsWith("1.21") || id.startsWith("1.20.5") || id.startsWith("1.20.6")
-                    || inherits.startsWith("26.") || inherits.startsWith("26w") || inherits.contains("26.4") || inherits.startsWith("25.") || inherits.startsWith("25w") || inherits.startsWith("24.") || inherits.startsWith("24w") || inherits.startsWith("1.21") || inherits.startsWith("1.20.5") || inherits.startsWith("1.20.6")) {
+            if (id.startsWith("26.") || id.startsWith("26w") || id.contains("26.4")
+                    || inherits.startsWith("26.") || inherits.startsWith("26w") || inherits.contains("26.4")) {
+                requiredJavaVersion = 25;
+            } else if (id.startsWith("25.") || id.startsWith("25w") || id.startsWith("24.") || id.startsWith("24w") || id.startsWith("1.21") || id.startsWith("1.20.5") || id.startsWith("1.20.6")
+                    || inherits.startsWith("25.") || inherits.startsWith("25w") || inherits.startsWith("24.") || inherits.startsWith("24w") || inherits.startsWith("1.21") || inherits.startsWith("1.20.5") || inherits.startsWith("1.20.6")) {
                 requiredJavaVersion = 21;
             } else if (id.startsWith("1.18") || id.startsWith("1.19") || id.startsWith("1.20") || inherits.startsWith("1.18") || inherits.startsWith("1.19") || inherits.startsWith("1.20")) {
                 requiredJavaVersion = 17;
@@ -444,6 +447,19 @@ public class GameRunner {
                     builder.setMessage(e.toString(activity)).setPositiveButton(android.R.string.ok, (d, w) -> {});
             LifecycleAwareAlertDialog.haltOnDialog(activity.getLifecycle(), activity, dialogCreator);
             return;
+        }
+
+        // Re-check token validity after any blocking dialogs before building launchArgs
+        if (!AuthGuard.validateJwt(account.accessToken, true)) {
+            if (account.refreshToken != null && !account.refreshToken.equals("0") && !account.refreshToken.trim().isEmpty()) {
+                try {
+                    MicrosoftBackgroundLogin.refreshAccountBlocking(account);
+                } catch (Exception e) {
+                    throw new IllegalStateException("Microsoft session expired or Minecraft ownership could not be verified: " + e.getMessage(), e);
+                }
+            } else {
+                throw new IllegalStateException("Microsoft session expired. Please sign in again.");
+            }
         }
 
         // Pre-process specific files
@@ -613,11 +629,19 @@ public class GameRunner {
         }
 
         // Attach LibreLibPatcher when bundled in app data directory
+        RenderSpec activeRenderer = gameRenderer.getCurrentRenderer();
         java.io.File patcherJar = new java.io.File(Tools.DIR_DATA, "libre-lib-patcher.jar");
         if (patcherJar.exists()) {
             javaArgList.add("-javaagent:" + patcherJar.getAbsolutePath());
-            if (renderer != null && Renderers.LIBRE_MOBILE_RENDERER.equals(renderer.tag())) {
-                javaArgList.add("-Dlibre.backend=libregl");
+            if (activeRenderer != null && Renderers.LIBRE_MOBILE_RENDERER.equals(activeRenderer.tag())) {
+                String effectiveBackend = System.getenv("LIBREMOBILE_BACKEND");
+                if (effectiveBackend == null || effectiveBackend.trim().isEmpty()) {
+                    effectiveBackend = LauncherPreferences.PREF_LM_BACKEND;
+                }
+                if (effectiveBackend == null || effectiveBackend.trim().isEmpty()) {
+                    effectiveBackend = "auto";
+                }
+                javaArgList.add("-Dlibre.backend=" + effectiveBackend.trim());
             }
         }
 

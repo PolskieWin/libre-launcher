@@ -101,15 +101,12 @@ public class RTRecyclerViewAdapter extends PackageAdapter<RTRecyclerViewAdapter.
                             LauncherPreferences.DEFAULT_PREF.edit().putString("defaultRuntime", runtime.name).apply();
                         }
                     }
-
-                    mSetDefaultButton.post(() -> {
-                        runtime.isDownloading = false;
-                        mIsDownloading = false;
-                        notifyDataSetChanged();
-                    });
                 } catch (RuntimeSelectionException e) {
                     Tools.showError(mActivity, e);
-                    mSetDefaultButton.post(() -> {
+                } catch (Throwable t) {
+                    Tools.showError(mActivity, t);
+                } finally {
+                    Tools.runOnUiThread(() -> {
                         runtime.isDownloading = false;
                         mIsDownloading = false;
                         notifyDataSetChanged();

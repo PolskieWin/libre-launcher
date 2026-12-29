@@ -125,7 +125,7 @@ public class ContentSession extends ViewModel {
         mItem = item;
         mApi = api;
         mContentType = contentType;
-        mCurseforgeKey = LauncherPreferences.PREF_DISABLE_CURSEFORGE_API
+        mCurseforgeKey = !LauncherPreferences.isCurseforgeAvailable()
                 ? null : LauncherPreferences.resolveCurseforgeApiKey(context.getApplicationContext());
 
         mChangelogSource = null;

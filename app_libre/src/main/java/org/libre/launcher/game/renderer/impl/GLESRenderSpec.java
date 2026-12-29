@@ -10,6 +10,7 @@ import org.libre.launcher.instances.Instance;
 import org.libre.launcher.instances.Instances;
 import org.libre.launcher.game.renderer.GameRenderer;
 import org.libre.launcher.game.renderer.RenderSpec;
+import org.libre.launcher.game.renderer.addon.GpuAddonManager;
 import org.libre.launcher.game.renderer.def.Renderers;
 import org.libre.launcher.game.renderer.extra.GLESProvider;
 import org.libre.launcher.prefs.LauncherPreferences;
@@ -27,12 +28,28 @@ import git.artdeell.mojoexec.MojoExec;
  */
 public abstract class GLESRenderSpec implements RenderSpec {
     private boolean nsBypass = false;
+    private String angleGlesPreloadPath = null;
+    private String angleLibrarySearchPath = null;
     protected abstract int glesVersion();
+    @Override
+    public String librarySearchPath() {
+        return angleLibrarySearchPath;
+    }
     public void setupEnvironment(Context context, Map<String, String> envMap) {
         GLESProvider provider = GLESProvider.getGlesProvider(context, LauncherPreferences.PREF_USE_ANGLE, LauncherPreferences.PREF_USE_SYSTEM_ANGLE);
         Log.i("GLESRenderSpec", "Using GLESProvider: " + provider.type());
         provider.setEnvironment(envMap);
         this.nsBypass = provider.requiresNamespace();
+        this.angleGlesPreloadPath = null;
+        this.angleLibrarySearchPath = null;
+        if (provider instanceof GLESProvider.ExternalAngleProvider) {
+            GLESProvider.ExternalAngleProvider ext = (GLESProvider.ExternalAngleProvider) provider;
+            if (ext.isAddonDir()) {
+                this.angleGlesPreloadPath = ext.glesPath();
+                File dir = ext.libraryDir();
+                this.angleLibrarySearchPath = dir != null ? dir.getAbsolutePath() : null;
+            }
+        }
         if (LauncherPreferences.PREF_DUMP_SHADERS)
             envMap.put("LIBGL_VGPU_DUMP", "1");
         envMap.put("force_glsl_extensions_warn", "true");
@@ -42,6 +59,13 @@ public abstract class GLESRenderSpec implements RenderSpec {
         envMap.put("LIBGL_NOERROR", "1");
     }
     public boolean setupRenderer() {
+        if (!nsBypass && angleGlesPreloadPath != null) {
+            try {
+                System.load(angleGlesPreloadPath);
+            } catch (UnsatisfiedLinkError e) {
+                Log.w("GLESRenderSpec", "Failed to preload addon ANGLE GLES library: " + angleGlesPreloadPath, e);
+            }
+        }
         return MojoExec.prepareEgl(library(), nsBypass, true, glesVersion());
     }
 
@@ -112,6 +136,12 @@ public abstract class GLESRenderSpec implements RenderSpec {
 
        public void setupEnvironment(Context context, Map<String, String> envMap) {
           envMap.put("MG_DIR_PATH", Tools.DIR_DATA + "/MobileGlues");
+          if (!GpuAddonManager.isBundledAngle(context) && GpuAddonManager.isAddonAngle(context)) {
+              File angleDir = GpuAddonManager.getAngleAddonDir(context);
+              if (angleDir != null) {
+                  envMap.put("MG_ANGLE_DIR", angleDir.getAbsolutePath());
+              }
+          }
           if (org.libre.launcher.GpuRendererPicker.isMaliDevice()) {
               org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(context);
               envMap.put("LIBGL_NOERROR", "1");
@@ -156,6 +186,12 @@ public abstract class GLESRenderSpec implements RenderSpec {
            // SFPEW wraps MobileGlues for better stability but why not LTW? Idk
            envMap.put("SFPEW_EGL", "libmobileglues.so");
            envMap.put("MG_DIR_PATH", Tools.DIR_DATA + "/MobileGlues");
+           if (!GpuAddonManager.isBundledAngle(context) && GpuAddonManager.isAddonAngle(context)) {
+               File angleDir = GpuAddonManager.getAngleAddonDir(context);
+               if (angleDir != null) {
+                   envMap.put("MG_ANGLE_DIR", angleDir.getAbsolutePath());
+               }
+           }
          }
          // If Angelica is present, don't set SFPEW_EGL (Angelica provides its own FPE)
        }

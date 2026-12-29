@@ -188,7 +188,8 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(this);
         }
 
-        boolean hasVulkanMod = GameRunner.hasVulkanMod(instance.getGameDirectory());
+        boolean hasVulkanMod = GameRunner.hasVulkanMod(instance.getGameDirectory())
+                || org.libre.launcher.game.renderer.impl.LibreMobileRenderSpec.isPreferredVulkanBackend(instance.getGameDirectory());
         String launchDriver = instance.getLaunchDriver();
         boolean explicitCustomDriver = launchDriver != null && !launchDriver.isEmpty()
                 && !"builtin".equalsIgnoreCase(launchDriver);
@@ -198,6 +199,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             mGameRenderer.clearCustomVulkanDriver();
         }
         if (hasVulkanMod && System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
+            if (mGameRenderer != null && mGameRenderer.getCurrentRenderer() != null) {
+                GameRenderer.setRendererLibraryPath(Tools.NATIVE_LIB_DIR, mGameRenderer.getCurrentRenderer().librarySearchPath());
+            }
             git.artdeell.mojoexec.MojoExec.preloadVulkan();
         }
 
@@ -206,7 +210,11 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
 
         Intent gameServiceIntent = new Intent(this, GameService.class);
         // Start the service a bit early
-        ContextCompat.startForegroundService(this, gameServiceIntent);
+        try {
+            ContextCompat.startForegroundService(this, gameServiceIntent);
+        } catch (IllegalStateException | SecurityException e) {
+            Log.w("GameActivity", "Failed to start foreground GameService", e);
+        }
         initLayout(R.layout.activity_basemain);
 
         Platform.initialize(this, launcherGLView);
@@ -682,7 +690,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
 
         GameRunner.launchGame(this, account, instance, versionId, classpath, mGameRenderer);
         //Note that we actually stall in the above function, even if the game crashes. But let's be safe.
-        Tools.runOnUiThread(()-> mServiceBinder.isActive = false);
+        Tools.runOnUiThread(() -> {
+            if (mServiceBinder != null) mServiceBinder.isActive = false;
+        });
     }
 
     private void dialogSendCustomKey() {

@@ -132,14 +132,19 @@ public class ImportControlActivity extends Activity {
      * Copy a the file from the Intent data with a provided name into the controlmap folder.
      */
     private void importControlFile(){
-        InputStream is;
-        try {
-            is = getContentResolver().openInputStream(mUriData);
-            OutputStream os = new FileOutputStream(Tools.CTRLMAP_PATH + "/" + "TMP_IMPORT_FILE" + ".json");
-            IOUtils.copy(is, os);
-
-            os.close();
-            is.close();
+        File ctrlDir = new File(Tools.CTRLMAP_PATH);
+        if (!ctrlDir.isDirectory() && !ctrlDir.mkdirs()) {
+            Log.w("ImportControlActivity", "Failed to create controlmap directory: " + ctrlDir.getAbsolutePath());
+            return;
+        }
+        try (InputStream is = getContentResolver().openInputStream(mUriData)) {
+            if (is == null) {
+                Log.w("ImportControlActivity", "openInputStream returned null for " + mUriData);
+                return;
+            }
+            try (OutputStream os = new FileOutputStream(new File(ctrlDir, "TMP_IMPORT_FILE.json"))) {
+                IOUtils.copy(is, os);
+            }
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -163,6 +168,7 @@ public class ImportControlActivity extends Activity {
      * @return The trimmed string
      */
     private static String trimFileName(String fileName){
+        if (fileName == null) return "";
         return fileName
                 .replace(".json", "")
                 .replaceAll("%..", "/")

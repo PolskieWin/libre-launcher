@@ -43,9 +43,9 @@ object GpuUtils {
                     renderer = renderer,
                     glesMajorVersion = major,
                     forcedMsaa = forcedMsaa,
-                    adrenoCached = obj.get("is_adreno").asBoolean,
-                    adreno500LowerCached = obj.get("is_adreno_500_lower").asBoolean,
-                    armCached = obj.get("is_arm").asBoolean,
+                    adrenoCached = null,
+                    adreno500LowerCached = null,
+                    armCached = null,
                 )
             } catch (e: Exception) {
                 Log.w("GLInfoUtils", "Rust GPU classification failed, using fallback", e)
@@ -120,7 +120,10 @@ object GpuUtils {
             Log.e("GLInfoUtils", "Failed to choose an EGL config")
             return false
         }
-        val selectedConfig = config[0] ?: return false
+        val selectedConfig = config[0] ?: run {
+            EGL14.eglTerminate(eglDisplay)
+            return false
+        }
         val forcedMsaa = isMSAAConfig(eglDisplay, selectedConfig)
 
         val pbufferAttrs = intArrayOf(EGL14.EGL_WIDTH, 16, EGL14.EGL_HEIGHT, 16, EGL14.EGL_NONE)
@@ -131,25 +134,29 @@ object GpuUtils {
             return false
         }
 
-        var contextGLVersion = 3
-        var context = tryMakeCurrent(eglDisplay, selectedConfig, surface, contextGLVersion)
-        if (context == null) {
-            contextGLVersion = 2
+        var context: EGLContext? = null
+        try {
+            var contextGLVersion = 3
             context = tryMakeCurrent(eglDisplay, selectedConfig, surface, contextGLVersion)
-        }
-        if (context == null) {
-            Log.e("GLInfoUtils", "Failed to create and make context current")
+            if (context == null) {
+                contextGLVersion = 2
+                context = tryMakeCurrent(eglDisplay, selectedConfig, surface, contextGLVersion)
+            }
+            if (context == null) {
+                Log.e("GLInfoUtils", "Failed to create and make context current")
+                return false
+            }
+
+            info = queryInfo(contextGLVersion, forcedMsaa)
+            return true
+        } finally {
+            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            if (context != null) {
+                EGL14.eglDestroyContext(eglDisplay, context)
+            }
             EGL14.eglDestroySurface(eglDisplay, surface)
             EGL14.eglTerminate(eglDisplay)
-            return false
         }
-
-        info = queryInfo(contextGLVersion, forcedMsaa)
-
-        EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-        EGL14.eglDestroyContext(eglDisplay, context)
-        EGL14.eglTerminate(eglDisplay)
-        return true
     }
 
     @JvmStatic
@@ -190,20 +197,36 @@ object GpuUtils {
         private val adreno500LowerCached: Boolean? = null,
         private val armCached: Boolean? = null,
     ) {
-        fun isAdreno(): Boolean =
-            adrenoCached ?: (renderer.contains("Adreno") && vendor.contains("Qualcomm"))
+        @JvmField
+        val adrenoModel: Int? = ADRENO_MODEL_REGEX.find(renderer)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
 
-        fun isAdreno500Lower(): Boolean =
-            adreno500LowerCached ?: (
-                vendor.contains("Qualcomm") && (
-                    renderer.contains("Adreno (TM) 5") ||
-                        renderer.contains("Adreno (TM) 4") ||
-                        renderer.contains("Adreno (TM) 3") ||
-                        renderer.contains("Adreno (TM) 2")
-                    )
-                )
+        fun isAdreno(): Boolean {
+            if (adrenoCached != null) return adrenoCached
+            val r = renderer.lowercase()
+            val v = vendor.lowercase()
+            return r.contains("adreno")
+                || v.contains("qualcomm")
+                || r.contains("turnip")
+                || r.contains("freedreno")
+        }
+
+        fun isAdreno500Lower(): Boolean {
+            if (adreno500LowerCached != null) return adreno500LowerCached
+            if (!isAdreno()) return false
+            val model = adrenoModel ?: return false
+            return model < 600
+        }
 
         fun isArm(): Boolean =
-            armCached ?: ((renderer.contains("Mali") || renderer.contains("Immortalis")) && vendor == "ARM")
+            armCached ?: ((renderer.contains("Mali", ignoreCase = true)
+                || renderer.contains("Immortalis", ignoreCase = true))
+                && vendor.contains("ARM", ignoreCase = true))
+
+        companion object {
+            private val ADRENO_MODEL_REGEX = Regex("""Adreno(?:\s*\(TM\))?\s*(\d{3,4})""", RegexOption.IGNORE_CASE)
+        }
     }
 }

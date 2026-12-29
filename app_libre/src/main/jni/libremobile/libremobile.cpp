@@ -310,6 +310,7 @@ static int64_t adpf_target_for_duration(int64_t dur_ns, bool uncapped) {
 struct GlBackendCaps {
     bool is_gles;
     bool is_desktop_gl;
+    bool is_mg;
     int major_version;
     int minor_version;
     bool has_khr_debug;
@@ -324,7 +325,7 @@ struct GlBackendCaps {
 };
 
 static GlBackendCaps s_backend_caps = {
-    true, false, 3, 0, false, false, false, false, false,
+    true, false, false, 3, 0, false, false, false, false, false,
     16384, 2048, 16384, 256
 };
 static bool s_backend_caps_probed = false;
@@ -442,8 +443,8 @@ static const size_t s_adreno_7xx_8xx_soc_count = sizeof(s_adreno_7xx_8xx_soc_ids
 
 static const char* const s_flagship_platform_names[] = {
     // Flagships
-    "sm8150", "sm8250", "sm8350", "sm8450", "sm8475", "sm8550", "sm8650", "sm8735", "sm8750", "sm8850",
-    "sm7475", "sm7675", "kona", "lahaina", "taro", "kalama", "pineapple", "sun", "canoe",
+    "sm8150", "sm8250", "sm8350", "sm8450", "sm8475", "sm8550", "sm8635", "sm8650", "sm8735", "sm8750", "sm8850",
+    "sm7475", "sm7675", "kona", "lahaina", "taro", "kalama", "pineapple", "sun", "canoe", "tuna",
     // Mid-range 7-series & 6 Gen 1/3/4 (excludes low-end 4xx / 680 / 685 / 695)
     "sm7325", "sm7350", "sm7435", "sm7450", "sm7550", "sm7635", "sm7750",
     "sm6435", "sm6450", "sm6475", "sm6635",
@@ -452,9 +453,9 @@ static const char* const s_flagship_platform_names[] = {
 static const size_t s_flagship_platform_count = sizeof(s_flagship_platform_names) / sizeof(s_flagship_platform_names[0]);
 
 static const char* const s_adreno_7xx_8xx_names[] = {
-    "sm8450", "sm8475", "sm8550", "sm8650", "sm8735", "sm8750", "sm8850",
+    "sm8450", "sm8475", "sm8550", "sm8635", "sm8650", "sm8735", "sm8750", "sm8850",
     "sm7475", "sm7550", "sm7635", "sm7675", "sm7750",
-    "taro", "cape", "kalama", "pineapple", "sun", "canoe", "volcano", "cliffs"
+    "taro", "cape", "kalama", "pineapple", "sun", "canoe", "tuna", "volcano", "cliffs"
 };
 static const size_t s_adreno_7xx_8xx_name_count = sizeof(s_adreno_7xx_8xx_names) / sizeof(s_adreno_7xx_8xx_names[0]);
 
@@ -465,10 +466,27 @@ static bool id_in_array(uint16_t id, const uint16_t* arr, size_t count) {
     return false;
 }
 
+static bool is_token_delim(unsigned char c) {
+    return c == '\0' || !isalnum(c);
+}
+
+static bool str_matches_token_ci(const char* target, const char* token) {
+    size_t tlen = strlen(token);
+    if (tlen == 0) return false;
+    const char* p = target;
+    while ((p = strcasestr(p, token)) != NULL) {
+        bool left_ok = (p == target) || is_token_delim(static_cast<unsigned char>(p[-1]));
+        bool right_ok = is_token_delim(static_cast<unsigned char>(p[tlen]));
+        if (left_ok && right_ok) return true;
+        p += 1;
+    }
+    return false;
+}
+
 static bool str_in_list(const char* target, const char* const* list, size_t count) {
     if (!target || !target[0]) return false;
     for (size_t i = 0; i < count; i++) {
-        if (strcasestr(target, list[i]) != NULL) return true;
+        if (str_matches_token_ci(target, list[i])) return true;
     }
     return false;
 }
@@ -748,7 +766,7 @@ static void query_real_ext_flags(bool is_gles,
 }
 
 static bool is_mobileglues_env_or_loaded() {
-    const char* backend = getenv("LIBRE_SODIUM_BACKEND");
+    const char* backend = getenv("LIBREMOBILE_BACKEND");
     if (backend && strcasecmp(backend, "mobileglues") == 0) return true;
     if (dlopen("libmobileglues.so", RTLD_NOLOAD) != NULL) return true;
     const char* libgl_gles = getenv("LIBGL_GLES");
@@ -776,7 +794,7 @@ static GlBackendCaps get_backend_caps() {
     }
 
     GlBackendCaps caps = {
-        true, false, 3, 0, false, false, false, false, false,
+        true, false, false, 3, 0, false, false, false, false, false,
         16384, 2048, 16384, 256
     };
 
@@ -817,6 +835,7 @@ static GlBackendCaps get_backend_caps() {
 
     caps.is_gles = is_gles;
     caps.is_desktop_gl = is_desktop_gl;
+    caps.is_mg = is_mg;
     caps.major_version = major;
     caps.minor_version = minor;
     caps.has_khr_debug = (is_desktop_gl && (major > 4 || (major == 4 && minor >= 3))) ||
@@ -948,7 +967,7 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         // Map desktop GL_PRIMITIVE_RESTART cleanly on GLES
         case GL_PRIMITIVE_RESTART:
             if (real_fn) {
-                real_fn(caps.is_desktop_gl ? GL_PRIMITIVE_RESTART : GL_PRIMITIVE_RESTART_FIXED_INDEX);
+                real_fn((caps.is_desktop_gl || caps.is_mg) ? GL_PRIMITIVE_RESTART : GL_PRIMITIVE_RESTART_FIXED_INDEX);
                 forwarded = true;
             }
             break;
@@ -956,28 +975,28 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         // Extension/version-gated capabilities
         case GL_DEBUG_OUTPUT:
         case GL_DEBUG_OUTPUT_SYNCHRONOUS:
-            if (caps.has_khr_debug && real_fn) {
+            if ((caps.has_khr_debug || caps.is_mg) && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
             break;
 
         case GL_SAMPLE_SHADING:
-            if (caps.has_sample_shading && real_fn) {
+            if ((caps.has_sample_shading || caps.is_mg) && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
             break;
 
         case GL_FRAMEBUFFER_SRGB:
-            if (caps.has_srgb_write_ctrl && real_fn) {
+            if ((caps.has_srgb_write_ctrl || caps.is_mg) && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
             break;
 
         case GL_DEPTH_CLAMP:
-            if (caps.has_depth_clamp && real_fn) {
+            if ((caps.has_depth_clamp || caps.is_mg) && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
@@ -991,7 +1010,7 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         case GL_CLIP_DISTANCE5:
         case GL_CLIP_DISTANCE6:
         case GL_CLIP_DISTANCE7:
-            if (caps.has_clip_cull_dist && real_fn) {
+            if ((caps.has_clip_cull_dist || caps.is_mg) && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
@@ -1006,7 +1025,7 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         case GL_POLYGON_OFFSET_POINT:
         case GL_POLYGON_OFFSET_LINE:
         case GL_SAMPLE_ALPHA_TO_ONE:
-            if (caps.is_desktop_gl && real_fn) {
+            if ((caps.is_desktop_gl || caps.is_mg) && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
@@ -1729,14 +1748,16 @@ const unsigned char* libre_glGetString(unsigned int name) {
         pthread_mutex_lock(&s_branding_mutex);
         const char* raw_c = (const char*)raw;
         if (raw_c && raw_c[0] != '\0') {
-            if (strcasestr(raw_c, "Mali") != NULL || strcasestr(raw_c, "Immortalis") != NULL || strcasestr(raw_c, "ARM") != NULL) {
-                s_is_mali_gpu.store(true, std::memory_order_release);
-            }
             if (strcasestr(raw_c, "Adreno") != NULL || strcasestr(raw_c, "Turnip") != NULL || strcasestr(raw_c, "Freedreno") != NULL) {
                 s_is_adreno_gpu.store(true, std::memory_order_release);
             }
-            if (strcasestr(raw_c, "Xclipse") != NULL || strcasestr(raw_c, "AMD") != NULL || strcasestr(raw_c, "Samsung") != NULL) {
-                s_is_xclipse_gpu.store(true, std::memory_order_release);
+            if (!s_is_adreno_gpu.load(std::memory_order_acquire)) {
+                if (strcasestr(raw_c, "Mali") != NULL || strcasestr(raw_c, "Immortalis") != NULL) {
+                    s_is_mali_gpu.store(true, std::memory_order_release);
+                }
+                if (strcasestr(raw_c, "Xclipse") != NULL || strcasestr(raw_c, "AMD") != NULL) {
+                    s_is_xclipse_gpu.store(true, std::memory_order_release);
+                }
             }
         }
         format_short_gl_renderer(raw_c, s_branded_renderer, sizeof(s_branded_renderer));
@@ -2511,12 +2532,21 @@ static void apply_common_mobile_optimizations() {
 
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
-    bool native_vulkan = is_direct_vulkan_env();
+    const char* backend_env = getenv("LIBREMOBILE_BACKEND");
+    const char* force_backend_env = getenv("LIBREMOBILE_FORCE_BACKEND");
+    bool backend_forced = force_backend_env && strcmp(force_backend_env, "1") == 0;
+    bool use_mobileglues = backend_env && strcasecmp(backend_env, "mobileglues") == 0;
+    bool use_libregl_req = backend_env && strcasecmp(backend_env, "libregl") == 0;
+    bool use_zink_req = backend_env && strcasecmp(backend_env, "zink") == 0;
+    bool force_override_vk = backend_forced && (use_mobileglues || use_libregl_req || use_zink_req);
+    bool direct_vk = !force_override_vk && is_direct_vulkan_env();
     setenv("vblank_mode", vsync_forced ? "1" : "0", 0);
     setenv("LIBRE_UNCAPPED_FPS", vsync_forced ? "0" : "1", 0);
 
-    if (native_vulkan) {
-        setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
+    if (direct_vk || use_mobileglues) {
+        if (direct_vk) {
+            setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
+        }
         static const char* const kStripKeys[] = {
             "MESA_LOADER_DRIVER_OVERRIDE",
             "MESA_GLSL_VERSION_OVERRIDE",
@@ -2540,6 +2570,7 @@ static void apply_common_mobile_optimizations() {
             "glsl_zero_init"
         };
         for (const char* key : kStripKeys) {
+            if (use_mobileglues && strcmp(key, "LIBGL_NOERROR") == 0) continue;
             unsetenv(key);
         }
         return;
@@ -2639,9 +2670,9 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     LOGI("Activating LibreMobile Engine (Adreno=%d, Mali=%d, Xclipse=%d)",
          isAdreno, isMali, isXclipse);
 
-    if (isXclipse) {
-        s_is_xclipse_gpu.store(true, std::memory_order_release);
-    }
+    s_is_adreno_gpu.store(isAdreno == JNI_TRUE, std::memory_order_release);
+    s_is_mali_gpu.store(isMali == JNI_TRUE, std::memory_order_release);
+    s_is_xclipse_gpu.store(isXclipse == JNI_TRUE, std::memory_order_release);
     apply_common_mobile_optimizations();
     uint64_t active_caps = LibreMobile_InitCapabilitiesFromEnv();
     init_user_settings_from_env(false);
@@ -2675,7 +2706,6 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     }
 
     if (isAdreno) {
-        s_is_adreno_gpu.store(true, std::memory_order_release);
         bool isFlagship = detect_is_flagship_adreno();
         bool is7xx8xx = detect_is_adreno_7xx_8xx();
 
@@ -2686,13 +2716,15 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
         }
-        unsetenv("FD_DEV_FEATURES");
+        const char* existing_fd = getenv("FD_DEV_FEATURES");
+        if (!existing_fd || existing_fd[0] == '\0') {
+            unsetenv("FD_DEV_FEATURES");
+        }
         const char* existing_tu = getenv("TU_DEBUG");
         if (!existing_tu || existing_tu[0] == '\0') {
             unsetenv("TU_DEBUG");
         }
     } else if (isMali) {
-        s_is_mali_gpu.store(true, std::memory_order_release);
         LOGI("Configuring MediaTek / ARM Mali-Immortalis profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
@@ -2704,7 +2736,6 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
             unsetenv("ZINK_DEBUG");
         }
     } else if (isXclipse) {
-        s_is_xclipse_gpu.store(true, std::memory_order_release);
         LOGI("Configuring Samsung Xclipse profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");

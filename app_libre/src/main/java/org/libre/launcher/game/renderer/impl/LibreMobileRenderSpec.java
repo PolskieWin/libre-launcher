@@ -6,6 +6,7 @@ import android.util.Log;
 import org.libre.launcher.R;
 import org.libre.launcher.Tools;
 import org.libre.launcher.compat.LibreMobileCompatibilityManager;
+import org.libre.launcher.game.renderer.addon.GpuAddonManager;
 import org.libre.launcher.game.renderer.def.Renderers;
 import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.utils.GpuUtils;
@@ -153,6 +154,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             req.put("hasVulkanMod", mHasVulkanMod);
             req.put("freedrenoSysmem", LauncherPreferences.PREF_FREEDRENO_SYSMEM);
             req.put("tuDebugNobin", LauncherPreferences.PREF_TU_DEBUG_NOBIN);
+            req.put("ubwcWorkaround", LauncherPreferences.PREF_UBWC_WORKAROUND);
             String selectedBackend = getSelectedBackend();
             String effectiveBackend = selectedBackend;
             if (!hasMesa() && hasMobileGlues() && !nativeVulkan) {
@@ -186,6 +188,14 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
                 while (keys.hasNext()) {
                     String key = keys.next();
                     envMap.put(key, setObj.getString(key));
+                }
+            }
+            if ("mobileglues".equals(effectiveBackend)
+                    && !GpuAddonManager.isBundledAngle(context)
+                    && GpuAddonManager.isAddonAngle(context)) {
+                File angleDir = GpuAddonManager.getAngleAddonDir(context);
+                if (angleDir != null) {
+                    envMap.put("MG_ANGLE_DIR", angleDir.getAbsolutePath());
                 }
             }
         } catch (Throwable t) {
@@ -255,7 +265,6 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
                         candidates.toString(), android.os.Build.VERSION.SDK_INT);
                 if (bestIndex >= 0 && bestIndex < drivers.size()) {
                     Driver bestTurnip = drivers.get(bestIndex);
-                    DriverManager.setPreferredDriver(bestTurnip);
                     File root = DriverManager.getDriverRoot(bestTurnip);
                     String mainLib = bestTurnip.getMainLibrary();
                     MojoExec.configureCustomVulkanDriver(mainLib, root == null ? null : root.getAbsolutePath());
@@ -275,12 +284,17 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         } catch (Throwable t) {
             Log.w("LibreMobile", "Could not apply native mobile tweaks", t);
         }
-        if (System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
-            MojoExec.preloadVulkan();
-        }
         String selectedBackend = getSelectedBackend();
         boolean forced = isBackendForced();
-        if (!forced && isDirectVulkanMode()) {
+        boolean directVulkan = !forced && isDirectVulkanMode();
+        boolean usingAngle = LauncherPreferences.PREF_USE_ANGLE || LauncherPreferences.PREF_USE_SYSTEM_ANGLE;
+        boolean usingZink = "zink".equals(selectedBackend)
+                || ("auto".equals(selectedBackend) && hasMesa());
+        if (System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null
+                && (directVulkan || usingZink || usingAngle)) {
+            MojoExec.preloadVulkan();
+        }
+        if (directVulkan) {
             Log.i("LibreMobile", "Direct Vulkan / VulkanMod passthrough active: skipping libEGL_mesa.so preload");
             return true;
         }

@@ -232,22 +232,8 @@ public class CommonApi implements ModpackApi {
 
     private @NonNull ModpackApi getModpackApi(@NonNull File modpackFile) throws IOException {
         try (ZipFile zip = new ZipFile(modpackFile)) {
-            boolean isModrinth;
-            boolean isCurseforge;
-
-            try {
-                ZipUtils.getEntryStream(zip, "modrinth.index.json");
-                isModrinth = true;
-            } catch (IOException ignored) {
-                isModrinth = false;
-            }
-
-            try {
-                ZipUtils.getEntryStream(zip, "manifest.json");
-                isCurseforge = true;
-            } catch (IOException ignored) {
-                isCurseforge = false;
-            }
+            boolean isModrinth = zip.getEntry("modrinth.index.json") != null;
+            boolean isCurseforge = zip.getEntry("manifest.json") != null;
 
             if (isModrinth && isCurseforge) {
                 String name = modpackFile.getName();
@@ -257,7 +243,12 @@ public class CommonApi implements ModpackApi {
                 throw new IOException("Ambiguous file contains both modrinth.index.json and manifest.json. Cannot determine modpack format.");
             }
             if (isModrinth) return mModrinthApi;
-            if (isCurseforge) return mCurseforgeApi;
+            if (isCurseforge) {
+                if (!mCurseforgeEnabled) {
+                    throw new IOException("CurseForge modpack import is disabled or no CurseForge API key is configured.");
+                }
+                return mCurseforgeApi;
+            }
 
             throw new IllegalArgumentException("Zip provided does not contain a manifest file.");
         }

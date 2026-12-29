@@ -6,6 +6,7 @@ import org.libre.launcher.tasks.mojson.MoJsonExtras;
 import org.libre.launcher.tasks.mojson.MoJsonDownloader;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,14 +53,19 @@ public class OptiFineDownloadTask implements MoJsonExtras.DoneListener {
     public boolean downloadGame(String gameVersion) {
         // the string is always normalized
         JVersionList.Version versionMeta = MoJsonExtras.getListedVersion(gameVersion);
-        if(versionMeta == null) return false;
+        if(versionMeta == null) {
+            mDownloaderThrowable = new IOException("Version metadata not found for " + gameVersion);
+            return false;
+        }
         try {
             synchronized (mDownloadLock) {
-                new MoJsonDownloader().start(Tools.APP_CONTEXT != null ? Tools.APP_CONTEXT.getAssets() : null, versionMeta, gameVersion, this);
+                new MoJsonDownloader().start(null, versionMeta, gameVersion, this);
                 mDownloadLock.wait();
             }
         }catch (InterruptedException e) {
-            e.printStackTrace();
+            Thread.currentThread().interrupt();
+            mDownloaderThrowable = e;
+            return false;
         }
         return mDownloaderThrowable == null;
     }

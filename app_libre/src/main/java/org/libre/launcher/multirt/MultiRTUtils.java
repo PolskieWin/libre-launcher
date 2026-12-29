@@ -203,15 +203,40 @@ public class MultiRTUtils {
     }
 
     public static void installRuntimeNamedBinpack(InputStream universalFileInputStream, InputStream platformBinsInputStream, String name, String binpackVersion) throws IOException {
-        File dest = new File(getRuntimeFolder(),"/"+name);
-        if(dest.exists()) FileUtils.deleteDirectory(dest);
+        File runtimeFolder = getRuntimeFolder();
+        File dest = new File(runtimeFolder, name);
+        File stagingDir = new File(runtimeFolder, "." + name + ".tmp-" + System.nanoTime());
+        File backupDir = new File(runtimeFolder, "." + name + ".bak-" + System.nanoTime());
         try {
-            installRuntimeNamedNoRemove(universalFileInputStream, dest);
-            installRuntimeNamedNoRemove(platformBinsInputStream, dest);
+            org.libre.launcher.utils.FileUtils.ensureDirectory(stagingDir);
+            installRuntimeNamedNoRemove(universalFileInputStream, stagingDir);
+            installRuntimeNamedNoRemove(platformBinsInputStream, stagingDir);
 
-            File binpack_verfile = new File(getRuntimeFolder(), "/" + name + "/pojav_version");
-            write(binpack_verfile, binpackVersion, StandardCharsets.UTF_8);
+            File binpackVerFile = new File(stagingDir, "pojav_version");
+            write(binpackVerFile, binpackVersion, StandardCharsets.UTF_8);
+
+            if (dest.exists()) {
+                if (!dest.renameTo(backupDir)) {
+                    FileUtils.deleteDirectory(dest);
+                }
+            }
+            if (!stagingDir.renameTo(dest)) {
+                if (backupDir.exists()) {
+                    backupDir.renameTo(dest);
+                }
+                throw new IOException("Failed to swap runtime directory for " + name);
+            }
+            if (backupDir.exists()) {
+                FileUtils.deleteQuietly(backupDir);
+            }
             forceReread(name);
+        } catch (IOException | RuntimeException e) {
+            FileUtils.deleteQuietly(stagingDir);
+            if (!dest.exists() && backupDir.exists()) {
+                backupDir.renameTo(dest);
+            }
+            sCache.remove(name);
+            throw e;
         } finally {
             ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
         }
@@ -335,8 +360,9 @@ public class MultiRTUtils {
     }
 
     private static void installRuntimeNamedNoRemove(InputStream runtimeInputStream, File dest) throws IOException {
-        uncompressTarXZ(runtimeInputStream,dest);
-        runtimeInputStream.close();
+        try (InputStream in = runtimeInputStream) {
+            uncompressTarXZ(in, dest);
+        }
     }
 
     private static void uncompressTarXZ(final InputStream tarFileInputStream, final File dest) throws IOException {

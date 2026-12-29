@@ -20,7 +20,7 @@ public class DisplayDriver implements Driver {
     }
 
     public String getHash() {
-        String to = name + "::" + author;
+        String to = name + "::" + author + "::" + driverVersion;
         return UUID.nameUUIDFromBytes(to.getBytes(StandardCharsets.UTF_8)).toString();
     }
 

@@ -233,7 +233,15 @@ public final class Tools {
             displayMetrics = activity.getResources().getDisplayMetrics();
         }else{
             if (SDK_INT >= Build.VERSION_CODES.R) {
-                Objects.requireNonNull(activity.getDisplay()).getRealMetrics(displayMetrics);
+                android.view.Display display = activity.getDisplay();
+                if (display == null) {
+                    display = activity.getWindowManager().getDefaultDisplay();
+                }
+                if (display != null) {
+                    display.getRealMetrics(displayMetrics);
+                } else {
+                    displayMetrics = activity.getResources().getDisplayMetrics();
+                }
             } else { // Removed the clause for devices with unofficial notch support, since it also ruins all devices with virtual nav bars before P
                 activity.getWindowManager().getDefaultDisplay().getRealMetrics(displayMetrics);
             }
@@ -1027,7 +1035,7 @@ public final class Tools {
         for (int i = 0; i < hash.length; i++){
             ret[i] = (byte)(hash[i] ^ w);
         }
-        if(!provider.getCallingPackage().equals(new String(ret))) {
+        if(!new String(ret).equals(provider.getCallingPackage())) {
             return false;
         }
         waitOnObj();

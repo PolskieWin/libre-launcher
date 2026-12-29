@@ -138,7 +138,6 @@ public class Instance extends DisplayInstance {
 
     public String getLaunchDriver() {
         if(Tools.isValidString(driver)) {
-            if("builtin".equals(driver)) return null;
             return driver;
         }
         return LauncherPreferences.PREF_VULKAN_DRIVER;

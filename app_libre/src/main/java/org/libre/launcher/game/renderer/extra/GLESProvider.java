@@ -10,7 +10,10 @@ import static org.libre.launcher.game.renderer.def.GLESConstants.NATIVE_GLES;
 import android.content.Context;
 
 import org.libre.launcher.Architecture;
+import org.libre.launcher.Tools;
+import org.libre.launcher.game.renderer.addon.GpuAddonManager;
 import org.libre.launcher.game.renderer.impl.GLESRenderSpec;
+import org.libre.launcher.utils.plugins.LibraryPlugin;
 
 import java.io.File;
 import java.util.Map;
@@ -163,25 +166,99 @@ public interface GLESProvider {
     }
 
     /**
-     * External ANGLE provider. Loads ANGLE libraries through {@link LibraryPlugin} (AnglePlugin) hence requires it to be installed on the device.
-     * Useful for using newer ANGLE, patching ANGLE to overcome OpenGL ES restrictions or when nsbypass misbehaves on this device
+     * External ANGLE provider. Checks bundled {@code nativeLibraryDir} first, then the downloadable
+     * GPU add-on directory, then {@link LibraryPlugin} ({@code ID_ANGLE_PLUGIN}).
      */
     class ExternalAngleProvider implements GLESProvider {
         private final File egl;
         private final File gles;
+        private final File libDir;
+        private final boolean addonDir;
+        private final String sourceLabel;
+
         public ExternalAngleProvider(Context context) {
-            String nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
-            this.egl = new File(nativeLibDir, ANGLE_EGL);
-            this.gles = new File(nativeLibDir, ANGLE_GLES);
+            File foundEgl = null;
+            File foundGles = null;
+            File foundDir = null;
+            boolean isAddon = false;
+            String label = "External ANGLE";
+
+            String nativeLibDir = null;
+            if (context != null && context.getApplicationInfo() != null) {
+                nativeLibDir = context.getApplicationInfo().nativeLibraryDir;
+            }
+            if ((nativeLibDir == null || nativeLibDir.isEmpty()) && Tools.NATIVE_LIB_DIR != null) {
+                nativeLibDir = Tools.NATIVE_LIB_DIR;
+            }
+            if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
+                File dir = new File(nativeLibDir);
+                File candidateEgl = new File(dir, ANGLE_EGL);
+                File candidateGles = new File(dir, ANGLE_GLES);
+                if (isReadableFile(candidateEgl) && isReadableFile(candidateGles)) {
+                    foundEgl = candidateEgl;
+                    foundGles = candidateGles;
+                    foundDir = dir;
+                    label = "External ANGLE";
+                }
+            }
+
+            if (foundEgl == null) {
+                File addon = GpuAddonManager.getAngleAddonDir(context);
+                if (addon != null) {
+                    File candidateEgl = new File(addon, ANGLE_EGL);
+                    File candidateGles = new File(addon, ANGLE_GLES);
+                    if (isReadableFile(candidateEgl) && isReadableFile(candidateGles)) {
+                        foundEgl = candidateEgl;
+                        foundGles = candidateGles;
+                        foundDir = addon;
+                        isAddon = true;
+                        label = "External ANGLE (Add-on)";
+                    }
+                }
+            }
+
+            if (foundEgl == null && context != null) {
+                LibraryPlugin plugin = LibraryPlugin.discoverPlugin(context, LibraryPlugin.ID_ANGLE_PLUGIN);
+                if (plugin != null && plugin.getLibraryPath() != null) {
+                    File dir = new File(plugin.getLibraryPath());
+                    File candidateEgl = new File(dir, ANGLE_EGL);
+                    File candidateGles = new File(dir, ANGLE_GLES);
+                    if (isReadableFile(candidateEgl) && isReadableFile(candidateGles)) {
+                        foundEgl = candidateEgl;
+                        foundGles = candidateGles;
+                        foundDir = dir;
+                        label = "External ANGLE (Plugin)";
+                    }
+                }
+            }
+
+            this.egl = foundEgl;
+            this.gles = foundGles;
+            this.libDir = foundDir;
+            this.addonDir = isAddon;
+            this.sourceLabel = label;
         }
+
+        private static boolean isReadableFile(File file) {
+            return file != null && file.isFile() && file.canRead();
+        }
+
+        public boolean isAddonDir() {
+            return addonDir;
+        }
+
+        public File libraryDir() {
+            return libDir;
+        }
+
         public String type() {
-            return "External ANGLE";
+            return sourceLabel;
         }
         public String eglPath() {
-            return egl.getAbsolutePath();
+            return egl != null ? egl.getAbsolutePath() : null;
         }
         public String glesPath() {
-            return gles.getAbsolutePath();
+            return gles != null ? gles.getAbsolutePath() : null;
         }
         public File egl() {
             return egl;
@@ -190,7 +267,7 @@ public interface GLESProvider {
             return gles;
         }
         public boolean supported() {
-            return egl.exists() && gles.exists();
+            return isReadableFile(egl) && isReadableFile(gles);
         }
         public boolean requiresNamespace() {
             return false;

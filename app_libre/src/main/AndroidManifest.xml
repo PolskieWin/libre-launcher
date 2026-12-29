@@ -28,7 +28,7 @@
 
     <application
         android:name=".LibreApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:allowAudioPlaybackCapture="true"
         android:allowNativeHeapPointerTagging="false"
         android:appCategory="game"
@@ -137,8 +137,10 @@
             android:process=":mgquery" />
 
         <service android:name=".services.ProgressService"
+            android:exported="false"
             android:foregroundServiceType="dataSync"/>
         <service android:name=".services.GameService" android:process=":game"
+            android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="This application is intended to run a 3rd-party piece of software which cannot be managed using the activity's saved instance state. This service is used for background persistence of this piece of software."/>

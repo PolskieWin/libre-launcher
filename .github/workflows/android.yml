@@ -318,7 +318,7 @@ jobs:
             --ndk "$NDK_PATH" \
             --abi arm64-v8a \
             --out-jni app_libre/src/noruntime/jniLibs/arm64-v8a \
-            --out-cacio app_libre/src/noruntime/assets/components/caciocavallo17 \
+            --out-cacio app_libre/src/main/assets/components/caciocavallo17 \
             --build-dir _fdroid_noruntime_build
           rm -rf _fdroid_noruntime_build
 

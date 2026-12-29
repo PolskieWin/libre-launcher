@@ -130,7 +130,7 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
     public InstalledModAdapter(Context context, File contentDir, ContentType contentType, EmptyStateListener listener) {
         mContext = context.getApplicationContext();
         mContentType = contentType;
-        mCurseforgeApiKey = org.libre.launcher.prefs.LauncherPreferences.PREF_DISABLE_CURSEFORGE_API
+        mCurseforgeApiKey = !org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable()
                 ? null : org.libre.launcher.prefs.LauncherPreferences.resolveCurseforgeApiKey(context);
         mEmptyListener = listener;
         if (contentDir != null && contentDir.isDirectory()) {

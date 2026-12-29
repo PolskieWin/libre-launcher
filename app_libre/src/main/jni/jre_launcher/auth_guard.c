@@ -721,7 +721,7 @@ bool auth_is_minecraft_launch(const char* mainClass, const heap_str_array* appAr
     if (mainClass) {
         static const char* const MC_TOKENS[] = {
             "net.minecraft", "net/minecraft", "KnotClient", "BootstrapLauncher",
-            "LaunchWrapper", "quiltmc", "modlauncher", "legacywrapper",
+            "LaunchWrapper", "org.quiltmc.loader", "modlauncher", "legacywrapper",
             "babric", "ornithe", "net.fabricmc.loader"
         };
         for (size_t i = 0; i < sizeof(MC_TOKENS) / sizeof(MC_TOKENS[0]); i++) {
@@ -757,6 +757,14 @@ static const char* find_app_arg(const heap_str_array* appArgs, const char* flag)
         }
     }
     return NULL;
+}
+
+void auth_clear_launch_ticket(void) {
+    pthread_mutex_lock(&g_auth_mutex);
+    auth_zero_mem(g_launch_ticket, sizeof(g_launch_ticket));
+    g_ticket_valid = false;
+    g_ticket_mono_sec = 0;
+    pthread_mutex_unlock(&g_auth_mutex);
 }
 
 bool auth_verify_launch_args(const heap_str_array* appArgs, char* errBuf, size_t errBufSize) {

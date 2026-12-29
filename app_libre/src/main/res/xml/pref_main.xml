@@ -22,6 +22,14 @@
             />
 
         <Preference
+            android:key="gpu_addons_screen_setting"
+            android:title="@string/preference_gpu_addons_title"
+            android:summary="@string/preference_gpu_addons_description"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceGpuAddonsFragment"
+            android:icon="@drawable/ic_px_vulkan_driver"
+            />
+
+        <Preference
             android:key="appearance_screen_setting"
             android:title="@string/preference_appearance_title"
             android:summary="@string/preference_appearance_description"

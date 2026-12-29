@@ -77,6 +77,8 @@ pub struct RenderEnvRequest {
     pub freedreno_sysmem: bool,
     pub tu_debug_nobin: bool,
     #[serde(default)]
+    pub ubwc_workaround: bool,
+    #[serde(default)]
     pub backend: String,
     #[serde(default)]
     pub force_backend: bool,
@@ -369,7 +371,16 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         } else {
             del_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE");
         }
-        del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
+        if req.ubwc_workaround {
+            put_env(
+                &mut set,
+                &mut remove,
+                "FD_DEV_FEATURES",
+                "enable_tp_ubwc_flag_hint=1".to_string(),
+            );
+        } else {
+            del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
+        }
     } else if req.is_mali {
         del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
         del_env(&mut set, &mut remove, "TU_DEBUG");
@@ -554,6 +565,7 @@ mod tests {
             has_vulkan_mod: false,
             freedreno_sysmem: true,
             tu_debug_nobin: false,
+            ubwc_workaround: false,
             backend: "auto".to_string(),
             force_backend: false,
             mg_dir_path: Some("/data/MobileGlues".to_string()),
@@ -746,5 +758,21 @@ mod tests {
         assert_eq!(plan.set.get("LIBREMOBILE_FORCE_BACKEND").map(String::as_str), Some("1"));
         assert_eq!(plan.set.get("LIBREMOBILE_BACKEND").map(String::as_str), Some("zink"));
         assert_eq!(plan.set.get("MESA_LOADER_DRIVER_OVERRIDE").map(String::as_str), Some("zink"));
+    }
+
+    #[test]
+    fn adreno_ubwc_workaround_toggles_fd_dev_features() {
+        let mut req = base_req();
+        req.ubwc_workaround = true;
+        let on_plan = plan_libre_mobile_env(&req);
+        assert_eq!(
+            on_plan.set.get("FD_DEV_FEATURES").map(String::as_str),
+            Some("enable_tp_ubwc_flag_hint=1")
+        );
+
+        req.ubwc_workaround = false;
+        let off_plan = plan_libre_mobile_env(&req);
+        assert!(!off_plan.set.contains_key("FD_DEV_FEATURES"));
+        assert!(off_plan.remove.iter().any(|k| k == "FD_DEV_FEATURES"));
     }
 }

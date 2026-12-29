@@ -29,7 +29,7 @@ public final class ContentInfoLoader {
     @Nullable
     public static ContentInfo load(ModItem item, @Nullable String curseforgeApiKey) {
         if (item.apiSource == Constants.SOURCE_MODRINTH) return loadModrinth(item);
-        if (item.apiSource == Constants.SOURCE_CURSEFORGE && curseforgeApiKey != null) {
+        if (item.apiSource == Constants.SOURCE_CURSEFORGE && curseforgeApiKey != null && !curseforgeApiKey.isEmpty()) {
             return loadCurseforge(item, curseforgeApiKey);
         }
         return null;
@@ -39,7 +39,7 @@ public final class ContentInfoLoader {
     @Nullable
     public static ChangelogSource createChangelogSource(ModItem item, @Nullable String curseforgeApiKey) {
         if (item.apiSource == Constants.SOURCE_MODRINTH) return new ModrinthChangelogSource(item.id);
-        if (item.apiSource == Constants.SOURCE_CURSEFORGE && curseforgeApiKey != null) {
+        if (item.apiSource == Constants.SOURCE_CURSEFORGE && curseforgeApiKey != null && !curseforgeApiKey.isEmpty()) {
             return new CurseforgeChangelogSource(item.id, curseforgeApiKey);
         }
         return null;

@@ -33,6 +33,7 @@ import org.libre.launcher.game.platform.backend.AWTBackend;
 import org.libre.launcher.multirt.MultiRTUtils;
 import org.libre.launcher.multirt.Runtime;
 import org.libre.launcher.prefs.LauncherPreferences;
+import org.libre.launcher.tasks.AsyncAssetManager;
 import org.libre.launcher.utils.JREUtils;
 import org.libre.launcher.utils.cursor.CursorStyle;
 import org.libre.launcher.utils.MathUtils;
@@ -231,8 +232,17 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
         }
     }
 
+    private boolean hasCacio8Jars() {
+        File cacioDir = new File(Tools.DIR_GAME_HOME, "caciocavallo");
+        File[] files = cacioDir.listFiles((dir, name) -> name.endsWith(".jar"));
+        return files != null && files.length > 0;
+    }
+
     public Runtime selectRuntime(int javaVersion) {
         if(javaVersion <= 0) {
+            javaVersion = 17;
+        }
+        if (javaVersion < 17 && !hasCacio8Jars()) {
             javaVersion = 17;
         }
         String nearestRuntime = MultiRTUtils.getNearestJreName(javaVersion);
@@ -241,18 +251,10 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
             if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
                 NewJREUtil.ensureInstallerRuntime(getAssets(), javaVersion);
                 nearestRuntime = MultiRTUtils.getNearestJreName(javaVersion);
-                if (nearestRuntime != null) {
-                    resolved = MultiRTUtils.forceReread(nearestRuntime);
-                } else {
-                    resolved = MultiRTUtils.getHighestValidRuntime();
-                }
+                resolved = nearestRuntime != null ? MultiRTUtils.forceReread(nearestRuntime) : null;
             }
         }
-        if (resolved == null) {
-            Runtime fallback = MultiRTUtils.getHighestValidRuntime();
-            if (fallback != null) {
-                return org.libre.launcher.utils.JREUtils.initJavaRuntime(fallback);
-            }
+        if (resolved == null || resolved.javaVersion < javaVersion) {
             finalErrorDialog(getString(R.string.multirt_nocompatiblert, javaVersion));
             return null;
         }
@@ -283,6 +285,10 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
     }
 
     private void runModInstaller(File modFile, List<String> javaArgs) {
+        if (modFile == null) {
+            finalErrorDialog(getString(R.string.execute_jar_failed_to_read_file));
+            return;
+        }
         JarFileProperties jarFileProperties = null;
         try {
             jarFileProperties = JarFileProperties.read(modFile);
@@ -430,6 +436,9 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
             }
 
             Logger.appendToLog("Info: Java arguments: " + javaArgList);
+
+            AsyncAssetManager.ensureComponentUnpacked(this, "caciocavallo17", false);
+            AsyncAssetManager.ensureComponentUnpacked(this, "forge_installer", true);
 
             JavaRunner.nativeSetupExit(this.getApplicationContext());
             JavaRunner.startJvm(runtime, javaArgList, Collections.singletonList(modFile.getAbsolutePath()), mainClass, Collections.emptyList());

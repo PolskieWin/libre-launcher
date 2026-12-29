@@ -315,12 +315,12 @@ impl ReplayRingBuffer {
 
         for meta in self.video_meta.iter().skip(chosen_idx) {
             merged.push((meta.pts_us, TRACK_VIDEO, *meta));
-            total_bytes += 1 + 4 + 8 + 4 + meta.size;
+            total_bytes = total_bytes.checked_add(1 + 4 + 8 + 4)?.checked_add(meta.size)?;
         }
         for meta in self.audio_meta.iter() {
             if meta.pts_us >= start_pts_us && meta.pts_us <= end_audio_pts_us {
                 merged.push((meta.pts_us, TRACK_AUDIO, *meta));
-                total_bytes += 1 + 4 + 8 + 4 + meta.size;
+                total_bytes = total_bytes.checked_add(1 + 4 + 8 + 4)?.checked_add(meta.size)?;
             }
         }
 
@@ -360,7 +360,9 @@ pub extern "system" fn Java_org_libre_launcher_RustReplayBuffer_init(
         let Ok(mut guard) = GLOBAL_RING.lock() else {
             return JNI_FALSE;
         };
-        *guard = Some(ReplayRingBuffer::new(duration_seconds, max_bytes as usize));
+        const MAX_RING_BYTES: i64 = 512 * 1024 * 1024;
+        let clamped_max = max_bytes.min(MAX_RING_BYTES).min(usize::MAX as i64) as usize;
+        *guard = Some(ReplayRingBuffer::new(duration_seconds, clamped_max));
         JNI_TRUE
     }))
     .unwrap_or(JNI_FALSE)
@@ -378,11 +380,13 @@ pub extern "system" fn Java_org_libre_launcher_RustReplayBuffer_pushPacket(
     flags: jint,
 ) -> jboolean {
     catch_unwind(AssertUnwindSafe(|| {
-        if data.is_null() || offset < 0 || size <= 0 {
+        const MAX_PACKET_BYTES: jint = 16 * 1024 * 1024;
+        if data.is_null() || offset < 0 || size <= 0 || size > MAX_PACKET_BYTES {
             return JNI_FALSE;
         }
         let mut buf = vec![0i8; size as usize];
         if env.get_byte_array_region(&data, offset, &mut buf).is_err() {
+            let _ = env.exception_clear();
             return JNI_FALSE;
         }
         let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
@@ -492,7 +496,10 @@ pub extern "system" fn Java_org_libre_launcher_RustReplayBuffer_drainClip(
         };
         env.byte_array_from_slice(&bytes)
             .map(|a| a.into_raw())
-            .unwrap_or_else(|_| std::ptr::null_mut())
+            .unwrap_or_else(|_| {
+                let _ = env.exception_clear();
+                std::ptr::null_mut()
+            })
     }))
     .unwrap_or_else(|_| std::ptr::null_mut())
 }

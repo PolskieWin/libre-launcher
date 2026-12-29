@@ -76,11 +76,17 @@ public abstract class ForgelikeUtils {
         List<String> versions = downloadVersions();
         if (versions == null) return null;
         String versionStart = String.format(mVersionResolver, gameVersion, modLoaderVersion);
+        String prefixMatch = null;
+        String prefix = versionStart + "-";
         for (String versionName : versions) {
-            if (!versionName.startsWith(versionStart)) continue;
-            return createInstaller(versionName);
+            if (versionName.equals(versionStart)) {
+                return createInstaller(versionName);
+            }
+            if (prefixMatch == null && versionName.startsWith(prefix)) {
+                prefixMatch = versionName;
+            }
         }
-        return null;
+        return prefixMatch != null ? createInstaller(prefixMatch) : null;
     }
 
     public InstanceInstaller createInstaller(String fullVersion) throws IOException {

@@ -125,7 +125,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             throw new IllegalStateException("Failed to seal Microsoft account integrity.");
         }
         acc.integrityTag = seal;
-        acc.updateSkinFace();
+        sExecutorService.execute(acc::updateSkinFace);
     }
 
     /**
@@ -208,6 +208,8 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
         );
 
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
         conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
         conn.setRequestProperty("charset", "utf-8");
         conn.setRequestProperty("Content-Length", Integer.toString(formData.getBytes(StandardCharsets.UTF_8).length));
@@ -289,7 +291,11 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             Log.i("MicrosoftLogin", "XSTS token acquired");
             return new String[]{uhs, token};
         } else if (conn.getResponseCode() == 401) {
-            String responseContents = Tools.read(conn.getErrorStream());
+            java.io.InputStream err = conn.getErrorStream();
+            if (err == null) {
+                throw getResponseThrowable(conn);
+            }
+            String responseContents = Tools.read(err);
             JSONObject jo = new JSONObject(responseContents);
             long xerr = jo.optLong("XErr", -1);
             Integer locale_id = XSTS_ERRORS.get(xerr);
@@ -339,6 +345,8 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
 
         for (int retryCount = 0; retryCount < 5; ++retryCount) {
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
             conn.setRequestProperty("Authorization", "Bearer " + mcAccessToken);
             conn.setUseCaches(false);
             conn.connect();
@@ -364,12 +372,14 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             } else if (conn.getResponseCode() == 404) {
                 Log.i("MicrosoftLogin", "Account does not have a Minecraft Java profile set.");
                 hasProfile = false;
+                conn.disconnect();
                 break;
             } else if (conn.getResponseCode() == 401) {
                 throw getResponseThrowable(conn);
             } else if (retryCount == 4) {
                 throw getResponseThrowable(conn);
             }
+            conn.disconnect();
             try {
                 Thread.sleep(500L * (1L << retryCount));
             } catch (InterruptedException ignored) {}
@@ -383,6 +393,8 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
 
         for (int retryCount = 0; retryCount < 5; ++retryCount) {
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
             conn.setRequestProperty("Authorization", "Bearer " + mcAccessToken);
             conn.setUseCaches(false);
             conn.connect();
@@ -397,6 +409,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
             } else if (retryCount == 4) {
                 throw getResponseThrowable(conn);
             }
+            conn.disconnect();
             try {
                 Thread.sleep(500L * (1L << retryCount));
             } catch (InterruptedException ignored) {}
@@ -430,7 +443,7 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
                 if (parts.length >= 2) {
                     String jwtBody = parts[1];
                     String signature = new String(
-                            Base64.decode(jwtBody, Base64.DEFAULT),
+                            Base64.decode(jwtBody, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP),
                             StandardCharsets.UTF_8
                     );
                     JSONObject jsonSignature = new JSONObject(signature);
@@ -466,6 +479,8 @@ public class MicrosoftBackgroundLogin implements BackgroundLogin {
 
     /** Set common properties for the connection. Given that all requests are POST, interactivity is always enabled */
     private static void setCommonProperties(HttpURLConnection conn, String formData) {
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setRequestProperty("Accept", "application/json");
         conn.setRequestProperty("charset", "utf-8");

@@ -220,6 +220,8 @@ static bool libre_SDL_GL_SwapWindow(void* window) {
 static void* s_shaderc_handle = NULL;
 static void* s_spvc_handle = NULL;
 static void* s_vulkan_handle = NULL;
+static _Atomic bool s_shaderc_probed = false;
+static _Atomic bool s_spvc_probed = false;
 
 const char* mojo_get_native_lib_dir(void) {
     const char* nativeLibDir = getenv("POJAV_NATIVE_LIB_DIR");
@@ -241,16 +243,43 @@ static void* mojo_try_dlopen(const char* path, int mode) {
     return h;
 }
 
+static void* mojo_dlopen_in_dir_list(const char* dirList, const char* libName, int mode, char* outPath, size_t outCap) {
+    if(dirList == NULL || dirList[0] == '\0' || libName == NULL || libName[0] == '\0') return NULL;
+    const char* p = dirList;
+    while(*p != '\0') {
+        const char* colon = strchr(p, ':');
+        size_t len = colon ? (size_t)(colon - p) : strlen(p);
+        if(len > 0) {
+            char cand[512];
+            int n = snprintf(cand, sizeof(cand), "%.*s/%s", (int)len, p, libName);
+            if(n > 0 && (size_t)n < sizeof(cand)) {
+                void* h = mojo_try_dlopen(cand, mode);
+                if(h != NULL) {
+                    if(outPath != NULL && outCap > 0) {
+                        snprintf(outPath, outCap, "%s", cand);
+                    }
+                    return h;
+                }
+            }
+        }
+        if(!colon) break;
+        p = colon + 1;
+    }
+    return NULL;
+}
+
+static void* mojo_dlopen_in_native_dirs(const char* libName, int mode, char* outPath, size_t outCap) {
+    void* h = mojo_dlopen_in_dir_list(getenv("POJAV_NATIVE_LIB_DIR"), libName, mode, outPath, outCap);
+    if(h == NULL) {
+        h = mojo_dlopen_in_dir_list(mojoexec_native_dir, libName, mode, outPath, outCap);
+    }
+    return h;
+}
+
 static void* mojo_load_shaderc(int mode) {
     if(s_shaderc_handle != NULL) return s_shaderc_handle;
-    const char* nativeLibDir = mojo_get_native_lib_dir();
-    char pathBuf[512];
-    void* handle = NULL;
-
-    if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
-        snprintf(pathBuf, sizeof(pathBuf), "%s/libshaderc.so", nativeLibDir);
-        handle = mojo_try_dlopen(pathBuf, mode | RTLD_GLOBAL);
-    }
+    if(atomic_exchange_explicit(&s_shaderc_probed, true, memory_order_acq_rel)) return NULL;
+    void* handle = mojo_dlopen_in_native_dirs("libshaderc.so", mode | RTLD_GLOBAL, NULL, 0);
     if(handle == NULL) {
         handle = mojo_try_dlopen("libshaderc.so", mode | RTLD_GLOBAL);
     }
@@ -262,17 +291,10 @@ static void* mojo_load_shaderc(int mode) {
 
 static void* mojo_load_spvc(int mode) {
     if(s_spvc_handle != NULL) return s_spvc_handle;
-    const char* nativeLibDir = mojo_get_native_lib_dir();
-    char pathBuf[512];
-    void* handle = NULL;
-
-    if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
-        snprintf(pathBuf, sizeof(pathBuf), "%s/libspirv-cross-c-shared.so", nativeLibDir);
-        handle = mojo_try_dlopen(pathBuf, mode | RTLD_GLOBAL);
-        if(handle == NULL) {
-            snprintf(pathBuf, sizeof(pathBuf), "%s/libspvc.so", nativeLibDir);
-            handle = mojo_try_dlopen(pathBuf, mode | RTLD_GLOBAL);
-        }
+    if(atomic_exchange_explicit(&s_spvc_probed, true, memory_order_acq_rel)) return NULL;
+    void* handle = mojo_dlopen_in_native_dirs("libspirv-cross-c-shared.so", mode | RTLD_GLOBAL, NULL, 0);
+    if(handle == NULL) {
+        handle = mojo_dlopen_in_native_dirs("libspvc.so", mode | RTLD_GLOBAL, NULL, 0);
     }
     if(handle == NULL) {
         handle = mojo_try_dlopen("libspirv-cross-c-shared.so", mode | RTLD_GLOBAL);
@@ -366,12 +388,14 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
             handle = mojo_load_shaderc(mode);
         } else {
             s_shaderc_handle = handle;
+            atomic_store_explicit(&s_shaderc_probed, true, memory_order_release);
         }
         if(handle != NULL) {
             printf("LWJGL linkerhook: resolved shaderc handle %p for %s\n", handle, filename);
             return (jlong) handle;
         }
-        printf("LWJGL linkerhook: failed to load shaderc for %s: %s\n", filename, dlerror());
+        const char* err = dlerror();
+        printf("LWJGL linkerhook: failed to load shaderc for %s: %s\n", filename, err ? err : "unknown");
         return 0;
     }
 
@@ -382,40 +406,42 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
             handle = mojo_load_spvc(mode);
         } else {
             s_spvc_handle = handle;
+            atomic_store_explicit(&s_spvc_probed, true, memory_order_release);
         }
         if(handle != NULL) {
             printf("LWJGL linkerhook: resolved spvc handle %p for %s\n", handle, filename);
             return (jlong) handle;
         }
-        printf("LWJGL linkerhook: failed to load spvc for %s: %s\n", filename, dlerror());
+        const char* err = dlerror();
+        printf("LWJGL linkerhook: failed to load spvc for %s: %s\n", filename, err ? err : "unknown");
         return 0;
     }
 
     void* handle = mojo_try_dlopen(filename, mode);
     if(handle == NULL) {
-        char pathBuf[512];
-        const char* nativeLibDir = mojo_get_native_lib_dir();
-        if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
-            // 1. Direct match with basename in nativeLibDir
-            snprintf(pathBuf, sizeof(pathBuf), "%s/%s", nativeLibDir, baseName);
-            handle = mojo_try_dlopen(pathBuf, mode);
+        char pathBuf[512] = "";
+        // 1. Direct match with basename in colon-separated nativeLibDir list
+        handle = mojo_dlopen_in_native_dirs(baseName, mode, pathBuf, sizeof(pathBuf));
 
-            // 2. Try prefixing "lib" and/or suffixing ".so" if missing
-            if(handle == NULL) {
-                if(strncmp(baseName, "lib", 3) != 0) {
-                    snprintf(pathBuf, sizeof(pathBuf), "%s/lib%s.so", nativeLibDir, baseName);
-                    handle = mojo_try_dlopen(pathBuf, mode);
-                } else if(strstr(baseName, ".so") == NULL) {
-                    snprintf(pathBuf, sizeof(pathBuf), "%s/%s.so", nativeLibDir, baseName);
-                    handle = mojo_try_dlopen(pathBuf, mode);
+        // 2. Try prefixing "lib" and/or suffixing ".so" if missing
+        if(handle == NULL) {
+            char altName[256];
+            if(strncmp(baseName, "lib", 3) != 0) {
+                int n = snprintf(altName, sizeof(altName), "lib%s.so", baseName);
+                if(n > 0 && (size_t)n < sizeof(altName)) {
+                    handle = mojo_dlopen_in_native_dirs(altName, mode, pathBuf, sizeof(pathBuf));
+                }
+            } else if(strstr(baseName, ".so") == NULL) {
+                int n = snprintf(altName, sizeof(altName), "%s.so", baseName);
+                if(n > 0 && (size_t)n < sizeof(altName)) {
+                    handle = mojo_dlopen_in_native_dirs(altName, mode, pathBuf, sizeof(pathBuf));
                 }
             }
+        }
 
-            // 3. Known aliases for other libraries (SDL)
-            if(handle == NULL && (strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL)) {
-                snprintf(pathBuf, sizeof(pathBuf), "%s/libSDL3.so", nativeLibDir);
-                handle = mojo_try_dlopen(pathBuf, mode);
-            }
+        // 3. Known aliases for other libraries (SDL)
+        if(handle == NULL && (strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL)) {
+            handle = mojo_dlopen_in_native_dirs("libSDL3.so", mode, pathBuf, sizeof(pathBuf));
         }
 
         // 4. Global process fallback for other bootstrap libraries (excluding shaderc, spvc, and vma)
@@ -423,6 +449,7 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
             if(strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL) {
                 handle = dlopen(NULL, RTLD_NOW);
                 if(handle != NULL) {
+                    snprintf(pathBuf, sizeof(pathBuf), "%s", "<global>");
                     printf("LWJGL linkerhook: fell back to global handle for %s\n", filename);
                 }
             }
@@ -430,7 +457,8 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
         if(handle != NULL) {
             printf("LWJGL linkerhook: resolved %s from nativeLibDir (%s)\n", filename, pathBuf);
         } else {
-            printf("LWJGL linkerhook: dlopen failed for %s: %s\n", filename, dlerror());
+            const char* err = dlerror();
+            printf("LWJGL linkerhook: dlopen failed for %s: %s\n", filename, err ? err : "unknown");
         }
     }
     if(handle != NULL && (strstr(filename, "openal") != NULL || strstr(filename, "OpenAL") != NULL)) {
@@ -861,7 +889,7 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
         if(s_shaderc_handle != NULL) {
             sym = dlsym(s_shaderc_handle, name);
         }
-        if(sym == NULL) {
+        if(sym == NULL && !atomic_load_explicit(&s_shaderc_probed, memory_order_acquire)) {
             s_shaderc_handle = mojo_load_shaderc(RTLD_NOW);
             if(s_shaderc_handle != NULL) {
                 sym = dlsym(s_shaderc_handle, name);
@@ -883,7 +911,7 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
         if(s_spvc_handle != NULL) {
             sym = dlsym(s_spvc_handle, name);
         }
-        if(sym == NULL) {
+        if(sym == NULL && !atomic_load_explicit(&s_spvc_probed, memory_order_acquire)) {
             s_spvc_handle = mojo_load_spvc(RTLD_NOW);
             if(s_spvc_handle != NULL) {
                 sym = dlsym(s_spvc_handle, name);

@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <org.libre.launcher.prefs.BackButtonPreference />
+
+    <PreferenceCategory android:title="@string/gpu_addons_category_device">
+        <Preference
+            android:key="gpu_addons_device_info"
+            android:persistent="false"
+            android:selectable="false"
+            android:icon="@drawable/ic_px_info"
+            android:title="@string/gpu_addons_device_info_title"
+            android:summary="@string/gpu_addons_device_info_loading" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/gpu_addons_category_mesa">
+        <Preference
+            android:key="gpu_addons_mesa_status"
+            android:persistent="false"
+            android:selectable="false"
+            android:icon="@drawable/ic_px_volcano"
+            android:title="@string/gpu_addons_mesa_status_title"
+            android:summary="@string/gpu_addons_status_not_installed" />
+
+        <Preference
+            android:key="gpu_addons_mesa_install"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_file_dl"
+            android:title="@string/gpu_addons_mesa_install_title"
+            android:summary="@string/gpu_addons_install_summary_fetch" />
+
+        <Preference
+            android:key="gpu_addons_mesa_import"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_vulkan_driver"
+            android:title="@string/gpu_addons_mesa_import_title"
+            android:summary="@string/gpu_addons_mesa_import_summary" />
+
+        <Preference
+            android:key="gpu_addons_mesa_remove"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_trash"
+            android:title="@string/gpu_addons_mesa_remove_title"
+            android:summary="@string/gpu_addons_mesa_remove_summary" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/gpu_addons_category_angle">
+        <Preference
+            android:key="gpu_addons_angle_status"
+            android:persistent="false"
+            android:selectable="false"
+            android:icon="@drawable/ic_px_mg_angle"
+            android:title="@string/gpu_addons_angle_status_title"
+            android:summary="@string/gpu_addons_status_not_installed" />
+
+        <Preference
+            android:key="gpu_addons_angle_install"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_file_dl"
+            android:title="@string/gpu_addons_angle_install_title"
+            android:summary="@string/gpu_addons_install_summary_fetch" />
+
+        <Preference
+            android:key="gpu_addons_angle_import"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_mg_angle"
+            android:title="@string/gpu_addons_angle_import_title"
+            android:summary="@string/gpu_addons_angle_import_summary" />
+
+        <Preference
+            android:key="gpu_addons_angle_remove"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_trash"
+            android:title="@string/gpu_addons_angle_remove_title"
+            android:summary="@string/gpu_addons_angle_remove_summary" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/gpu_addons_category_maintenance">
+        <Preference
+            android:key="gpu_addons_check_updates"
+            android:persistent="false"
+            android:icon="@drawable/ic_px_verify_hash"
+            android:title="@string/gpu_addons_check_updates_title"
+            android:summary="@string/gpu_addons_check_updates_summary" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

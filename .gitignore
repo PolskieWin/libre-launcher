@@ -20,6 +20,7 @@ app_libre/src/noruntime/assets/components/caciocavallo17/
 _fdroid_build/
 _fdroid_noruntime_build/
 app_libre/src/main/assets/components/**/*.jar
+app_libre/src/main/assets/components/caciocavallo17/
 app_libre/src/main/assets/components/jre
 /app_libre/src/main/assets/components/jre-new/
 /app_libre/src/main/assets/components/jre-21/

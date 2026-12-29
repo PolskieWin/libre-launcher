@@ -8,6 +8,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.libre.launcher.Tools
 import org.libre.launcher.game.renderer.def.Renderers
+import org.libre.launcher.game.renderer.impl.MesaRenderSpec
 import org.libre.launcher.mobileglues.settings.DirectMgStorage
 import org.libre.launcher.mobileglues.settings.MGConfig
 import org.libre.launcher.mobileglues.settings.MGConfigCodec
@@ -77,13 +78,22 @@ object GpuRendererPicker {
         } else ""
 
         val nativeDir = Tools.NATIVE_LIB_DIR
-        val hasMesa = nativeDir != null && File(nativeDir, "libEGL_mesa.so").exists()
+        val hasMesa = if (Tools.APP_CONTEXT != null) {
+            MesaRenderSpec.hasMesaInstalled(Tools.APP_CONTEXT)
+        } else {
+            nativeDir != null && File(nativeDir, "libEGL_mesa.so").exists()
+        }
         val hasMobileGlues = nativeDir != null && File(nativeDir, "libmobileglues.so").exists()
         val hasLtw = nativeDir != null && File(nativeDir, "libltw.so").exists()
         val hasGl4es = nativeDir != null && File(nativeDir, "libgl4es_114.so").exists()
         val vulkanSupported = hasVulkan
             ?: Tools.APP_CONTEXT?.packageManager?.let { GpuUtils.checkVulkanSupport(it) }
             ?: false
+        val isAdreno500Lower = try {
+            GpuUtils.getGlInfo().isAdreno500Lower()
+        } catch (_: Throwable) {
+            false
+        }
 
         // 1. MediaTek / Mali, Exynos / Xclipse, PowerVR -> LTW (avoids ~8 FPS Mali bug)
         if (gpu.contains("mali") || gpu.contains("immortalis") || gpu.contains("powervr")
@@ -96,7 +106,9 @@ object GpuRendererPicker {
         if (gpu.contains("adreno") || hw.contains("qcom")
             || soc.startsWith("sm") || soc.startsWith("sdm") || soc.startsWith("qcs")
         ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && vulkanSupported && (hasMesa || hasMobileGlues)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !isAdreno500Lower
+                && vulkanSupported && (hasMesa || hasMobileGlues)
+            ) {
                 return RENDERER_LIBREMOBILE
             }
             if (hasLtw) {

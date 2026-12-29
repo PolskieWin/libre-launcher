@@ -11,6 +11,7 @@ import androidx.preference.SwitchPreferenceCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.libre.launcher.R
 import org.libre.launcher.Tools
+import org.libre.launcher.game.renderer.impl.MesaRenderSpec
 import org.libre.launcher.prefs.CustomSeekBarPreference
 import org.libre.launcher.prefs.LauncherPreferences
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +104,7 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
     }
 
     private fun hasMesa(): Boolean =
-        Tools.NATIVE_LIB_DIR != null && File(Tools.NATIVE_LIB_DIR, "libEGL_mesa.so").exists()
+        MesaRenderSpec.hasMesaInstalled(context)
 
     private fun syncFromPreferences() {
         if (!hasMesa() && (LauncherPreferences.PREF_LM_BACKEND == "zink" || LauncherPreferences.PREF_LM_BACKEND == "libregl")) {

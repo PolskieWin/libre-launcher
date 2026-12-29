@@ -97,7 +97,18 @@ public class DriverManager {
      */
     public static String getPreferredDriverLibraryPath(){
         Driver driver = getPreferredDriver();
-        if(driver instanceof BuiltinDriver) return driver.getMainLibrary(); // Default driver should be in the library path already
+        if(driver instanceof BuiltinDriver) {
+            String mainLib = driver.getMainLibrary();
+            if (mainLib == null) return null;
+            File root = BuiltinDriver.getDriverRoot();
+            if (root != null) {
+                File addonLib = new File(root, mainLib);
+                if (addonLib.isFile() && addonLib.canRead()) {
+                    return addonLib.getAbsolutePath();
+                }
+            }
+            return mainLib;
+        }
         File path = new File(getPackagesPath(),  (driver.getHash() + "/" + driver.getMainLibrary()));
         if(path.exists()) return path.getAbsolutePath();
 
@@ -112,11 +123,8 @@ public class DriverManager {
      */
     public static String getPreferredDriverRootPath(){
         Driver driver = getPreferredDriver();
-        if(driver instanceof BuiltinDriver) return null; // Already in the library path
-        File path = new File(getPackagesPath(),  driver.getHash());
-        if(path.exists())
-            return path.getAbsolutePath();
-        else return null;
+        File root = getDriverRoot(driver);
+        return root != null ? root.getAbsolutePath() : null;
     }
 
     /**
@@ -130,8 +138,10 @@ public class DriverManager {
     }
 
     public static File getDriverRoot(Driver driver) {
-        if(driver instanceof BuiltinDriver) return null;
-        File root = new File(getPackagesPath(), driver.getHash());
+        if(driver == null || driver instanceof BuiltinDriver) return BuiltinDriver.getDriverRoot();
+        String hash = driver.getHash();
+        if(hash == null || hash.isEmpty()) return null;
+        File root = new File(getPackagesPath(), hash);
         if(root.exists() && root.isDirectory()) return root;
         else return null;
     }
@@ -221,15 +231,30 @@ public class DriverManager {
         }
     }
 
+    private static boolean hasValidLibraryName(AdrenoDriver driver) {
+        return driver != null
+                && driver.libraryName != null
+                && !driver.libraryName.trim().isEmpty();
+    }
+
+    private static boolean zipContainsLibrary(ZipFile zf, String libraryName) {
+        if (zf == null || libraryName == null || libraryName.trim().isEmpty()) return false;
+        String lib = libraryName.trim();
+        if (zf.getEntry(lib) != null) return true;
+        if (zf.getEntry("./" + lib) != null) return true;
+        return false;
+    }
+
     /**
-     * Checks if the driver package is valid by path. The only things checked are zip file consistency and metadata file presence.
+     * Checks if the driver package is valid by path. Verifies zip consistency, metadata presence,
+     * non-empty libraryName, and that the declared {@code .so} exists in the archive.
      * @param path A path to a driver package
      * @return true if the provided zip file is a valid package
      */
     public static boolean validateDriver(File path){
         try(ZipFile zf = new ZipFile(path)){
             AdrenoDriver driver = AdrenoDriver.fromJson(ZipUtils.getEntryStream(zf, METADATA_FILENAME));
-            return driver != null;
+            return hasValidLibraryName(driver) && zipContainsLibrary(zf, driver.libraryName);
         } catch (Exception e) {
             return false;
         }
@@ -249,7 +274,7 @@ public class DriverManager {
                 entry = zip.getNextEntry();
             } while(entry != null && !entry.getName().equals(METADATA_FILENAME));
             AdrenoDriver driver;
-            if(entry == null || (driver = AdrenoDriver.fromJson(zip)) == null) return null;
+            if(entry == null || (driver = AdrenoDriver.fromJson(zip)) == null || !hasValidLibraryName(driver)) return null;
             return driver.getHash();
         } catch (IOException e) {
             return null;
@@ -266,6 +291,10 @@ public class DriverManager {
         ensureRootExists();
         try(ZipFile zf = new ZipFile(path)){
             AdrenoDriver driver = AdrenoDriver.fromJson(ZipUtils.getEntryStream(zf, METADATA_FILENAME));
+            if (!hasValidLibraryName(driver) || !zipContainsLibrary(zf, driver.libraryName)) {
+                Log.e(TAG, "Driver package missing valid libraryName or .so entry at " + path.getAbsolutePath());
+                return null;
+            }
             String hash = driver.getHash();
             if(driverExists(hash)){
                 if(!overwrite) {
@@ -301,8 +330,12 @@ public class DriverManager {
             File installPath = new File(getPackagesPath(), hash);
             FileUtils.ensureDirectory(installPath);
             ZipUtils.zipStreamExtract(zis, installPath);
+            AdrenoDriver driver = loadDriver(hash);
+            if (!hasValidLibraryName(driver) || !new File(installPath, driver.libraryName.trim()).isFile()) {
+                org.apache.commons.io.FileUtils.deleteDirectory(installPath);
+                throw new IOException("Driver package missing declared library");
+            }
             Log.i(TAG, "Installed driver package " + hash + " into " + installPath.getAbsolutePath());
-            loadDriver(hash);
         }
     }
 
@@ -320,7 +353,9 @@ public class DriverManager {
             return false;
         try {
             org.apache.commons.io.FileUtils.deleteDirectory(path);
-            setPreferredDriver(null);
+            if (name != null && name.equals(getPreferredDriverHash())) {
+                setPreferredDriver(null);
+            }
             return true;
         } catch (IOException e) {
             Log.e(TAG, "Unable to remove driver package " + name);

@@ -38,7 +38,7 @@ public class RuntimeSelectionException extends Exception implements ContextExecu
         }
         builder.setMessage(activity.getString(msgString, mRuntimeVersion));
         builder.setPositiveButton(android.R.string.ok, (d,i)->{});
-        if(mRuntimeState == RUNTIME_STATE_INSTALLATION_FAILED || getCause() != null) {
+        if(getCause() != null) {
             builder.setNegativeButton(R.string.error_show_more, (d, i)->
                     Tools.showError(activity, R.string.runtime_error_title, getCause(), activity instanceof ShowErrorActivity)
             );

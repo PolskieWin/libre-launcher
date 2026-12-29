@@ -81,6 +81,7 @@ class TestStorageActivity : Activity() {
     private fun exit() {
         if (!Tools.checkStorageRoot(this)) {
             startActivity(Intent(this, MissingStorageActivity::class.java))
+            finish()
             return
         }
         LauncherPreferences.loadPreferences(this)

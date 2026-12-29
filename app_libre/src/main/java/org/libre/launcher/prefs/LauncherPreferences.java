@@ -348,7 +348,8 @@ public class LauncherPreferences {
     }
 
     public static boolean hasVulkanDrivers() {
-        return org.libre.launcher.vulkan.driver.BuiltinDriver.deviceHasDriver();
+        return org.libre.launcher.vulkan.driver.BuiltinDriver.deviceHasDriver()
+                || !org.libre.launcher.vulkan.DriverManager.getDriverPaths().isEmpty();
     }
 
     public static void resetLibreMobileDefaults() {

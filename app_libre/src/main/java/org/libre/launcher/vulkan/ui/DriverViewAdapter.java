@@ -14,6 +14,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import org.libre.launcher.dialogs.PackageAdapter;
+import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.vulkan.driver.AdrenoDriver;
 import org.libre.launcher.vulkan.DriverManager;
 import org.libre.launcher.vulkan.driver.BuiltinDriver;
@@ -67,6 +68,12 @@ public class DriverViewAdapter extends PackageAdapter<DriverViewAdapter.DriverVi
     @SuppressLint("NotifyDataSetChanged") //not a problem, given the typical size of the list
     public void setDefault(Driver driver){
         DriverManager.setPreferredDriver(driver);
+        if (driver != null && !(driver instanceof BuiltinDriver)) {
+            LauncherPreferences.PREF_ZINK_PREFER_SYSTEM_DRIVER = false;
+            if (LauncherPreferences.DEFAULT_PREF != null) {
+                LauncherPreferences.DEFAULT_PREF.edit().putBoolean("zinkPreferSystemDriver", false).apply();
+            }
+        }
     }
 
     public class DriverViewHolder extends PackageAdapter.AbstractHolder<DisplayDriver> implements View.OnClickListener {

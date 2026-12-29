@@ -38,6 +38,7 @@ public class NewJREUtil {
     private static final String JRE8_ZIP_URL = "https://github.com/MojoLauncher/android-openjdk-build-multiarch/releases/download/rolling/jre8-pojav.zip";
     private static final long MAX_JRE8_TAR_BYTES = 128L * 1024L * 1024L;
     private static final int MAX_JRE8_VERSION_BYTES = 4096;
+    private static final Object sInstallLock = new Object();
 
     private static void maybeSetDefaultRuntime(String runtimeName) {
         if (runtimeName == null || runtimeName.isEmpty()) return;
@@ -64,31 +65,36 @@ public class NewJREUtil {
     }
 
     private static void checkInternalRuntime(AssetManager assetManager, String runtimeName, String runtimePath, int majorVersion) throws RuntimeSelectionException {
-        String installedVersion = MultiRTUtils.readInternalRuntimeVersion(runtimeName);
-        if (majorVersion == 8) {
-            if (installedVersion != null && MultiRTUtils.isRuntimeValid(MultiRTUtils.forceReread(runtimeName))) {
-                maybeSetDefaultRuntime(runtimeName);
+        synchronized (sInstallLock) {
+            String installedVersion = MultiRTUtils.readInternalRuntimeVersion(runtimeName);
+            boolean runtimeValid = installedVersion != null && MultiRTUtils.isRuntimeValid(MultiRTUtils.forceReread(runtimeName));
+            if (majorVersion == 8) {
+                if (runtimeValid) {
+                    maybeSetDefaultRuntime(runtimeName);
+                    return;
+                }
+                unpackJre8Zip(assetManager, runtimeName);
+                writeLastUpdateTime(runtimeName);
                 return;
             }
-            unpackJre8Zip(assetManager, runtimeName);
-            writeLastUpdateTime(runtimeName);
-            return;
-        }
-        if (installedVersion != null && checkLastUpdateTime(runtimeName)) return;
-        String remoteVersion;
-        try {
-            remoteVersion = getRemoteRuntimeVersion(runtimePath);
-        } catch (IOException exc) {
-            Log.i("NewJreUtil", "Failed to get remote runtime version", exc);
-            if (installedVersion == null) {
-                throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INTERNAL_RUNTIME_MISSING, majorVersion);
+            if (runtimeValid && checkLastUpdateTime(runtimeName)) return;
+            String remoteVersion;
+            try {
+                remoteVersion = getRemoteRuntimeVersion(runtimePath);
+            } catch (IOException exc) {
+                Log.i("NewJreUtil", "Failed to get remote runtime version", exc);
+                if (!runtimeValid) {
+                    RuntimeSelectionException rse = new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INTERNAL_RUNTIME_MISSING, majorVersion);
+                    rse.initCause(exc);
+                    throw rse;
+                }
+                return;
             }
-            return;
+            if (!runtimeValid || !remoteVersion.equals(installedVersion)) {
+                unpackRuntime(assetManager, runtimeName, runtimePath, majorVersion, remoteVersion);
+            }
+            writeLastUpdateTime(runtimeName);
         }
-        if (!remoteVersion.equals(installedVersion)) {
-            unpackRuntime(assetManager, runtimeName, runtimePath, majorVersion, remoteVersion);
-        }
-        writeLastUpdateTime(runtimeName);
     }
 
     private static class RuntimeDownloaderVerifier {
@@ -122,39 +128,44 @@ public class NewJREUtil {
     }
 
     private static void unpackRuntime(AssetManager assetManager, String runtimeName, String runtimePath, int majorVersion, String versionSignatures) throws RuntimeSelectionException {
-        Map<String, byte[]> signatures = SignatureCheckUtil.decodeSignatureBundle(versionSignatures);
-        String platformBinFile = "bin-" + archAsString(Tools.DEVICE_ARCHITECTURE) + ".tar.xz";
-        if (!signatures.containsKey("universal.tar.xz") || !signatures.containsKey(platformBinFile)) {
-            throwInstallFail(majorVersion, null);
-        }
-
-        File universalCache = null, platformCache = null;
-        try {
-            SignatureCheckUtil signatureCheckUtil = SignatureCheckUtil.create(assetManager);
-            universalCache = File.createTempFile("jre-install-", "-universal", Tools.DIR_CACHE);
-            platformCache = File.createTempFile("jre-install-", "-platform", Tools.DIR_CACHE);
-            RuntimeDownloaderVerifier verifier = new RuntimeDownloaderVerifier(
-                    signatures, DOWNLOAD_URL + runtimePath + "/", signatureCheckUtil);
-            if (!verifier.downloadAndVerify("universal.tar.xz", universalCache, R.string.downloading_java_runtime_uni) ||
-                    !verifier.downloadAndVerify(platformBinFile, platformCache, R.string.downloading_java_runtime_platform)) {
-                throwInstallFail(majorVersion, null);
+        synchronized (sInstallLock) {
+            Map<String, byte[]> signatures = SignatureCheckUtil.decodeSignatureBundle(versionSignatures);
+            String platformBinFile = "bin-" + archAsString(Tools.DEVICE_ARCHITECTURE) + ".tar.xz";
+            if (!signatures.containsKey("universal.tar.xz") || !signatures.containsKey(platformBinFile)) {
+                throwInstallFail(majorVersion, new IOException("Signature bundle missing universal.tar.xz or " + platformBinFile));
             }
 
-            try (FileInputStream universal = new FileInputStream(universalCache);
-                 FileInputStream platform = new FileInputStream(platformCache)) {
-                MultiRTUtils.installRuntimeNamedBinpack(universal, platform, runtimeName, versionSignatures);
-                MultiRTUtils.postPrepare(runtimeName);
-                MultiRTUtils.forceReread(runtimeName);
+            File universalCache = null, platformCache = null;
+            try {
+                if (Tools.DIR_CACHE != null && !Tools.DIR_CACHE.isDirectory()) {
+                    Tools.DIR_CACHE.mkdirs();
+                }
+                SignatureCheckUtil signatureCheckUtil = SignatureCheckUtil.create(assetManager);
+                universalCache = File.createTempFile("jre-install-", "-universal", Tools.DIR_CACHE);
+                platformCache = File.createTempFile("jre-install-", "-platform", Tools.DIR_CACHE);
+                RuntimeDownloaderVerifier verifier = new RuntimeDownloaderVerifier(
+                        signatures, DOWNLOAD_URL + runtimePath + "/", signatureCheckUtil);
+                if (!verifier.downloadAndVerify("universal.tar.xz", universalCache, R.string.downloading_java_runtime_uni) ||
+                        !verifier.downloadAndVerify(platformBinFile, platformCache, R.string.downloading_java_runtime_platform)) {
+                    throwInstallFail(majorVersion, new IOException("Runtime archive signature verification failed for " + runtimeName));
+                }
+
+                try (FileInputStream universal = new FileInputStream(universalCache);
+                     FileInputStream platform = new FileInputStream(platformCache)) {
+                    MultiRTUtils.installRuntimeNamedBinpack(universal, platform, runtimeName, versionSignatures);
+                    MultiRTUtils.postPrepare(runtimeName);
+                    MultiRTUtils.forceReread(runtimeName);
+                }
+                maybeSetDefaultRuntime(runtimeName);
+            } catch (IOException e) {
+                throwInstallFail(majorVersion, e);
+            } finally {
+                ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
+                if (universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
+                    universalCache.delete();
+                if (platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
+                    platformCache.delete();
             }
-            maybeSetDefaultRuntime(runtimeName);
-        } catch (IOException e) {
-            throwInstallFail(majorVersion, e);
-        } finally {
-            ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
-            if (universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                universalCache.delete();
-            if (platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                platformCache.delete();
         }
     }
 
@@ -207,48 +218,56 @@ public class NewJREUtil {
     }
 
     private static void unpackJre8Zip(AssetManager assetManager, String runtimeName) throws RuntimeSelectionException {
-        String platformBinFile = "bin-" + archAsString(Tools.DEVICE_ARCHITECTURE) + ".tar.xz";
-        File zipCache = null, universalCache = null, platformCache = null;
-        try {
-            zipCache = File.createTempFile("jre8-install-", ".zip", Tools.DIR_CACHE);
-            universalCache = File.createTempFile("jre8-install-", "-universal.tar.xz", Tools.DIR_CACHE);
-            platformCache = File.createTempFile("jre8-install-", "-platform.tar.xz", Tools.DIR_CACHE);
+        synchronized (sInstallLock) {
+            String platformBinFile = "bin-" + archAsString(Tools.DEVICE_ARCHITECTURE) + ".tar.xz";
+            File zipCache = null, universalCache = null, platformCache = null;
+            try {
+                if (Tools.DIR_CACHE != null && !Tools.DIR_CACHE.isDirectory()) {
+                    Tools.DIR_CACHE.mkdirs();
+                }
+                zipCache = File.createTempFile("jre8-install-", ".zip", Tools.DIR_CACHE);
+                universalCache = File.createTempFile("jre8-install-", "-universal.tar.xz", Tools.DIR_CACHE);
+                platformCache = File.createTempFile("jre8-install-", "-platform.tar.xz", Tools.DIR_CACHE);
 
-            DownloadUtils.downloadFileMonitored(
-                    JRE8_ZIP_URL,
-                    zipCache,
-                    new byte[8192],
-                    new DownloaderProgressWrapper(R.string.downloading_java_runtime_uni, ProgressLayout.UNPACK_RUNTIME)
-            );
+                DownloadUtils.downloadFileMonitored(
+                        JRE8_ZIP_URL,
+                        zipCache,
+                        new byte[8192],
+                        new DownloaderProgressWrapper(R.string.downloading_java_runtime_uni, ProgressLayout.UNPACK_RUNTIME)
+                );
 
-            String version;
-            try (ZipFile zipFile = new ZipFile(zipCache)) {
-                version = readZipEntryText(zipFile, "version", MAX_JRE8_VERSION_BYTES);
-                extractZipEntryToFile(zipFile, "universal.tar.xz", universalCache, MAX_JRE8_TAR_BYTES);
-                extractZipEntryToFile(zipFile, platformBinFile, platformCache, MAX_JRE8_TAR_BYTES);
+                String version;
+                try (ZipFile zipFile = new ZipFile(zipCache)) {
+                    version = readZipEntryText(zipFile, "version", MAX_JRE8_VERSION_BYTES);
+                    extractZipEntryToFile(zipFile, "universal.tar.xz", universalCache, MAX_JRE8_TAR_BYTES);
+                    extractZipEntryToFile(zipFile, platformBinFile, platformCache, MAX_JRE8_TAR_BYTES);
+                }
+
+                try (FileInputStream universal = new FileInputStream(universalCache);
+                     FileInputStream platform = new FileInputStream(platformCache)) {
+                    MultiRTUtils.installRuntimeNamedBinpack(universal, platform, runtimeName, version);
+                    MultiRTUtils.postPrepare(runtimeName);
+                    MultiRTUtils.forceReread(runtimeName);
+                }
+                maybeSetDefaultRuntime(runtimeName);
+            } catch (IOException e) {
+                throwInstallFail(8, e);
+            } finally {
+                ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
+                if (zipCache != null && zipCache.isFile()) //noinspection ResultOfMethodCallIgnored
+                    zipCache.delete();
+                if (universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
+                    universalCache.delete();
+                if (platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
+                    platformCache.delete();
             }
-
-            try (FileInputStream universal = new FileInputStream(universalCache);
-                 FileInputStream platform = new FileInputStream(platformCache)) {
-                MultiRTUtils.installRuntimeNamedBinpack(universal, platform, runtimeName, version);
-                MultiRTUtils.postPrepare(runtimeName);
-                MultiRTUtils.forceReread(runtimeName);
-            }
-            maybeSetDefaultRuntime(runtimeName);
-        } catch (IOException e) {
-            throwInstallFail(8, e);
-        } finally {
-            ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
-            if (zipCache != null && zipCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                zipCache.delete();
-            if (universalCache != null && universalCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                universalCache.delete();
-            if (platformCache != null && platformCache.isFile()) //noinspection ResultOfMethodCallIgnored
-                platformCache.delete();
         }
     }
 
     public static boolean ensureInstallerRuntime(AssetManager assetManager, int minJavaVersion) {
+        if (LauncherPreferences.isStrippedMode() && minJavaVersion < 21) {
+            minJavaVersion = 21;
+        }
         ExternalRuntime target;
         if (minJavaVersion <= 17) {
             target = ExternalRuntime.JRE_17;
@@ -268,9 +287,12 @@ public class NewJREUtil {
 
     public static void installNewJreIfNeeded(AssetManager assetManager, JVersionList.Version versionInfo) throws IOException, RuntimeSelectionException {
         Instance instance = Instances.loadSelectedInstance();
-        String profileRuntime = Tools.getSelectedRuntime(instance);
-        Runtime runtime = MultiRTUtils.read(profileRuntime);
-        List<Runtime> installed = MultiRTUtils.getRuntimes();
+        String profileRuntime = instance != null ? Tools.getSelectedRuntime(instance) : LauncherPreferences.PREF_DEFAULT_RUNTIME;
+        Runtime runtime = (profileRuntime != null && !profileRuntime.isEmpty()) ? MultiRTUtils.read(profileRuntime) : null;
+        if (runtime != null && !MultiRTUtils.isRuntimeValid(runtime)) {
+            runtime = null;
+        }
+        List<Runtime> installed = MultiRTUtils.getValidRuntimes();
 
         JSONObject req = new JSONObject();
         JSONObject plan;
@@ -317,7 +339,7 @@ public class NewJREUtil {
             checkInternalRuntime(assetManager, plan.optString("selectedName", ""), internalPath, internalMajor);
         }
 
-        if ("select".equals(action)) {
+        if ("select".equals(action) && instance != null) {
             instance.selectedRuntime = plan.optString("selectedName", "");
             instance.write();
         }
@@ -349,8 +371,9 @@ public class NewJREUtil {
             try {
                 String remoteVersion = getRemoteRuntimeVersion(this.path);
                 unpackRuntime(assetManager, this.name, this.path, this.majorVersion, remoteVersion);
+                writeLastUpdateTime(this.name);
             } catch (IOException e) {
-                throw new RuntimeSelectionException(RuntimeSelectionException.RUNTIME_STATE_INSTALLATION_FAILED, this.majorVersion);
+                throwInstallFail(this.majorVersion, e);
             }
         }
     }

@@ -20,12 +20,22 @@ static inline void hstr_free_part(heap_str_array* arr, jint start, jint end) {
 }
 
 heap_str_array* hstr_from_jni(JNIEnv *env, jobjectArray jstringArray) {
+    if(!jstringArray) return NULL;
     jint num_entries = (*env)->GetArrayLength(env, jstringArray), i = 0;
+    if(num_entries < 0) return NULL;
     heap_str_array* ret_array = (heap_str_array*) malloc(sizeof(heap_str_array*) + num_entries * sizeof(const char*));
+    if(!ret_array) return NULL;
 
-    (*env)->PushLocalFrame(env, num_entries);
+    if((*env)->PushLocalFrame(env, num_entries) < 0) {
+        free(ret_array);
+        return NULL;
+    }
     for(i = 0; i < num_entries; i++) {
         jstring entry = (*env)->GetObjectArrayElement(env, jstringArray, i);
+        if(entry == NULL) {
+            ret_array->strings[i] = NULL;
+            continue;
+        }
         const char* str_content = (*env)->GetStringUTFChars(env, entry, NULL);
         if(str_content == NULL) goto fail;
         const char* str_copy = strdup(str_content);
@@ -42,6 +52,7 @@ heap_str_array* hstr_from_jni(JNIEnv *env, jobjectArray jstringArray) {
     return ret_array;
 
     fail:
+    (*env)->PopLocalFrame(env, NULL);
     hstr_free_part(ret_array, 0, i);
     return NULL;
 }

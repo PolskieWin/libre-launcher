@@ -98,13 +98,14 @@ public class MoJsonDownloader extends Downloader {
                 listener.onDownloadDone(mClassPath.toArray(new File[0]));
             } catch(JsonParseException e) {
                 listener.onDownloadFailed(e); // Handled separately from the general case because it subclasses RuntimeException. Ugh.
-            } catch(RuntimeException e) {
-                throw e; // log fatal errors to Google Play
-            } catch (InterruptedException ignored) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                listener.onDownloadFailed(e);
             } catch (Exception e) {
                 listener.onDownloadFailed(e);
+            } finally {
+                ProgressLayout.clearProgress(ProgressLayout.DOWNLOAD_GAME);
             }
-            ProgressLayout.clearProgress(ProgressLayout.DOWNLOAD_GAME);
         });
     }
 
@@ -311,7 +312,7 @@ public class MoJsonDownloader extends Downloader {
         verInfo = checkedParseJson(versionJsonFile, JVersionList.Version.class);
 
         try {
-            if (assetManager != null)
+            if (assetManager != null && (verInfo.javaVersion != null || !Tools.isValidString(verInfo.inheritsFrom)))
                 NewJREUtil.installNewJreIfNeeded(assetManager, verInfo);
         }catch (IOException e) {
             throw new PresentableException(R.string.mjdl_disk_error_title, R.string.mjdl_disk_error_subtitle_2);

@@ -120,6 +120,11 @@ static pthread_mutex_t s_egl_resolve_mutex = PTHREAD_MUTEX_INITIALIZER;
 static void* s_cached_egl_handle = NULL;
 
 static void refresh_real_egl_hooks(void) {
+    eglSwapBuffers_t cached_swap = __atomic_load_n(&s_real_eglSwapBuffers, __ATOMIC_ACQUIRE);
+    eglSwapInterval_t cached_interval = __atomic_load_n(&s_real_eglSwapInterval, __ATOMIC_ACQUIRE);
+    if (cached_swap && cached_interval) {
+        return;
+    }
     void* egl_handle = mojoexec_acq_egl_handle();
     if (!egl_handle) {
         const char* env_egl = getenv("LIBGL_EGL");
@@ -129,12 +134,6 @@ static void refresh_real_egl_hooks(void) {
     }
     if (!egl_handle) {
         egl_handle = dlopen("libEGL_mesa.so", RTLD_NOLOAD);
-    }
-    void* cached_handle = __atomic_load_n(&s_cached_egl_handle, __ATOMIC_ACQUIRE);
-    eglSwapBuffers_t cached_swap = __atomic_load_n(&s_real_eglSwapBuffers, __ATOMIC_ACQUIRE);
-    eglSwapInterval_t cached_interval = __atomic_load_n(&s_real_eglSwapInterval, __ATOMIC_ACQUIRE);
-    if (egl_handle == cached_handle && cached_swap && cached_interval) {
-        return;
     }
     pthread_mutex_lock(&s_egl_resolve_mutex);
     if (egl_handle != s_cached_egl_handle || !s_real_eglSwapBuffers || !s_real_eglSwapInterval) {

@@ -156,10 +156,13 @@ public class FolderProvider extends DocumentsProvider {
 
     @Override
     public String createDocument(String parentDocumentId, String mimeType, String displayName) throws FileNotFoundException {
-        File newFile = new File(parentDocumentId, displayName);
+        File parentDir = getFileForDocId(parentDocumentId);
+        File newFile = new File(parentDir, displayName);
+        ensureInsideBaseDir(newFile);
         int noConflictId = 2;
         while (Tools.checkFileValidness(this, newFile)) {
-            newFile = new File(parentDocumentId, displayName + " (" + noConflictId++ + ")");
+            newFile = new File(parentDir, displayName + " (" + noConflictId++ + ")");
+            ensureInsideBaseDir(newFile);
         }
         Tools.checkFileValidness(this, null);
         try {
@@ -185,7 +188,8 @@ public class FolderProvider extends DocumentsProvider {
         File sourceFile = getFileForDocId(documentId);
         File sourceParent = sourceFile.getParentFile();
         if(sourceParent == null) throw new FileNotFoundException("Cannot rename root");
-        File targetFile = new File(getDocIdForFile(sourceParent) + "/" + displayName);
+        File targetFile = new File(sourceParent, displayName);
+        ensureInsideBaseDir(targetFile);
         if(!sourceFile.renameTo(targetFile)){
             throw new FileNotFoundException("Couldn't rename the document with id" + documentId);
         }
@@ -194,8 +198,10 @@ public class FolderProvider extends DocumentsProvider {
 
     @Override
     public String moveDocument(String sourceDocumentId, String sourceParentDocumentId, String targetParentDocumentId) throws FileNotFoundException {
-        File sourceFile = getFileForDocId(sourceParentDocumentId + sourceDocumentId);
-        File targetFile = new File(targetParentDocumentId + sourceDocumentId);
+        File sourceFile = getFileForDocId(sourceDocumentId);
+        File targetParent = getFileForDocId(targetParentDocumentId);
+        File targetFile = new File(targetParent, sourceFile.getName());
+        ensureInsideBaseDir(targetFile);
         if(!sourceFile.renameTo(targetFile)){
             throw new FileNotFoundException("Failed to move the document with id " + sourceFile.getPath());
         }
@@ -204,7 +210,7 @@ public class FolderProvider extends DocumentsProvider {
 
     @Override
     public void removeDocument(String documentId, String parentDocumentId) throws FileNotFoundException {
-        deleteDocument(parentDocumentId + "/" + documentId);
+        deleteDocument(documentId);
     }
 
     @Override
@@ -285,11 +291,28 @@ public class FolderProvider extends DocumentsProvider {
         return file.getAbsolutePath();
     }
 
+    private void ensureInsideBaseDir(File file) throws FileNotFoundException {
+        if (BASE_DIR == null) {
+            throw new FileNotFoundException("Storage root is not initialized");
+        }
+        try {
+            String canonicalBase = BASE_DIR.getCanonicalPath();
+            String canonicalTarget = file.getCanonicalPath();
+            String prefix = canonicalBase.endsWith(File.separator) ? canonicalBase : canonicalBase + File.separator;
+            if (!canonicalTarget.equals(canonicalBase) && !canonicalTarget.startsWith(prefix)) {
+                throw new FileNotFoundException("Path escapes storage root: " + file.getPath());
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException("Unable to resolve canonical path for " + file.getPath());
+        }
+    }
+
     /**
      * Get the file given a document id (the reverse of {@link #getDocIdForFile(File)}).
      */
-    private static File getFileForDocId(String docId) throws FileNotFoundException {
+    private File getFileForDocId(String docId) throws FileNotFoundException {
         final File f = new File(docId);
+        ensureInsideBaseDir(f);
         if (!f.exists()) throw new FileNotFoundException(f.getAbsolutePath() + " not found");
         return f;
     }

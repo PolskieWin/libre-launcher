@@ -100,6 +100,14 @@
             android:title="@string/preference_use_angle_title"
             />
         <Preference
+            android:key="video_gpu_addons_shortcut"
+            android:persistent="false"
+            android:title="@string/preference_gpu_addons_title"
+            android:summary="@string/gpu_addons_video_shortcut_summary"
+            android:icon="@drawable/ic_px_vulkan_driver"
+            android:fragment="org.libre.launcher.prefs.screens.LauncherPreferenceGpuAddonsFragment" />
+
+        <Preference
             android:key="manageDrivers"
             android:persistent="false"
             android:icon="@drawable/ic_px_vulkan_driver"

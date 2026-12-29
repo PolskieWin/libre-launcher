@@ -6,6 +6,7 @@ import android.content.Context;
 
 import org.libre.launcher.Tools;
 import org.libre.launcher.game.renderer.RenderSpec;
+import org.libre.launcher.game.renderer.addon.GpuAddonManager;
 import org.libre.launcher.game.renderer.def.Renderers;
 import org.libre.launcher.utils.plugins.LibraryPlugin;
 import org.libre.launcher.prefs.LauncherPreferences;
@@ -24,6 +25,16 @@ public class MesaRenderSpec implements RenderSpec {
     public String library() {
         return "libEGL_mesa.so";
     }
+    @Override
+    public String librarySearchPath() {
+        if (GpuAddonManager.isAddonMesa(Tools.APP_CONTEXT)) {
+            File addonDir = GpuAddonManager.getMesaAddonDir(Tools.APP_CONTEXT);
+            if (addonDir != null) {
+                return addonDir.getAbsolutePath();
+            }
+        }
+        return null;
+    }
     public void setupEnvironment(Context context, Map<String, String> envMap) {
         File cacheDir = Tools.DIR_CACHE;
         if (cacheDir != null) {
@@ -32,9 +43,18 @@ public class MesaRenderSpec implements RenderSpec {
             envMap.put("MESA_SHADER_CACHE_MAX_SIZE", "512M");
         }
         envMap.put("MESA_NO_ERROR", "1");
+        if (GpuAddonManager.isAddonMesa(context)) {
+            File addonDir = GpuAddonManager.getMesaAddonDir(context);
+            if (addonDir != null) {
+                envMap.put("LIBGL_DRIVERS_PATH", addonDir.getAbsolutePath());
+            }
+        }
+    }
+    public static boolean hasMesaInstalled(Context context) {
+        return GpuAddonManager.resolveMesaDir(context) != null;
     }
     protected boolean hasMesa() {
-        return Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, this.library()).exists();
+        return hasMesaInstalled(Tools.APP_CONTEXT);
     }
     public boolean compatibleDevice(Context context) {
         return hasMesa() && GpuUtils.checkChromebook(context.getPackageManager());
@@ -49,7 +69,17 @@ public class MesaRenderSpec implements RenderSpec {
         return Renderers.MESA_RENDERER;
     }
     public boolean setupRenderer() {
-        return MojoExec.prepareEgl(library(), true, false, 3);
+        String lib = library();
+        if (GpuAddonManager.isAddonMesa(Tools.APP_CONTEXT)) {
+            File addonDir = GpuAddonManager.getMesaAddonDir(Tools.APP_CONTEXT);
+            if (addonDir != null) {
+                File egl = new File(addonDir, lib);
+                if (egl.isFile() && egl.canRead()) {
+                    return MojoExec.prepareEgl(egl.getAbsolutePath(), true, false, 3);
+                }
+            }
+        }
+        return MojoExec.prepareEgl(lib, true, false, 3);
     }
 
     public static class ZinkRenderSpec extends MesaRenderSpec {

@@ -34,7 +34,6 @@ import org.libre.launcher.vulkan.ui.DriverConfigDialog;
  * Fragment for any settings video related
  */
 public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment {
-    private Boolean hasAngle = null;
 
     private DriverConfigDialog mDialogScreen;
     private final ActivityResultLauncher<Object> mInstallDriver =
@@ -89,13 +88,9 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
         requirePreference("force_120hz", SwitchPreferenceCompat.class).setChecked(LauncherPreferences.PREF_FORCE_120HZ);
         requirePreference("perf_overlay", SwitchPreferenceCompat.class).setChecked(LauncherPreferences.PREF_PERF_OVERLAY);
 
-        // Show the bundled ANGLE switch only if the bundled ANGLE libraries are actually present
-        if(hasAngle == null) {
-            hasAngle = new GLESProvider.ExternalAngleProvider(requireContext()).supported();
-        }
-
+        // Show the external/add-on ANGLE switch only if ANGLE libraries are actually present
+        updateAngleVisibility();
         SwitchPreferenceCompat angleSwitch = requirePreference("use_angle", SwitchPreferenceCompat.class);
-        angleSwitch.setVisible(hasAngle);
         angleSwitch.setChecked(LauncherPreferences.PREF_USE_ANGLE);
 
         // System ANGLE is only shipped by the OS on Android 15+ (API 35)
@@ -165,6 +160,7 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
             PluginManager.refresh(getContext());
             RendererCache.releaseRendererCache();
             updateRendererList();
+            updateAngleVisibility();
         }
         Activity activity = getActivity();
         if(activity != null) {
@@ -262,6 +258,14 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
         }
         mDialogScreen.show();
     }
+    private void updateAngleVisibility() {
+        android.content.Context ctx = getContext();
+        SwitchPreferenceCompat angleSwitch = findPreference("use_angle");
+        if (ctx != null && angleSwitch != null) {
+            angleSwitch.setVisible(new GLESProvider.ExternalAngleProvider(ctx).supported());
+        }
+    }
+
     private void updateDriversPref(){
 
         Preference preference = requirePreference("manageDrivers");

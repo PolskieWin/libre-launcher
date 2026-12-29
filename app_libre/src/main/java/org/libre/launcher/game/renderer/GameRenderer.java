@@ -175,6 +175,11 @@ public class GameRenderer {
             Log.w(TAG, "Tried to call setupEnvironment in already initialized environment");
             return;
         }
+        if (Tools.DIR_CACHE != null) {
+            try {
+                Os.setenv("TMPDIR", Tools.DIR_CACHE.getAbsolutePath(), true);
+            } catch (Throwable ignored) {}
+        }
         currentRenderer.setupEnvironment(context, environment);
         for(Map.Entry<String, String> e : environment.entrySet()) {
             Logger.appendToLog("Added renderer env: " + e.getKey() + '=' + e.getValue());
@@ -219,6 +224,12 @@ public class GameRenderer {
         String[] keys = new String[] {
                 "LIBGL_EGL",
                 "LIBGL_GLES",
+                "LIBGL_DRIVERS_PATH",
+                "MG_ANGLE_DIR",
+                "LIBRE_CUSTOM_VULKAN_DRIVER",
+                "vblank_mode",
+                "LIBRE_UNCAPPED_FPS",
+                "FORCE_VSYNC",
                 "LIBRE_MOBILE_ACTIVE",
                 "LIBRE_GRAPHICS_API",
                 "LIBRE_VULKANMOD_ACTIVE",
@@ -233,6 +244,17 @@ public class GameRenderer {
                 "LIBREMOBILE_BACKEND",
                 "LIBREMOBILE_FORCE_BACKEND",
                 "LIBREGL_ACTIVE",
+                "LIBREGL_STATE_CACHE",
+                "LIBREGL_SHADER_OPT",
+                "LIBREGL_CAP_MASK",
+                "LIBREGL_GLSL_PRECISION",
+                "LIBREGL_DISABLE_MULTIDRAW",
+                "LIBREGL_SCALE_PERCENT",
+                "LIBREGL_FSR1",
+                "LIBREGL_FSR1_SHARPNESS",
+                "LIBREGL_GL_VERSION",
+                "LIBREGL_GPU_FAMILY",
+                "LIBREGL_SHADER_CACHE_DIR",
                 "MG_DIR_PATH",
                 "MESA_LOADER_DRIVER_OVERRIDE",
                 "MESA_GL_VERSION_OVERRIDE",
@@ -294,7 +316,6 @@ public class GameRenderer {
                 Log.e(TAG, msg);
                 Logger.appendToLog("Error: " + msg);
                 currentRenderer = fallback;
-                setRendererLibraryPath(Tools.NATIVE_LIB_DIR, fallback.librarySearchPath());
                 clearStaleRendererEnv();
                 if (mEnvContext != null) {
                     try {
@@ -307,6 +328,7 @@ public class GameRenderer {
                         Log.w(TAG, "Failed to apply fallback renderer environment", t);
                     }
                 }
+                setRendererLibraryPath(Tools.NATIVE_LIB_DIR, fallback.librarySearchPath());
                 if (fallback.setupRenderer()) {
                     return true;
                 }

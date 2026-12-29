@@ -21,6 +21,8 @@ public class CommonLoginUtils {
 
     public static OAuthTokenResponse exchangeAuthCode(URL url, String formData) throws IOException, PresentableException {
         HttpURLConnection conn = (HttpURLConnection)url.openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
         conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
         conn.setRequestProperty("charset", "utf-8");
         conn.setRequestProperty("Content-Length", Integer.toString(formData.getBytes(StandardCharsets.UTF_8).length));
@@ -39,7 +41,8 @@ public class CommonLoginUtils {
                 conn.disconnect();
             }
         }else{
-            Log.i("CommonLogin", "Auth fail: "+Tools.read(conn.getErrorStream()));
+            java.io.InputStream err = conn.getErrorStream();
+            Log.i("CommonLogin", "Auth fail: " + (err != null ? Tools.read(err) : "<empty>"));
             throw getResponseThrowable(conn);
         }
     }

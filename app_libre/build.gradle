@@ -252,9 +252,21 @@ class AssetTaskRegistrar {
             throw new RuntimeException("Failed to create directory "+location.getAbsolutePath())
     }
 
-    static def writeVersion(File dir) {
+    static def writeVersion(File dir, String fallbackVersion) {
         File versionFile = new File(dir, "version")
-        versionFile.write(String.valueOf(new Date().getTime()))
+        def digest = java.security.MessageDigest.getInstance("SHA-256")
+        def files = (dir.listFiles() ?: [] as File[])
+                .findAll { it.isFile() && it.name != "version" }
+                .sort { it.name }
+        if (files.isEmpty()) {
+            versionFile.write(fallbackVersion, "UTF-8")
+            return
+        }
+        files.each { File f ->
+            digest.update(f.name.getBytes("UTF-8"))
+            digest.update(f.bytes)
+        }
+        versionFile.write(digest.digest().encodeHex().toString(), "UTF-8")
     }
 
     private def assetDestination(String relativePath) {
@@ -297,7 +309,7 @@ class AssetTaskRegistrar {
             into assetTargetDir
             doLast {
                 if (it.didWork || !new File(assetTargetDir, "version").exists()) {
-                    writeVersion assetTargetDir
+                    writeVersion assetTargetDir, String.valueOf(project.android.defaultConfig.versionName)
                 }
             }
             // Nasty hack: explicitly reference project by name to force Gradle to configure it.
@@ -322,7 +334,7 @@ class AssetTaskRegistrar {
             overwrite false
             doLast {
                 if(!it.didWork) return
-                writeVersion targetDir
+                writeVersion targetDir, String.valueOf(project.android.defaultConfig.versionName)
             }
         }
         mergeAssetsTask.dependsOn(downloadTask)
@@ -352,8 +364,6 @@ afterEvaluate {
         if (!variant.getName().toLowerCase().contains("noruntime")) {
             registrar.onlineJarDependency cacioJarUrl, "caciocavallo", "cacio-shared", "d0efb5aaba", "", "components/caciocavallo"
             registrar.onlineJarDependency cacioJarUrl, "caciocavallo", "cacio-androidnw", "d0efb5aaba", "", "components/caciocavallo"
-
-            registrar.onlineJarDependency cacioJarUrl, "caciocavallo17", "cacio-tta", "-411454b006-1", "-jar-with-dependencies", "components/caciocavallo17"
         }
     }
 }
