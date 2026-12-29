@@ -22,7 +22,7 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '4.40'
     versionCode: 440
-    commit: f705556ccd73c4a2407fd68e420672935124cc5c
+    commit: a1dd0d507d8b3db443613c05290d9989b6c349d0
     subdir: app_libre
     submodules: true
     sudo:
@@ -63,7 +63,7 @@ Builds:
           --ndk $$NDK$$
           --abi arm64-v8a
           --out-jni src/noruntime/jniLibs/arm64-v8a
-          --out-cacio src/noruntime/assets/components/caciocavallo17
+          --out-cacio src/main/assets/components/caciocavallo17
           --build-dir ../_fdroid_build
       - rm -rf ../_fdroid_build
     ndk: 29.0.14206865
