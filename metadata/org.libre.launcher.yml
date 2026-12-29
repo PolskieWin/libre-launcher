@@ -22,7 +22,7 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '4.40'
     versionCode: 440
-    commit: 5a8230f6f67c90d4d72455ae668756987c93c348
+    commit: 61d53eac486c33dbc1052ddbba19d8eb85c4ab0e
     subdir: app_libre
     submodules: true
     sudo:
@@ -37,13 +37,10 @@ Builds:
       - sed -i '/signingConfig /d' build.gradle
       - bash ../fdroid-deps/clean-blobs.sh
       - export PATH="$HOME/.cargo/bin:$PATH"
-      - rustup toolchain install 1.88.0 --profile minimal --target
-        aarch64-linux-android
+      - rustup toolchain install 1.88.0 --profile minimal --target aarch64-linux-android
       - rustup default 1.88.0
-      - for c in libre-downloader libre-extractor libre-replay; do
-          cargo fetch --manifest-path "src/main/rust/${c}/Cargo.toml"
-            --locked --target aarch64-linux-android;
-        done
+      - for c in libre-downloader libre-extractor libre-replay; do cargo fetch --manifest-path
+        "src/main/rust/${c}/Cargo.toml" --locked --target aarch64-linux-android; done
     build:
       - export PATH="$HOME/.cargo/bin:$PATH"
       - export TC="$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -53,22 +50,16 @@ Builds:
       - export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android23-clang"
       - mkdir -p src/main/jniLibs/arm64-v8a
       - for c in libre_controls libre-downloader libre-extractor libre-replay; do
-          lib="lib$(echo "$c" | tr '-' '_').so";
-          cargo build --manifest-path "src/main/rust/${c}/Cargo.toml"
-            --release --offline --locked --target aarch64-linux-android;
-          cp "src/main/rust/${c}/target/aarch64-linux-android/release/${lib}"
-            src/main/jniLibs/arm64-v8a/;
-        done
-      - bash ../fdroid-deps/build-fdroid-deps.sh
-          --ndk $$NDK$$
-          --abi arm64-v8a
-          --out-jni src/noruntime/jniLibs/arm64-v8a
-          --out-cacio src/main/assets/components/caciocavallo17
-          --build-dir ../_fdroid_build
+        lib="lib$(echo "$c" | tr '-' '_').so"; cargo build --manifest-path "src/main/rust/${c}/Cargo.toml"
+        --release --offline --locked --target aarch64-linux-android; cp "src/main/rust/${c}/target/aarch64-linux-android/release/${lib}"
+        src/main/jniLibs/arm64-v8a/; done
+      - bash ../fdroid-deps/build-fdroid-deps.sh --ndk $$NDK$$ --abi arm64-v8a --out-jni
+        src/noruntime/jniLibs/arm64-v8a --out-cacio src/main/assets/components/caciocavallo17
+        --build-dir ../_fdroid_build
       - rm -rf ../_fdroid_build
     ndk: 29.0.14206865
 
-AutoUpdateMode: Version v%v
+AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
 CurrentVersion: '4.40'
 CurrentVersionCode: 440
