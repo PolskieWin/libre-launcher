@@ -67,6 +67,9 @@ public class GameRenderer {
         if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libltw.so").exists()) {
             return LTW_RENDERER;
         }
+        if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libmobileglues.so").exists()) {
+            return MOBILEGLUES_RENDERER;
+        }
         return GL4ES_RENDERER;
     }
 

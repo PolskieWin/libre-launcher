@@ -200,9 +200,15 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
         return mask;
     }
 
+    private boolean hasMobileGlues() {
+        return Tools.NATIVE_LIB_DIR != null
+                && new File(Tools.NATIVE_LIB_DIR, "libmobileglues.so").exists();
+    }
+
     @Override
     public boolean compatibleDevice(Context context) {
-        return hasMesa() && GpuUtils.checkVulkanSupport(context.getPackageManager());
+        return (hasMesa() || hasMobileGlues())
+                && GpuUtils.checkVulkanSupport(context.getPackageManager());
     }
 
     @Override
@@ -286,10 +292,14 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
                 Log.i("LibreMobile", "Loading LibreGL backend on Mesa EGL (forced=" + forced + ")");
                 return super.setupRenderer();
             }
-            if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libmobileglues.so").exists()) {
+            if (hasMobileGlues()) {
                 Log.w("LibreMobile", "libEGL_mesa.so missing, falling back LibreGL to libmobileglues.so");
                 return MojoExec.prepareEgl("libmobileglues.so", false, true, 3);
             }
+        }
+        if (!hasMesa() && hasMobileGlues()) {
+            Log.w("LibreMobile", "libEGL_mesa.so missing, falling back LibreMobile (" + selectedBackend + ") to libmobileglues.so");
+            return MojoExec.prepareEgl("libmobileglues.so", false, true, 3);
         }
         return super.setupRenderer();
     }

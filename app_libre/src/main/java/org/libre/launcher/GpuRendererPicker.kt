@@ -76,24 +76,30 @@ object GpuRendererPicker {
             (Build.SOC_MODEL ?: "").lowercase()
         } else ""
 
+        val nativeDir = Tools.NATIVE_LIB_DIR
+        val hasMesa = nativeDir == null || File(nativeDir, "libEGL_mesa.so").exists()
+        val hasMobileGlues = nativeDir != null && File(nativeDir, "libmobileglues.so").exists()
+        val hasLtw = nativeDir == null || File(nativeDir, "libltw.so").exists()
+
         // 1. MediaTek / Mali, Exynos / Xclipse, PowerVR -> LTW (avoids ~8 FPS Mali bug)
         if (gpu.contains("mali") || gpu.contains("immortalis") || gpu.contains("powervr")
             || gpu.contains("xclipse") || hw.startsWith("mt") || soc.startsWith("mt")
         ) {
-            return RENDERER_LTW
+            return if (hasLtw) RENDERER_LTW else if (hasMobileGlues) RENDERER_MOBILEGLUES else RENDERER_LTW
         }
 
-        // 2. Snapdragon / Adreno -> LibreMobile (Turnip Vulkan) when Mesa + Vulkan API 24+ exist
+        // 2. Snapdragon / Adreno -> LibreMobile (Turnip Vulkan) when Mesa or MobileGlues + Vulkan API 24+ exist
         if (gpu.contains("adreno") || hw.contains("qcom")
             || soc.startsWith("sm") || soc.startsWith("sdm") || soc.startsWith("qcs")
         ) {
-            val nativeDir = Tools.NATIVE_LIB_DIR
-            val hasMesa = nativeDir == null || File(nativeDir, "libEGL_mesa.so").exists()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && hasMesa) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && (hasMesa || hasMobileGlues)) {
                 return RENDERER_LIBREMOBILE
             }
-            if (nativeDir == null || File(nativeDir, "libltw.so").exists()) {
+            if (hasLtw) {
                 return RENDERER_LTW
+            }
+            if (hasMobileGlues) {
+                return RENDERER_MOBILEGLUES
             }
             return if (!LauncherPreferences.isStrippedMode() && File(nativeDir, "libgl4es_114.so").exists()) {
                 Renderers.GL4ES_RENDERER
@@ -103,7 +109,7 @@ object GpuRendererPicker {
         }
 
         // 3. Safe universal default for unknown GPUs
-        return RENDERER_LTW
+        return if (hasLtw) RENDERER_LTW else if (hasMobileGlues) RENDERER_MOBILEGLUES else RENDERER_LTW
     }
 
     /**

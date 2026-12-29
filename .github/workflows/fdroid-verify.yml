@@ -7,7 +7,9 @@ on:
       - 'metadata/org.libre.launcher.yml'
       - 'fastlane/**'
       - 'app_libre/build.gradle'
-      - 'app_libre/src/main/rust/libre_controls/**'
+      - 'app_libre/proguard-rules.pro'
+      - 'app_libre/src/main/rust/**'
+      - '.github/workflows/fdroid-verify.yml'
 
 jobs:
   fdroid-verify:
@@ -28,7 +30,7 @@ jobs:
       - name: Validate F-Droid YAML metadata & Fastlane limits
         run: |
           python3 - <<'PY'
-          import os, pathlib, sys, yaml
+          import pathlib, yaml
 
           meta_path = pathlib.Path("metadata/org.libre.launcher.yml")
           raw = meta_path.read_text(encoding="utf-8")
@@ -68,30 +70,92 @@ jobs:
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
 
-      - name: Simulate F-Droid prebuild & offline Rust build (1.85.0)
+      - name: Simulate F-Droid prebuild (fetch Rust deps & pinned MobileGlues + LTW sources)
         run: |
           set -euo pipefail
-          NDK_PATH="${ANDROID_HOME}/ndk/29.0.14206865"
-          rm -f app_libre/debug.keystore
+          rm -f app_libre/debug.keystore sdl/Xcode/SDL/pkg-support/resources/SDL_DS_Store gradle/wrapper/gradle-wrapper.jar
           sed -i '/signingConfig /d' app_libre/build.gradle
           rustup toolchain install 1.85.0 --profile minimal --target aarch64-linux-android
           rustup default 1.85.0
+          for crate in libre-downloader libre-extractor libre-replay; do
+            cargo fetch --manifest-path "app_libre/src/main/rust/${crate}/Cargo.toml" --locked --target aarch64-linux-android
+          done
+          rm -rf _fdroid_deps && mkdir -p _fdroid_deps
+          git clone --depth 1 https://github.com/MobileGL-Dev/MobileGlues.git _fdroid_deps/MobileGlues
+          git -C _fdroid_deps/MobileGlues fetch --depth 1 origin e341beb88fea57e9e4153d36efa0ba1333f77dc0
+          git -C _fdroid_deps/MobileGlues checkout --detach e341beb88fea57e9e4153d36efa0ba1333f77dc0
+          git -C _fdroid_deps/MobileGlues submodule update --init --depth 1 \
+            MobileGlues-cpp/3rdparty/xxhash \
+            MobileGlues-cpp/3rdparty/glslang \
+            MobileGlues-cpp/3rdparty/SPIRV-Cross \
+            MobileGlues-cpp/include/ska
+          rm -rf \
+            _fdroid_deps/MobileGlues/MobileGlues-cpp/3rdparty/glslang/Test \
+            _fdroid_deps/MobileGlues/MobileGlues-cpp/3rdparty/SPIRV-Cross/reference \
+            _fdroid_deps/MobileGlues/MobileGlues-cpp/3rdparty/SPIRV-Cross/shaders*
+          git clone --depth 1 https://github.com/MojoLauncher/LTW.git _fdroid_deps/LTW
+          git -C _fdroid_deps/LTW fetch --depth 1 origin ec0e899247bf79e93159c9e63e01cad2a54449d4
+          git -C _fdroid_deps/LTW checkout --detach ec0e899247bf79e93159c9e63e01cad2a54449d4
+          find _fdroid_deps -name '.git' -exec rm -rf {} +
+          find _fdroid_deps -name '.DS_Store' -delete
+          find _fdroid_deps/LTW -name '*.jar' -delete
+
+      - name: Run fdroid scanner on source tree (pre-build)
+        run: |
+          fdroid scanner --verbose .
+
+      - name: Build all 4 Rust libs + MobileGlues + LTW offline from source
+        run: |
+          set -euo pipefail
+          NDK_PATH="${ANDROID_HOME}/ndk/29.0.14206865"
+          TOOLCHAIN="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="${TOOLCHAIN}/aarch64-linux-android23-clang"
+          export AR_aarch64_linux_android="${TOOLCHAIN}/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="${TOOLCHAIN}/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${TOOLCHAIN}/aarch64-linux-android23-clang"
           mkdir -p app_libre/src/main/jniLibs/arm64-v8a
-          (
-            cd app_libre/src/main/rust/libre_controls
-            CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" \
-            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang" \
-            cargo build --release --offline --target aarch64-linux-android
-          )
-          cp app_libre/src/main/rust/libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
+          for crate in libre_controls libre-downloader libre-extractor libre-replay; do
+            lib_name="lib$(echo "${crate}" | tr '-' '_').so"
+            (cd "app_libre/src/main/rust/${crate}" && cargo build --release --offline --target aarch64-linux-android)
+            cp "app_libre/src/main/rust/${crate}/target/aarch64-linux-android/release/${lib_name}" app_libre/src/main/jniLibs/arm64-v8a/
+          done
+          cmake -S _fdroid_deps/MobileGlues/MobileGlues-cpp -B _fdroid_deps/mg-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_PATH}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-23 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_STL=c++_static
+          cmake --build _fdroid_deps/mg-build --target mobileglues --parallel "$(nproc)"
+          cp _fdroid_deps/mg-build/libmobileglues.so app_libre/src/main/jniLibs/arm64-v8a/
+          cmake -S _fdroid_deps/LTW/ltw/src/main/tinywrapper -B _fdroid_deps/ltw-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_PATH}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-23 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_STL=c++_static
+          cmake --build _fdroid_deps/ltw-build --target ltw --parallel "$(nproc)"
+          cp _fdroid_deps/ltw-build/libltw.so app_libre/src/main/jniLibs/arm64-v8a/
+          rm -rf _fdroid_deps
+          ls -lh app_libre/src/main/jniLibs/arm64-v8a/
 
       - name: Build clean F-Droid noruntimeRelease APK (zero external AAR blobs)
         run: |
-          ./gradlew :app_libre:assembleNoruntimeRelease --no-daemon
+          gradle_cmd="./gradlew"
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            git checkout -- gradle/wrapper/gradle-wrapper.jar
+          fi
+          ${gradle_cmd} :app_libre:assembleNoruntimeRelease --no-daemon
 
-      - name: Run fdroid scanner on unsigned noruntime APK
+      - name: Scan APK and assert all 7 native libraries are bundled
         run: |
+          set -euo pipefail
           APK=$(find app_libre/build/outputs/apk/noruntime/release -maxdepth 1 -name '*.apk' | head -n 1)
           echo "Scanning: ${APK}"
           ls -lh "${APK}"
           fdroid scanner --verbose "${APK}"
+          echo "Verifying bundled native libs in ${APK}:"
+          LIBS=$(unzip -l "${APK}" | awk '{print $4}')
+          for so in libmojort.so liblibre_controls.so liblibre_downloader.so liblibre_extractor.so liblibre_replay.so libmobileglues.so libltw.so; do
+            echo "${LIBS}" | grep -q "lib/arm64-v8a/${so}$" || { echo "MISSING: lib/arm64-v8a/${so}" >&2; exit 1; }
+            echo "  OK: lib/arm64-v8a/${so}"
+          done
