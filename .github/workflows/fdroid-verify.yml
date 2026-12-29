@@ -105,11 +105,12 @@ jobs:
       - name: Scan source tree with fdroidserver (pre-build)
         run: |
           python3 - <<'PY'
-          import os, sys
+          import logging, os, sys
           import fdroidserver.common
           import fdroidserver.metadata
           import fdroidserver.scanner
 
+          logging.basicConfig(level=logging.INFO)
           fdroidserver.common.config = {
               "sdk_path": os.environ.get("ANDROID_HOME", ""),
               "build_tools": "",
@@ -117,11 +118,18 @@ jobs:
           build = fdroidserver.metadata.Build()
           build.scandelete = []
           build.subdir = "app_libre"
-          problems = fdroidserver.scanner.scan_source(".", build)
-          if problems:
-              print(f"ERROR: fdroid scanner found {problems} problem(s) in source tree", file=sys.stderr)
+          store = fdroidserver.scanner.MessageStore()
+          count = fdroidserver.scanner.scan_source(".", build, json_per_build=store)
+          if store.warnings:
+              print(f"WARNINGS ({len(store.warnings)}):")
+              for what, path in store.warnings[:50]:
+                  print(f"  WARN: {what} -> {path}")
+          if store.errors:
+              print(f"ERRORS ({len(store.errors)}):", file=sys.stderr)
+              for what, path in store.errors[:100]:
+                  print(f"  ERROR: {what} -> {path}", file=sys.stderr)
               sys.exit(1)
-          print("OK: fdroidserver.scanner.scan_source found 0 problems.")
+          print(f"OK: fdroidserver.scanner.scan_source: 0 errors, {len(store.warnings)} warning(s) (count={count}).")
           PY
 
       - name: Build all 4 Rust libs + fdroid-deps offline from source
