@@ -120,6 +120,10 @@ jobs:
           build.subdir = "app_libre"
           store = fdroidserver.scanner.MessageStore()
           count = fdroidserver.scanner.scan_source(".", build, json_per_build=store)
+          if store.infos:
+              print(f"INFOS ({len(store.infos)}):")
+              for msg, path in store.infos[:30]:
+                  print(f"  INFO: {msg} -> {path}")
           if store.warnings:
               print(f"WARNINGS ({len(store.warnings)}):")
               for what, path in store.warnings[:50]:
@@ -162,6 +166,9 @@ jobs:
 
       - name: Build clean F-Droid noruntimeRelease APK (zero external AAR blobs)
         run: |
+          if [ ! -f gradlew ]; then
+            git checkout -- gradlew
+          fi
           if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
             git checkout -- gradle/wrapper/gradle-wrapper.jar
           fi
