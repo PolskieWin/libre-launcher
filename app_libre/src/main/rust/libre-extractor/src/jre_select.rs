@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 const INTERNAL_RUNTIMES: &[(i32, &str, &str)] = &[
+    (8, "Internal", "components/jre"),
     (17, "Internal-17", "components/jre-new"),
     (21, "Internal-21", "components/jre-21"),
     (25, "Internal-25", "components/jre-25"),
@@ -204,28 +205,56 @@ pub fn plan_jre_selection(req: &JreSelectionRequest) -> JreSelectionPlan {
             required_major = detected;
             component = "java-runtime-alpha";
         } else {
-            return JreSelectionPlan {
-                inferred_java_major: 0,
-                action: "none".to_string(),
-                selected_name: String::new(),
-                internal_path: String::new(),
-                internal_major: 0,
-                required_major: 0,
-            };
+            required_major = 8;
+            component = "jre-legacy";
         }
     } else {
         required_major = req.declared_java_major;
         component = req.declared_component.as_str();
     }
 
-    if component.eq_ignore_ascii_case("jre-legacy") {
+    if component.eq_ignore_ascii_case("jre-legacy") || required_major == 8 {
+        if req.profile_runtime_major == 8 {
+            return JreSelectionPlan {
+                inferred_java_major,
+                action: "none".to_string(),
+                selected_name: String::new(),
+                internal_path: String::new(),
+                internal_major: 0,
+                required_major: 8,
+            };
+        }
+        if let Some(inst) = req.installed_runtimes.iter().find(|r| r.java_version == 8) {
+            let (internal_major, internal_path) = match find_internal_by_name(&inst.name) {
+                Some((maj, _, path)) => (maj, path.to_string()),
+                None => (0, String::new()),
+            };
+            return JreSelectionPlan {
+                inferred_java_major,
+                action: "select".to_string(),
+                selected_name: inst.name.clone(),
+                internal_path,
+                internal_major,
+                required_major: 8,
+            };
+        }
+        if req.stripped_mode {
+            return JreSelectionPlan {
+                inferred_java_major,
+                action: "fail".to_string(),
+                selected_name: String::new(),
+                internal_path: String::new(),
+                internal_major: 0,
+                required_major: 8,
+            };
+        }
         return JreSelectionPlan {
             inferred_java_major,
-            action: "none".to_string(),
-            selected_name: String::new(),
-            internal_path: String::new(),
-            internal_major: 0,
-            required_major,
+            action: "select".to_string(),
+            selected_name: "Internal".to_string(),
+            internal_path: "components/jre".to_string(),
+            internal_major: 8,
+            required_major: 8,
         };
     }
 
@@ -394,5 +423,101 @@ mod tests {
         assert_eq!(stripped_plan.action, "select");
         assert_eq!(stripped_plan.selected_name, "Custom-19");
         assert_eq!(stripped_plan.internal_major, 0);
+    }
+
+    #[test]
+    fn selects_or_fails_jre8_when_missing() {
+        // noruntime: 0 runtimes + MC 1.12.2 (no declared javaVersion) -> downloads JRE 8
+        let noruntime_req = JreSelectionRequest {
+            version_id: "1.12.2".to_string(),
+            inherits_from: "".to_string(),
+            has_java_version: false,
+            declared_java_major: 0,
+            declared_component: "".to_string(),
+            profile_runtime_name: "".to_string(),
+            profile_runtime_major: 0,
+            installed_runtimes: vec![],
+            stripped_mode: false,
+        };
+        let plan = plan_jre_selection(&noruntime_req);
+        assert_eq!(plan.action, "select");
+        assert_eq!(plan.selected_name, "Internal");
+        assert_eq!(plan.internal_path, "components/jre");
+        assert_eq!(plan.internal_major, 8);
+        assert_eq!(plan.required_major, 8);
+
+        // noruntime: declared jre-legacy with no JRE 8 installed -> downloads JRE 8
+        let legacy_req = JreSelectionRequest {
+            version_id: "1.12.2".to_string(),
+            inherits_from: "".to_string(),
+            has_java_version: true,
+            declared_java_major: 8,
+            declared_component: "jre-legacy".to_string(),
+            profile_runtime_name: "Internal-17".to_string(),
+            profile_runtime_major: 17,
+            installed_runtimes: vec![InstalledRuntimeEntry {
+                name: "Internal-17".to_string(),
+                java_version: 17,
+            }],
+            stripped_mode: false,
+        };
+        let legacy_plan = plan_jre_selection(&legacy_req);
+        assert_eq!(legacy_plan.action, "select");
+        assert_eq!(legacy_plan.selected_name, "Internal");
+        assert_eq!(legacy_plan.internal_path, "components/jre");
+        assert_eq!(legacy_plan.internal_major, 8);
+
+        // stripped mode: 0 runtimes + MC 1.12.2 -> fails cleanly with required_major = 8
+        let stripped_req = JreSelectionRequest {
+            version_id: "1.12.2".to_string(),
+            inherits_from: "".to_string(),
+            has_java_version: false,
+            declared_java_major: 0,
+            declared_component: "".to_string(),
+            profile_runtime_name: "".to_string(),
+            profile_runtime_major: 0,
+            installed_runtimes: vec![],
+            stripped_mode: true,
+        };
+        let stripped_plan = plan_jre_selection(&stripped_req);
+        assert_eq!(stripped_plan.action, "fail");
+        assert_eq!(stripped_plan.required_major, 8);
+
+        // profile already on Java 8 -> no-op
+        let already_j8 = JreSelectionRequest {
+            version_id: "1.12.2".to_string(),
+            inherits_from: "".to_string(),
+            has_java_version: true,
+            declared_java_major: 8,
+            declared_component: "jre-legacy".to_string(),
+            profile_runtime_name: "Internal".to_string(),
+            profile_runtime_major: 8,
+            installed_runtimes: vec![InstalledRuntimeEntry {
+                name: "Internal".to_string(),
+                java_version: 8,
+            }],
+            stripped_mode: true,
+        };
+        assert_eq!(plan_jre_selection(&already_j8).action, "none");
+
+        // custom Java 8 installed while profile is empty -> selects custom Java 8 even in stripped mode
+        let custom_j8 = JreSelectionRequest {
+            version_id: "1.12.2".to_string(),
+            inherits_from: "".to_string(),
+            has_java_version: false,
+            declared_java_major: 0,
+            declared_component: "".to_string(),
+            profile_runtime_name: "".to_string(),
+            profile_runtime_major: 0,
+            installed_runtimes: vec![InstalledRuntimeEntry {
+                name: "Custom-8".to_string(),
+                java_version: 8,
+            }],
+            stripped_mode: true,
+        };
+        let custom_plan = plan_jre_selection(&custom_j8);
+        assert_eq!(custom_plan.action, "select");
+        assert_eq!(custom_plan.selected_name, "Custom-8");
+        assert_eq!(custom_plan.internal_major, 0);
     }
 }

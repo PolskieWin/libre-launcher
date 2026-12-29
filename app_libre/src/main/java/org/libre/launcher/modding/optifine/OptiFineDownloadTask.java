@@ -1,6 +1,7 @@
 package org.libre.launcher.modding.optifine;
 
 import org.libre.launcher.JVersionList;
+import org.libre.launcher.Tools;
 import org.libre.launcher.tasks.mojson.MoJsonExtras;
 import org.libre.launcher.tasks.mojson.MoJsonDownloader;
 
@@ -54,7 +55,7 @@ public class OptiFineDownloadTask implements MoJsonExtras.DoneListener {
         if(versionMeta == null) return false;
         try {
             synchronized (mDownloadLock) {
-                new MoJsonDownloader().start(null, versionMeta, gameVersion, this);
+                new MoJsonDownloader().start(Tools.APP_CONTEXT != null ? Tools.APP_CONTEXT.getAssets() : null, versionMeta, gameVersion, this);
                 mDownloadLock.wait();
             }
         }catch (InterruptedException e) {

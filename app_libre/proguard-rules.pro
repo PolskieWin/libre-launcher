@@ -19,7 +19,6 @@
 -keep class com.github.** { *; }
 
 # Gson + R8 Full Mode: preserve TypeToken generic signatures, adapters, and data models
--keepattributes Signature, InnerClasses, EnclosingMethod
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.TypeAdapter { *; }
@@ -44,6 +43,14 @@
 -keep class * implements android.os.Parcelable {
     public static final android.os.Parcelable$Creator *;
 }
+-keepclassmembers class * implements java.io.Serializable {
+    static final long serialVersionUID;
+    private static final java.io.ObjectStreamField[] serialPersistentFields;
+    private void writeObject(java.io.ObjectOutputStream);
+    private void readObject(java.io.ObjectInputStream);
+    java.lang.Object writeReplace();
+    java.lang.Object readResolve();
+}
 
 # Math and expression parsing
 -keep class net.objecthunter.exp4j.** { *; }
@@ -51,7 +58,6 @@
 
 # File dialog bridge: methods are looked up by name from native code
 -keep class org.libre.launcher.game.platform.dialog.FileDialogBridge { *; }
--keep class org.libre.launcher.game.platform.dialog.SDLFileDialogHandler { *; }
 
 # Home screen tiles are saved as JSON with Gson, the field names must stay
 -keep class org.libre.launcher.home.HomeTile { *; }
@@ -69,5 +75,9 @@
 -keep class git.artdeell.** { *; }
 -keep class com.kdt.** { *; }
 -keep class com.ipaulpro.afilechooser.** { *; }
+-keep class fr.spse.extended_view.** { *; }
+-keep class fr.spse.gamepad_remapper.** { *; }
+-keep class top.defaults.checkerboarddrawable.** { *; }
+-keep class com.caverock.androidsvg.** { *; }
 -dontwarn org.jetbrains.annotations.**
 -dontwarn javax.annotation.**

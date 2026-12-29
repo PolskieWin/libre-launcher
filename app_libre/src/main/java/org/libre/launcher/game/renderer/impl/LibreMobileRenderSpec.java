@@ -154,7 +154,11 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             req.put("freedrenoSysmem", LauncherPreferences.PREF_FREEDRENO_SYSMEM);
             req.put("tuDebugNobin", LauncherPreferences.PREF_TU_DEBUG_NOBIN);
             String selectedBackend = getSelectedBackend();
-            req.put("backend", selectedBackend);
+            String effectiveBackend = selectedBackend;
+            if (!hasMesa() && hasMobileGlues() && !nativeVulkan) {
+                effectiveBackend = "mobileglues";
+            }
+            req.put("backend", effectiveBackend);
             req.put("forceBackend", LauncherPreferences.PREF_LM_FORCE_BACKEND);
             if (Tools.DIR_DATA != null) {
                 req.put("mgDirPath", Tools.DIR_DATA + "/MobileGlues");
@@ -164,7 +168,7 @@ public class LibreMobileRenderSpec extends MesaRenderSpec {
             }
             req.put("compatEnv", compatJson);
 
-            if ("mobileglues".equals(selectedBackend) && isMali) {
+            if ("mobileglues".equals(effectiveBackend) && isMali) {
                 org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(context);
             }
 

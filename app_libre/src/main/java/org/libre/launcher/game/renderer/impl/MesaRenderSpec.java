@@ -115,7 +115,7 @@ public class MesaRenderSpec implements RenderSpec {
             return "Mesa (external)";
         }
         public String librarySearchPath() {
-            return provider.getLibraryPath();
+            return provider != null ? provider.getLibraryPath() : null;
         }
         public String tag() {
             return Renderers.MESA_RENDERER_EXT;

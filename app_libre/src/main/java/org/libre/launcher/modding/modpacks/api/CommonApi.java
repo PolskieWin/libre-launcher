@@ -40,6 +40,7 @@ public class CommonApi implements ModpackApi {
     private final ModpackApi[] mModpackApis;
     /** Parallel to mModpackApis — which Constants.SOURCE_* each entry is, for engine filtering. */
     private final int[] mModpackApiSources;
+    private final boolean mCurseforgeEnabled;
 
     public CommonApi(String curseforgeApiKey) {
         this(curseforgeApiKey, false);
@@ -56,9 +57,13 @@ public class CommonApi implements ModpackApi {
      *                          existing CurseForge modpack zip.
      */
     public CommonApi(String curseforgeApiKey, boolean disableCurseforge) {
-        mCurseforgeApi = new CurseforgeApi(curseforgeApiKey);
+        String trimmedKey = curseforgeApiKey != null ? curseforgeApiKey.trim() : "";
+        boolean hasValidKey = !trimmedKey.isEmpty() && !"DUMMY".equalsIgnoreCase(trimmedKey);
+        mCurseforgeEnabled = !disableCurseforge && hasValidKey
+                && org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable();
+        mCurseforgeApi = new CurseforgeApi(hasValidKey ? trimmedKey : "");
         mModrinthApi = new ModrinthApi();
-        if (disableCurseforge) {
+        if (!mCurseforgeEnabled) {
             mModpackApis = new ModpackApi[]{mModrinthApi};
             mModpackApiSources = new int[]{Constants.SOURCE_MODRINTH};
         } else {
@@ -179,6 +184,9 @@ public class CommonApi implements ModpackApi {
     @Override
     public ModDetail getModDetails(ModItem item) {
         Log.i("CommonApi", "Invoking getModDetails on item.apiSource="+item.apiSource +" item.title="+item.title);
+        if (item.apiSource == Constants.SOURCE_CURSEFORGE && !mCurseforgeEnabled) {
+            return null;
+        }
         return getModpackApi(item.apiSource).getModDetails(item);
     }
 

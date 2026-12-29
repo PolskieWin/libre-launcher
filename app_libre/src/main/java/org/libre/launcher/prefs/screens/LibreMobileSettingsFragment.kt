@@ -33,13 +33,27 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
             LauncherPreferences.PREF_KEY_LM_BACKEND,
             ListPreference::class.java
         )
-        backendPref.entries = arrayOf(
-            getString(R.string.lm_backend_auto),
-            getString(R.string.lm_backend_zink),
-            getString(R.string.lm_backend_mobileglues),
-            getString(R.string.lm_backend_libregl),
-        )
-        backendPref.entryValues = arrayOf("auto", "zink", "mobileglues", "libregl")
+        val mesaAvailable = hasMesa()
+        val backendEntries = mutableListOf(getString(R.string.lm_backend_auto))
+        val backendValues = mutableListOf("auto")
+        if (mesaAvailable) {
+            backendEntries.add(getString(R.string.lm_backend_zink))
+            backendValues.add("zink")
+        }
+        backendEntries.add(getString(R.string.lm_backend_mobileglues))
+        backendValues.add("mobileglues")
+        if (mesaAvailable) {
+            backendEntries.add(getString(R.string.lm_backend_libregl))
+            backendValues.add("libregl")
+        }
+        backendPref.entries = backendEntries.toTypedArray()
+        backendPref.entryValues = backendValues.toTypedArray()
+        if (!mesaAvailable && (LauncherPreferences.PREF_LM_BACKEND == "zink" || LauncherPreferences.PREF_LM_BACKEND == "libregl")) {
+            LauncherPreferences.PREF_LM_BACKEND = "auto"
+            LauncherPreferences.DEFAULT_PREF?.edit()
+                ?.putString(LauncherPreferences.PREF_KEY_LM_BACKEND, "auto")
+                ?.apply()
+        }
 
         val glVersionPref = requirePreference(
             LauncherPreferences.PREF_KEY_LM_GL_VERSION,
@@ -88,7 +102,16 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
         }
     }
 
+    private fun hasMesa(): Boolean =
+        Tools.NATIVE_LIB_DIR != null && File(Tools.NATIVE_LIB_DIR, "libEGL_mesa.so").exists()
+
     private fun syncFromPreferences() {
+        if (!hasMesa() && (LauncherPreferences.PREF_LM_BACKEND == "zink" || LauncherPreferences.PREF_LM_BACKEND == "libregl")) {
+            LauncherPreferences.PREF_LM_BACKEND = "auto"
+            LauncherPreferences.DEFAULT_PREF?.edit()
+                ?.putString(LauncherPreferences.PREF_KEY_LM_BACKEND, "auto")
+                ?.apply()
+        }
         findPreference<SwitchPreferenceCompat>(LauncherPreferences.PREF_KEY_LM_FORCE_BACKEND)?.isChecked =
             LauncherPreferences.PREF_LM_FORCE_BACKEND
         findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_BACKEND)?.value =

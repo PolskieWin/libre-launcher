@@ -303,6 +303,23 @@ jobs:
             cp "app_libre/src/main/rust/$crate_dir/target/armv7-linux-androideabi/release/$lib_name" app_libre/src/main/jniLibs/armeabi-v7a/
           done
 
+      - name: Build noruntime OpenAL-Soft & Caciocavallo17 from source (fdroid-deps)
+        run: |
+          set -euo pipefail
+          NDK_PATH="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
+            NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          fi
+          git -C fdroid-deps submodule update --init --depth 1 openal-soft oboe caciocavallo17
+          bash fdroid-deps/build-fdroid-deps.sh \
+            --only openal,cacio17 \
+            --ndk "$NDK_PATH" \
+            --abi arm64-v8a \
+            --out-jni app_libre/src/noruntime/jniLibs/arm64-v8a \
+            --out-cacio app_libre/src/noruntime/assets/components/caciocavallo17 \
+            --build-dir _fdroid_noruntime_build
+          rm -rf _fdroid_noruntime_build
+
       # Release APKs are built on every branch of the main repo (not for pull requests, they don't get secrets)
       - name: Decode release keystore
         if: (github.repository_owner == 'PolskieWin' || github.repository_owner == 'CopperLauncher') && github.event_name != 'pull_request'

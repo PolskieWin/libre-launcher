@@ -152,7 +152,7 @@ public class Instances {
     private static void createFirstTimeInstance() throws IOException {
         internalCreateInstance((instance)-> {
             instance.sharedData = true;
-            instance.versionId = "1.12.2";
+            instance.versionId = Instance.VERSION_LATEST_RELEASE;
         }, null);
     }
 

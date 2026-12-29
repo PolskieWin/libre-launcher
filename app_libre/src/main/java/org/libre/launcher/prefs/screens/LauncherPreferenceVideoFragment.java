@@ -23,6 +23,7 @@ import org.libre.launcher.game.renderer.extra.GLESProvider;
 import org.libre.launcher.prefs.CustomSeekBarPreference;
 import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.utils.GpuUtils;
+import org.libre.launcher.utils.plugins.PluginManager;
 import org.libre.launcher.vulkan.DriverInstaller;
 import org.libre.launcher.vulkan.DriverManager;
 import org.libre.launcher.vulkan.driver.BuiltinDriver;
@@ -99,7 +100,7 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
 
         // System ANGLE is only shipped by the OS on Android 15+ (API 35)
         SwitchPreferenceCompat systemAngleSwitch = requirePreference("use_system_angle", SwitchPreferenceCompat.class);
-        systemAngleSwitch.setVisible(Build.VERSION.SDK_INT >= 35);
+        systemAngleSwitch.setVisible(Build.VERSION.SDK_INT >= 35 && new GLESProvider.SystemAngleProvider().supported());
         systemAngleSwitch.setChecked(LauncherPreferences.PREF_USE_SYSTEM_ANGLE);
         // The two ANGLE sources are mutually exclusive
         angleSwitch.setOnPreferenceChangeListener((preference, newValue) -> {
@@ -113,12 +114,7 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
 
         ListPreference rendererListPreference = requirePreference("renderer",
                 ListPreference.class);
-        RendererCache list = RendererCache.getCompatibleRenderers(getContext());
-        rendererListPreference.setEntries(list.rendererDisplayNames);
-        rendererListPreference.setEntryValues(list.rendererIds.toArray(new String[0]));
-        if (LauncherPreferences.PREF_RENDERER != null) {
-            rendererListPreference.setValue(LauncherPreferences.PREF_RENDERER);
-        }
+        updateRendererList();
         rendererListPreference.setOnPreferenceChangeListener((preference, newValue) -> {
             if (Renderers.MOBILEGLUES_RENDERER.equals(newValue)
                     && org.libre.launcher.GpuRendererPicker.isMaliDevice()) {
@@ -165,6 +161,11 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
     @Override
     public void onResume() {
         super.onResume();
+        if (getContext() != null) {
+            PluginManager.refresh(getContext());
+            RendererCache.releaseRendererCache();
+            updateRendererList();
+        }
         Activity activity = getActivity();
         if(activity != null) {
             requirePreference("ignoreNotch").setVisible(LauncherPreferences.hasNotch(activity));
@@ -232,6 +233,24 @@ public class LauncherPreferenceVideoFragment extends LauncherPreferenceFragment 
             RendererCache list = RendererCache.getCompatibleRenderers(getContext());
             rendererListPreference.setEntries(list.rendererDisplayNames);
             rendererListPreference.setEntryValues(list.rendererIds.toArray(new String[0]));
+            if (list.rendererIds.isEmpty()) {
+                rendererListPreference.setEnabled(false);
+                rendererListPreference.setSummaryProvider(null);
+                rendererListPreference.setSummary("No compatible renderer found — import a renderer plugin");
+            } else {
+                rendererListPreference.setEnabled(true);
+                rendererListPreference.setSummaryProvider(ListPreference.SimpleSummaryProvider.getInstance());
+                if (LauncherPreferences.PREF_RENDERER == null || !list.rendererIds.contains(LauncherPreferences.PREF_RENDERER)) {
+                    String fallbackId = list.rendererIds.get(0);
+                    LauncherPreferences.PREF_RENDERER = fallbackId;
+                    if (LauncherPreferences.DEFAULT_PREF != null) {
+                        LauncherPreferences.DEFAULT_PREF.edit().putString("renderer", fallbackId).apply();
+                    }
+                    rendererListPreference.setValue(fallbackId);
+                } else {
+                    rendererListPreference.setValue(LauncherPreferences.PREF_RENDERER);
+                }
+            }
         }
     }
 

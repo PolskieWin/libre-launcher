@@ -791,15 +791,34 @@ public final class Tools {
 
 
     public static void installRuntimeFromUri(Context context, Uri uri){
+        installRuntimeFromUri(context, uri, null);
+    }
+
+    public static void installRuntimeFromUri(Context context, Uri uri, @Nullable Runnable onComplete){
         sExecutorService.execute(() -> {
             try {
                 String name = getFileName(context, uri);
+                InputStream stream = context.getContentResolver().openInputStream(uri);
+                if (stream == null) {
+                    throw new IOException("Failed to open runtime stream");
+                }
                 MultiRTUtils.installRuntimeNamed(
                         NATIVE_LIB_DIR,
-                        context.getContentResolver().openInputStream(uri),
+                        stream,
                         name);
 
                 MultiRTUtils.postPrepare(name);
+                MultiRTUtils.forceReread(name);
+                if (LauncherPreferences.PREF_DEFAULT_RUNTIME == null || LauncherPreferences.PREF_DEFAULT_RUNTIME.isEmpty()) {
+                    LauncherPreferences.PREF_DEFAULT_RUNTIME = name;
+                    if (LauncherPreferences.DEFAULT_PREF != null) {
+                        LauncherPreferences.DEFAULT_PREF.edit().putString("defaultRuntime", name).apply();
+                    }
+                }
+                runOnUiThread(() -> {
+                    org.libre.launcher.multirt.MultiRTConfigDialog.refreshActive();
+                    if (onComplete != null) onComplete.run();
+                });
             } catch (IOException e) {
                 Tools.showError(context, e);
             }

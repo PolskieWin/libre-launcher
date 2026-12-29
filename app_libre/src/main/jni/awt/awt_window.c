@@ -36,10 +36,22 @@ void setup_jni(JNIEnv *env) {
     if ((*env)->ExceptionCheck(env) == JNI_TRUE) {
         (*env)->ExceptionClear(env);
         class_CTCScreen = (*env)->FindClass(env, "com/github/caciocavallosilano/cacio/ctc/CTCScreen");
+        if ((*env)->ExceptionCheck(env) == JNI_TRUE) {
+            (*env)->ExceptionClear(env);
+        }
     }
-    assert(class_CTCScreen != NULL);
+    if (class_CTCScreen == NULL) {
+        __android_log_print(ANDROID_LOG_ERROR, "AWTRender", "CTCScreen class not found; disabling AWT render loop");
+        return;
+    }
     method_GetRGB = (*env)->GetStaticMethodID(env, class_CTCScreen, "getCurrentScreenRGB", "()[I");
-    assert(method_GetRGB != NULL);
+    if ((*env)->ExceptionCheck(env) == JNI_TRUE) {
+        (*env)->ExceptionClear(env);
+    }
+    if (method_GetRGB == NULL) {
+        __android_log_print(ANDROID_LOG_ERROR, "AWTRender", "CTCScreen.getCurrentScreenRGB not found; disabling AWT render loop");
+        class_CTCScreen = NULL;
+    }
 }
 
 static void* acquire_cacio_screenbuffer(JNIEnv *env, jintArray* rgbArray) {
@@ -89,6 +101,12 @@ static void* render_loop_thread(void* param) {
     (*runtimeVM)->AttachCurrentThreadAsDaemon(runtimeVM, &env, NULL);
 
     setup_jni(env);
+    if (class_CTCScreen == NULL || method_GetRGB == NULL) {
+        (*runtimeVM)->DetachCurrentThread(runtimeVM);
+        native_window_api_disconnect(window, NATIVE_WINDOW_API_CPU);
+        ANativeWindow_release(window);
+        return NULL;
+    }
 
     jintArray array;
     ANativeWindow_Buffer buffer;

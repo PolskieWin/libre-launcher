@@ -620,11 +620,29 @@ static int64_t monotonic_sec(void) {
 
 static bool is_allowed_agent_path(const char* path, const char* dataDir, const char* gameHome) {
     if (!path || path[0] == '\0') return false;
-    if (strchr(path, '=') != NULL) return false;
     if (strstr(path, "..") != NULL) return false;
     for (const char* p = path; *p; p++) {
         if (isspace((unsigned char)*p)) return false;
     }
+
+    if (dataDir && dataDir[0] != '\0') {
+        char forgeInstallerPath[AUTH_MAX_PATH + 48];
+        int fiLen = snprintf(forgeInstallerPath, sizeof(forgeInstallerPath), "%s/forge_installer/forge_installer.jar", dataDir);
+        if (fiLen > 0 && (size_t)fiLen < sizeof(forgeInstallerPath)) {
+            if (strcmp(path, forgeInstallerPath) == 0) {
+                return true;
+            }
+        }
+        char forgeInstallerOfPath[AUTH_MAX_PATH + 52];
+        int fioLen = snprintf(forgeInstallerOfPath, sizeof(forgeInstallerOfPath), "%s/forge_installer/forge_installer.jar=OF", dataDir);
+        if (fioLen > 0 && (size_t)fioLen < sizeof(forgeInstallerOfPath)) {
+            if (strcmp(path, forgeInstallerOfPath) == 0) {
+                return true;
+            }
+        }
+    }
+
+    if (strchr(path, '=') != NULL) return false;
 
     size_t pathLen = strlen(path);
 

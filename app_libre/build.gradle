@@ -197,6 +197,7 @@ android {
         pickFirst '**/libSimpleFPEWrapper.so'
         pickFirst '**/libVkLayer_khronos_timeline_semaphore.so'
         pickFirst '**/liblwjgl_vma_333.so'
+        pickFirst '**/libopenal.so'
     }
 
     buildFeatures {
@@ -295,8 +296,9 @@ class AssetTaskRegistrar {
             from jarTargetDir
             into assetTargetDir
             doLast {
-                if(!it.didWork) return
-                writeVersion jarTargetDir
+                if (it.didWork || !new File(assetTargetDir, "version").exists()) {
+                    writeVersion assetTargetDir
+                }
             }
             // Nasty hack: explicitly reference project by name to force Gradle to configure it.
             // Makes task search below work properly for fresh configurations.
@@ -394,7 +396,9 @@ dependencies {
     implementation 'net.sourceforge.htmlcleaner:htmlcleaner:2.29'
     implementation 'com.caverock:androidsvg-aar:1.4'
 
-    implementation 'com.github.MojoLauncher:alsoft-android-aar:f369161d5f'
+    // noruntime compiles libopenal.so from openal-soft + oboe source (fdroid-deps)
+    fullImplementation 'com.github.MojoLauncher:alsoft-android-aar:f369161d5f'
+    strippedImplementation 'com.github.MojoLauncher:alsoft-android-aar:f369161d5f'
     implementation 'net.java.dev.jna:jna:5.14.0@aar'
 
     implementation project(":glfw:jni_bindings")

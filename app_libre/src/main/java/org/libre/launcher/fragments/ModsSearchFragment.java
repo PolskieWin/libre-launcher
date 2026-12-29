@@ -107,8 +107,8 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
     @Override
     public void onAttach(@NonNull Context context) {
         super.onAttach(context);
-        String curseforgeApiKey = LauncherPreferences.PREF_DISABLE_CURSEFORGE_API
-                ? null : LauncherPreferences.resolveCurseforgeApiKey(context);
+        String curseforgeApiKey = LauncherPreferences.isCurseforgeAvailable()
+                ? LauncherPreferences.resolveCurseforgeApiKey(context) : null;
         mModpackApi = new ModsInstallApi(curseforgeApiKey, mSearchFilters);
         ((ModsInstallApi) mModpackApi).mActivityContext = context;
     }
@@ -158,8 +158,13 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
 
         mSearchEditText.setHint(searchHintRes());
 
-        if (mSearchFilters.contentType == ContentType.WORLD && LauncherPreferences.PREF_DISABLE_CURSEFORGE_API) {
+        if (mSearchFilters.contentType == ContentType.WORLD && !LauncherPreferences.isCurseforgeAvailable()) {
             Toast.makeText(requireContext(), R.string.world_needs_curseforge, Toast.LENGTH_LONG).show();
+            mSearchProgressBar.setVisibility(View.GONE);
+            mStatusTextView.setVisibility(View.VISIBLE);
+            mStatusTextView.setTextColor(mDefaultTextColor);
+            mStatusTextView.setText(R.string.world_needs_curseforge);
+            return;
         }
 
         searchMods(null);
@@ -242,6 +247,16 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
     }
 
     private void searchMods(String name) {
+        if (mSearchFilters.engine == Constants.ENGINE_CURSEFORGE
+                && !LauncherPreferences.isCurseforgeAvailable()) {
+            mSearchProgressBar.setVisibility(View.GONE);
+            mStatusTextView.setVisibility(View.VISIBLE);
+            mStatusTextView.setTextColor(mDefaultTextColor);
+            mStatusTextView.setText(mSearchFilters.contentType == ContentType.WORLD
+                    ? R.string.world_needs_curseforge
+                    : R.string.preference_curseforge_api_key_desc);
+            return;
+        }
         mSearchProgressBar.setVisibility(View.VISIBLE);
         mSearchFilters.name = name == null ? "" : name;
         mModItemAdapter.performSearchQuery(mSearchFilters);

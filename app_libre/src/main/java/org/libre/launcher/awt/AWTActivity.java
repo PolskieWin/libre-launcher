@@ -24,6 +24,7 @@ import org.libre.launcher.BaseActivity;
 import org.libre.launcher.CallbackBridge;
 import org.libre.launcher.Logger;
 import org.libre.launcher.LibreApplication;
+import org.libre.launcher.NewJREUtil;
 import org.libre.launcher.SingleTapConfirm;
 import org.libre.launcher.Tools;
 import org.libre.launcher.input.keyboard.TouchCharInput;
@@ -235,15 +236,26 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
             javaVersion = 17;
         }
         String nearestRuntime = MultiRTUtils.getNearestJreName(javaVersion);
-        if(nearestRuntime == null) {
+        Runtime resolved = nearestRuntime != null ? MultiRTUtils.forceReread(nearestRuntime) : null;
+        if (resolved == null || resolved.javaVersion < javaVersion) {
+            if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+                NewJREUtil.ensureInstallerRuntime(getAssets(), javaVersion);
+                nearestRuntime = MultiRTUtils.getNearestJreName(javaVersion);
+                if (nearestRuntime != null) {
+                    resolved = MultiRTUtils.forceReread(nearestRuntime);
+                } else {
+                    resolved = MultiRTUtils.getHighestValidRuntime();
+                }
+            }
+        }
+        if (resolved == null) {
             Runtime fallback = MultiRTUtils.getHighestValidRuntime();
             if (fallback != null) {
-                return fallback;
+                return org.libre.launcher.utils.JREUtils.initJavaRuntime(fallback);
             }
             finalErrorDialog(getString(R.string.multirt_nocompatiblert, javaVersion));
             return null;
         }
-        Runtime resolved = MultiRTUtils.forceReread(nearestRuntime);
         return org.libre.launcher.utils.JREUtils.initJavaRuntime(resolved);
     }
 
@@ -407,7 +419,9 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
                 javaArgList.add("--add-opens=java.base/java.util.jar=ALL-UNNAMED");
             }
             
-            if (LauncherPreferences.PREF_JAVA_SANDBOX && !mIsTrusted) {
+            if (LauncherPreferences.PREF_JAVA_SANDBOX && !mIsTrusted
+                    && runtime != null && runtime.javaVersion <= 17
+                    && new File(Tools.DIR_DATA, "security/pro-grade.jar").isFile()) {
                 Collections.reverse(javaArgList);
                 javaArgList.add("-Xbootclasspath/a:" + Tools.DIR_DATA + "/security/pro-grade.jar");
                 javaArgList.add("-Djava.security.manager=net.sourceforge.prograde.sm.ProGradeJSM");

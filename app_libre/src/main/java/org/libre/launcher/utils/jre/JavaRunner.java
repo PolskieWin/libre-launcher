@@ -38,11 +38,12 @@ public class JavaRunner {
         javaArgList.add("-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler");
         javaArgList.add("-Dswing.defaultlaf=javax.swing.plaf.metal.MetalLookAndFeel");
         if (isJava8) {
-            javaArgList.add("-Dawt.toolkit=net.java.openjdk.cacio.ctc.CTCToolkit");
-            javaArgList.add("-Djava.awt.graphicsenv=net.java.openjdk.cacio.ctc.CTCGraphicsEnvironment");
             StringBuilder cacioClasspath = createCacioClasspath();
             if (cacioClasspath.length() > "-Xbootclasspath/p".length()) {
+                javaArgList.add("-Dawt.toolkit=net.java.openjdk.cacio.ctc.CTCToolkit");
+                javaArgList.add("-Djava.awt.graphicsenv=net.java.openjdk.cacio.ctc.CTCGraphicsEnvironment");
                 javaArgList.add(cacioClasspath.toString());
+                return true;
             }
             return false;
         } else {
@@ -117,7 +118,6 @@ public class JavaRunner {
 
                 "-Dorg.lwjgl.vulkan.libname=libvulkan.so",
                 "-Dorg.lwjgl.shaderc.libname=" + new File(NATIVE_LIB_DIR, "libshaderc.so").getAbsolutePath(),
-                "-Dorg.lwjgl.spvc.libname=" + new File(NATIVE_LIB_DIR, "libspirv-cross-c-shared.so").getAbsolutePath(),
                 "-Dorg.lwjgl.sdl.libname=" + new File(NATIVE_LIB_DIR, "libSDL3.so").getAbsolutePath(),
                 "-Dorg.lwjgl.system.allocator=system",
                 //LWJGL 3 DEBUG FLAGS
@@ -158,6 +158,9 @@ public class JavaRunner {
                 "-Dio.netty.recycler.maxCapacityPerThread=0",
                 "-Dsun.rmi.dgc.server.gcInterval=2147483646"
         ));
+        if (NATIVE_LIB_DIR != null && new File(NATIVE_LIB_DIR, "libspirv-cross-c-shared.so").exists()) {
+            overridableArguments.add("-Dorg.lwjgl.spvc.libname=" + new File(NATIVE_LIB_DIR, "libspirv-cross-c-shared.so").getAbsolutePath());
+        }
         List<String> additionalArguments = new ArrayList<>();
         boolean userHasGc = false;
         for (String uarg : userArguments) {
@@ -378,6 +381,7 @@ public class JavaRunner {
 
         JREUtils.prepareRuntimeLibraries(Tools.APP_CONTEXT, vmPath);
 
+        AuthGuard.ensureInitialized();
         boolean hasJavaAgent = preprocessUserArgs(vmArgs);
         List<String> runtimeArgs = new ArrayList<>();
         if(getCacioJavaArgs(runtimeArgs,runtime.javaVersion == 8)) hasJavaAgent = true;

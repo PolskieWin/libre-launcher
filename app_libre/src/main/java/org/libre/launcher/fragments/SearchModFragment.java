@@ -82,7 +82,7 @@ public class SearchModFragment extends Fragment implements ModItemAdapter.Search
     @Override
     public void onAttach(@NonNull Context context) {
         super.onAttach(context);
-        boolean disableCurseforge = org.libre.launcher.prefs.LauncherPreferences.PREF_DISABLE_CURSEFORGE_API;
+        boolean disableCurseforge = !org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable();
         String curseforgeApiKey = disableCurseforge
                 ? "" : org.libre.launcher.prefs.LauncherPreferences.resolveCurseforgeApiKey(context);
         modpackApi = new ModpackSearchApi(curseforgeApiKey, disableCurseforge, mSearchFilters);
@@ -179,6 +179,14 @@ public class SearchModFragment extends Fragment implements ModItemAdapter.Search
     }
 
     private void searchMods(String name) {
+        if (mSearchFilters.engine == Constants.ENGINE_CURSEFORGE
+                && !org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable()) {
+            mSearchProgressBar.setVisibility(View.GONE);
+            mStatusTextView.setVisibility(View.VISIBLE);
+            mStatusTextView.setTextColor(mDefaultTextColor);
+            mStatusTextView.setText(R.string.preference_curseforge_api_key_desc);
+            return;
+        }
         mSearchProgressBar.setVisibility(View.VISIBLE);
         mSearchFilters.name = name == null ? "" : name;
         mModItemAdapter.performSearchQuery(mSearchFilters);

@@ -152,7 +152,10 @@ public class DriverManager {
         if(!packagesPath.exists())
             return Collections.emptyList();
         List<String> packages = new ArrayList<>();
-        for(File dir : packagesPath.listFiles(File::isDirectory)) {
+        File[] dirs = packagesPath.listFiles(File::isDirectory);
+        if(dirs == null)
+            return Collections.emptyList();
+        for(File dir : dirs) {
             if(!new File(dir, METADATA_FILENAME).exists())
                 continue;
             packages.add(dir.getName());
@@ -171,7 +174,10 @@ public class DriverManager {
         if(!packagesPath.exists())
             return drivers;
         // I'm not sure how heavy is this crap
-        for(File dir : packagesPath.listFiles(File::isDirectory)) {
+        File[] dirs = packagesPath.listFiles(File::isDirectory);
+        if(dirs == null)
+            return drivers;
+        for(File dir : dirs) {
             File metadata = new File(dir, METADATA_FILENAME);
             if(!metadata.exists())
                 continue;

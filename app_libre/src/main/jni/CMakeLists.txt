@@ -164,17 +164,17 @@ target_link_libraries(mobileglues_info_getter
 
 # ------ LWJGL 3.4.3 / Minecraft 26.3+ Native Libraries (shaderc) ------
 
-if(NOT DEFINED ANDROID_NDK)
-    if(DEFINED CMAKE_ANDROID_NDK)
+if(NOT ANDROID_NDK)
+    if(CMAKE_ANDROID_NDK)
         set(ANDROID_NDK "${CMAKE_ANDROID_NDK}")
-    elseif(DEFINED ENV{ANDROID_NDK_HOME})
+    elseif(DEFINED ENV{ANDROID_NDK_HOME} AND NOT "$ENV{ANDROID_NDK_HOME}" STREQUAL "")
         set(ANDROID_NDK "$ENV{ANDROID_NDK_HOME}")
-    elseif(DEFINED ENV{ANDROID_NDK})
+    elseif(DEFINED ENV{ANDROID_NDK} AND NOT "$ENV{ANDROID_NDK}" STREQUAL "")
         set(ANDROID_NDK "$ENV{ANDROID_NDK}")
-    elseif(DEFINED ENV{ANDROID_NDK_ROOT})
+    elseif(DEFINED ENV{ANDROID_NDK_ROOT} AND NOT "$ENV{ANDROID_NDK_ROOT}" STREQUAL "")
         set(ANDROID_NDK "$ENV{ANDROID_NDK_ROOT}")
     else()
-        set(ANDROID_NDK "/data/data/com.termux/files/home/termux-ndk")
+        message(FATAL_ERROR "ANDROID_NDK is not set")
     endif()
 endif()
 
@@ -248,6 +248,7 @@ target_link_options(shaderc PRIVATE
 target_link_libraries(shaderc PRIVATE
     log dl m
 )
+set_property(TARGET shaderc APPEND PROPERTY LINK_DEPENDS "${SHADERC_STATIC_LIB}")
 
 add_library(utxent_shim SHARED utxent_shim.c)
 target_link_libraries(utxent_shim PRIVATE dl)
