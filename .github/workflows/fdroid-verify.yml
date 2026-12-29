@@ -63,6 +63,8 @@ jobs:
           rm -rf "${LINT_DIR}"
           mkdir -p "${LINT_DIR}/metadata" "${LINT_DIR}/repo" "${LINT_DIR}/config"
           cp metadata/org.libre.launcher.yml "${LINT_DIR}/metadata/org.libre.launcher.yml"
+          curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/antiFeatures.yml" -o "${LINT_DIR}/config/antiFeatures.yml"
+          curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/categories.yml" -o "${LINT_DIR}/config/categories.yml"
           printf 'repo_url: "https://example.invalid/repo"\n' > "${LINT_DIR}/config.yml"
           pushd "${LINT_DIR}" > /dev/null
           fdroid lint org.libre.launcher
