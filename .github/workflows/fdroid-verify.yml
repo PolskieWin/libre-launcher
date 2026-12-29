@@ -65,6 +65,7 @@ jobs:
           cp metadata/org.libre.launcher.yml "${LINT_DIR}/metadata/org.libre.launcher.yml"
           curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/antiFeatures.yml" -o "${LINT_DIR}/config/antiFeatures.yml"
           curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/categories.yml" -o "${LINT_DIR}/config/categories.yml"
+          sed -i '/^[[:space:]]*icon:/d' "${LINT_DIR}/config/antiFeatures.yml" "${LINT_DIR}/config/categories.yml"
           printf 'repo_url: "https://example.invalid/repo"\n' > "${LINT_DIR}/config.yml"
           pushd "${LINT_DIR}" > /dev/null
           fdroid lint org.libre.launcher
@@ -104,13 +105,13 @@ jobs:
       - name: Scan source tree with fdroidserver (pre-build)
         run: |
           python3 - <<'PY'
-          import sys
+          import os, sys
           import fdroidserver.common
           import fdroidserver.metadata
           import fdroidserver.scanner
 
           fdroidserver.common.config = {
-              "sdk_path": "",
+              "sdk_path": os.environ.get("ANDROID_HOME", ""),
               "build_tools": "",
           }
           app = fdroidserver.metadata.parse_metadata(
