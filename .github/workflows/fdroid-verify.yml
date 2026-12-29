@@ -174,7 +174,7 @@ jobs:
           fi
           ./gradlew :app_libre:assembleNoruntimeRelease --no-daemon
 
-      - name: Scan APK and assert all 14 native libs and 4 assets are bundled
+      - name: Scan APK and assert all 15 native libs and 4 assets are bundled
         run: |
           set -euo pipefail
           APK=$(find app_libre/build/outputs/apk/noruntime/release -maxdepth 1 -name '*.apk' | head -n 1)
@@ -191,6 +191,7 @@ jobs:
             libfreetype.so \
             libshaderc.so \
             libopenal.so \
+            libspirv-cross-c-shared.so \
             liblibre_controls.so \
             liblibre_downloader.so \
             liblibre_extractor.so \
