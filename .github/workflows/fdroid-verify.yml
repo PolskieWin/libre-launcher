@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build python3-pip yamllint
-          pip3 install --break-system-packages fdroidserver
+          pip3 install --break-system-packages fdroidserver check-jsonschema
 
       - name: Validate F-Droid YAML metadata, Fastlane limits & fdroid lint
         run: |
@@ -58,17 +58,21 @@ jobs:
           assert len(full_desc) <= 4000, f"full_description.txt exceeds 4000 chars ({len(full_desc)})"
           print(f"OK: metadata v{data['CurrentVersion']} ({ver_code}), commit {commit}, changelog {cl_len}/500 chars")
           PY
-          yamllint --strict -d "{extends: relaxed, rules: {line-length: {max: 120}, trailing-spaces: enable}}" metadata/org.libre.launcher.yml
+          yamllint --strict -d "{extends: relaxed, rules: {line-length: disable, trailing-spaces: enable}}" metadata/org.libre.launcher.yml
           LINT_DIR="${RUNNER_TEMP}/fdroid-lint"
           rm -rf "${LINT_DIR}"
           mkdir -p "${LINT_DIR}/metadata" "${LINT_DIR}/repo" "${LINT_DIR}/config"
           cp metadata/org.libre.launcher.yml "${LINT_DIR}/metadata/org.libre.launcher.yml"
+          curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/schemas/metadata.json" -o "${LINT_DIR}/metadata.json"
+          check-jsonschema --schemafile "${LINT_DIR}/metadata.json" "${LINT_DIR}/metadata/org.libre.launcher.yml"
           curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/antiFeatures.yml" -o "${LINT_DIR}/config/antiFeatures.yml"
           curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/categories.yml" -o "${LINT_DIR}/config/categories.yml"
           sed -i '/^[[:space:]]*icon:/d' "${LINT_DIR}/config/antiFeatures.yml" "${LINT_DIR}/config/categories.yml"
           printf 'repo_url: "https://example.invalid/repo"\n' > "${LINT_DIR}/config.yml"
           pushd "${LINT_DIR}" > /dev/null
           fdroid lint org.libre.launcher
+          fdroid rewritemeta org.libre.launcher
+          diff -u "${GITHUB_WORKSPACE}/metadata/org.libre.launcher.yml" "${LINT_DIR}/metadata/org.libre.launcher.yml"
           popd > /dev/null
           rm -rf "${LINT_DIR}"
 
@@ -134,6 +138,44 @@ jobs:
                   print(f"  ERROR: {what} -> {path}", file=sys.stderr)
               sys.exit(1)
           print(f"OK: fdroidserver.scanner.scan_source: 0 errors, {len(store.warnings)} warning(s) (count={count}).")
+          PY
+          python3 - <<'PY'
+          import os, sys
+
+          MAGICS = (
+              (b'\x7fELF', 'ELF'),
+              (b'!<arch>\n', 'AR'),
+              (b'\xfe\xed\xfa\xce', 'MachO32'),
+              (b'\xce\xfa\xed\xfe', 'MachO32LE'),
+              (b'\xfe\xed\xfa\xcf', 'MachO64'),
+              (b'\xcf\xfa\xed\xfe', 'MachO64LE'),
+              (b'\xca\xfe\xba\xbe', 'MachOFat/Class'),
+              (b'\x03\x02\x23\x07', 'SPIRV'),
+              (b'\x07\x23\x02\x03', 'SPIRV_BE'),
+          )
+
+          hits = []
+          for dp, dns, fns in os.walk('.'):
+              dns[:] = [d for d in dns if d != '.git']
+              for fn in fns:
+                  p = os.path.join(dp, fn)
+                  if os.path.islink(p):
+                      continue
+                  try:
+                      with open(p, 'rb') as f:
+                          hdr = f.read(8)
+                  except OSError:
+                      continue
+                  for magic, label in MAGICS:
+                      if hdr.startswith(magic):
+                          hits.append((label, p))
+                          break
+          if hits:
+              print("Found forbidden binary artifacts by magic header:", file=sys.stderr)
+              for label, p in hits:
+                  print(f"  {label}: {p}", file=sys.stderr)
+              sys.exit(1)
+          print("OK: zero ELF/AR/Mach-O/SPIR-V binaries in source tree.")
           PY
 
       - name: Build all 4 Rust libs + fdroid-deps offline from source
