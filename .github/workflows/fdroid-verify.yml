@@ -156,7 +156,7 @@ jobs:
 
           hits = []
           for dp, dns, fns in os.walk('.'):
-              dns[:] = [d for d in dns if d != '.git']
+              dns[:] = [d for d in dns if d not in ('.git', 'target')]
               for fn in fns:
                   p = os.path.join(dp, fn)
                   if os.path.islink(p):
