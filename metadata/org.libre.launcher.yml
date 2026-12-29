@@ -22,7 +22,7 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '4.40'
     versionCode: 440
-    commit: 4571b1497945c352db2112302e6b83d7235e616d
+    commit: aa11bafadf003e6bbc6c615106711f5b2188cf9c
     subdir: app_libre
     submodules: true
     sudo:
@@ -37,15 +37,33 @@ Builds:
       - sed -i '/signingConfig /d' build.gradle
       - rustup toolchain install 1.85.0 --profile minimal --target aarch64-linux-android
       - rustup default 1.85.0
+      - for c in libre-downloader libre-extractor libre-replay; do cargo fetch --manifest-path "src/main/rust/${c}/Cargo.toml" --locked --target aarch64-linux-android; done
+      - rm -rf ../_fdroid_deps && mkdir -p ../_fdroid_deps
+      - git clone --depth 1 https://github.com/MobileGL-Dev/MobileGlues.git ../_fdroid_deps/MobileGlues
+      - git -C ../_fdroid_deps/MobileGlues fetch --depth 1 origin e341beb88fea57e9e4153d36efa0ba1333f77dc0 && git -C ../_fdroid_deps/MobileGlues checkout --detach e341beb88fea57e9e4153d36efa0ba1333f77dc0
+      - git -C ../_fdroid_deps/MobileGlues submodule update --init --depth 1 MobileGlues-cpp/3rdparty/xxhash MobileGlues-cpp/3rdparty/glslang MobileGlues-cpp/3rdparty/SPIRV-Cross MobileGlues-cpp/include/ska
+      - rm -rf ../_fdroid_deps/MobileGlues/MobileGlues-cpp/3rdparty/glslang/Test ../_fdroid_deps/MobileGlues/MobileGlues-cpp/3rdparty/SPIRV-Cross/reference ../_fdroid_deps/MobileGlues/MobileGlues-cpp/3rdparty/SPIRV-Cross/shaders*
+      - git clone --depth 1 https://github.com/MojoLauncher/LTW.git ../_fdroid_deps/LTW
+      - git -C ../_fdroid_deps/LTW fetch --depth 1 origin ec0e899247bf79e93159c9e63e01cad2a54449d4 && git -C ../_fdroid_deps/LTW checkout --detach ec0e899247bf79e93159c9e63e01cad2a54449d4
+      - find ../_fdroid_deps -name '.git' -exec rm -rf {} +
+      - find ../_fdroid_deps -name '.DS_Store' -delete
+      - find ../_fdroid_deps/LTW -name '*.jar' -delete
     build:
       - export PATH="$HOME/.cargo/bin:$PATH"
+      - export TC="$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin"
+      - export CC_aarch64_linux_android="$TC/aarch64-linux-android23-clang"
+      - export AR_aarch64_linux_android="$TC/llvm-ar"
+      - export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TC/llvm-ar"
+      - export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android23-clang"
       - mkdir -p src/main/jniLibs/arm64-v8a
-      - pushd src/main/rust/libre_controls
-      - CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
-        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$$NDK$$/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang
-        cargo build --release --offline --target aarch64-linux-android
-      - cp target/aarch64-linux-android/release/liblibre_controls.so ../../jniLibs/arm64-v8a/
-      - popd
+      - for c in libre_controls libre-downloader libre-extractor libre-replay; do lib="lib$(echo "$c" | tr '-' '_').so"; (cd "src/main/rust/${c}" && cargo build --release --offline --target aarch64-linux-android); cp "src/main/rust/${c}/target/aarch64-linux-android/release/${lib}" src/main/jniLibs/arm64-v8a/; done
+      - cmake -S ../_fdroid_deps/MobileGlues/MobileGlues-cpp -B ../_fdroid_deps/mg-build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$$NDK$$/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23 -DCMAKE_BUILD_TYPE=Release -DANDROID_STL=c++_static
+      - cmake --build ../_fdroid_deps/mg-build --target mobileglues --parallel "$(nproc)"
+      - cp ../_fdroid_deps/mg-build/libmobileglues.so src/main/jniLibs/arm64-v8a/
+      - cmake -S ../_fdroid_deps/LTW/ltw/src/main/tinywrapper -B ../_fdroid_deps/ltw-build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$$NDK$$/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23 -DCMAKE_BUILD_TYPE=Release -DANDROID_STL=c++_static
+      - cmake --build ../_fdroid_deps/ltw-build --target ltw --parallel "$(nproc)"
+      - cp ../_fdroid_deps/ltw-build/libltw.so src/main/jniLibs/arm64-v8a/
+      - rm -rf ../_fdroid_deps
     ndk: 29.0.14206865
 
 AutoUpdateMode: Version
