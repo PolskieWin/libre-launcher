@@ -209,3 +209,39 @@ jobs:
             echo "${ENTRIES}" | grep -q "^${asset}$" || { echo "MISSING: ${asset}" >&2; exit 1; }
             echo "  OK: ${asset}"
           done
+          for forbidden in libEGL_mesa.so libEGL_angle.so libGLESv2_angle.so; do
+            if echo "${ENTRIES}" | grep -q "lib/arm64-v8a/${forbidden}$"; then
+              echo "UNEXPECTED PREBUILT: lib/arm64-v8a/${forbidden}" >&2
+              exit 1
+            fi
+            echo "  OK (absent): lib/arm64-v8a/${forbidden}"
+          done
+
+      - name: Sign pure F-Droid test APK (ephemeral test key)
+        run: |
+          set -euo pipefail
+          APK=$(find app_libre/build/outputs/apk/noruntime/release -maxdepth 1 -name '*.apk' | head -n 1)
+          BT_DIR=$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
+          mkdir -p out-fdroid
+          KEYSTORE="${RUNNER_TEMP}/fdroid-test.jks"
+          rm -f "${KEYSTORE}"
+          keytool -genkeypair -v -keystore "${KEYSTORE}" -alias fdroidtest \
+            -keyalg RSA -keysize 2048 -validity 365 \
+            -storepass android -keypass android \
+            -dname "CN=LibreLauncher F-Droid Test,O=PolskieWin,C=US"
+          ALIGNED="${RUNNER_TEMP}/aligned.apk"
+          "${BT_DIR}/zipalign" -f -p 4 "${APK}" "${ALIGNED}"
+          OUT_APK="out-fdroid/LibreLauncher-fdroid-noruntime-test.apk"
+          "${BT_DIR}/apksigner" sign \
+            --ks "${KEYSTORE}" --ks-key-alias fdroidtest \
+            --ks-pass pass:android --key-pass pass:android \
+            --out "${OUT_APK}" "${ALIGNED}"
+          "${BT_DIR}/apksigner" verify --verbose "${OUT_APK}"
+          rm -f "${KEYSTORE}" "${ALIGNED}"
+          ls -lh "${OUT_APK}"
+
+      - name: Upload pure F-Droid test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LibreLauncher-fdroid-noruntime-test
+          path: out-fdroid/LibreLauncher-fdroid-noruntime-test.apk
