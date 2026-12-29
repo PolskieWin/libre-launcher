@@ -25,6 +25,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -91,6 +92,7 @@ public class Downloader {
         boolean rapidStart = LauncherPreferences.PREF_RAPID_START;
 
         JsonArray manifest = new JsonArray();
+        HashSet<String> queuedDests = new HashSet<>();
         ArrayList<TaskMetadata> rustItems = new ArrayList<>();
         ArrayList<TaskMetadata> remaining = new ArrayList<>();
 
@@ -175,17 +177,20 @@ public class Downloader {
                         continue;
                     }
                 }
-                if (item.url == null) {
+                if (item.url == null || item.path == null) {
                     remaining.add(item);
                     continue;
                 }
-                JsonObject obj = new JsonObject();
-                obj.addProperty("url", RustDownloader.normalizeUrl(item.url.toString()));
-                obj.addProperty("dest", item.path.getAbsolutePath());
-                if (verifyFiles && item.sha1Hash != null && !item.sha1Hash.isEmpty()) {
-                    obj.addProperty("sha1", item.sha1Hash);
+                String destPath = item.path.getAbsolutePath();
+                if (queuedDests.add(destPath)) {
+                    JsonObject obj = new JsonObject();
+                    obj.addProperty("url", RustDownloader.normalizeUrl(item.url.toString()));
+                    obj.addProperty("dest", destPath);
+                    if (verifyFiles && item.sha1Hash != null && !item.sha1Hash.isEmpty()) {
+                        obj.addProperty("sha1", item.sha1Hash);
+                    }
+                    manifest.add(obj);
                 }
-                manifest.add(obj);
                 rustItems.add(item);
             }
 
@@ -201,6 +206,8 @@ public class Downloader {
             final Thread ownerThread = Thread.currentThread();
             final long batchStartMs = System.currentTimeMillis() - 1000L;
 
+            mInternetUsageCounter.set(0);
+            mSpeedCalculator.reset();
             RustDownloader.resetProgress();
 
             Thread progressThread = new Thread(() -> {
@@ -228,10 +235,15 @@ public class Downloader {
 
             int failedCount;
             try {
-                failedCount = RustDownloader.downloadBatch(manifest.toString(), 24);
+                failedCount = RustDownloader.downloadBatch(manifest.toString(), 12);
             } finally {
                 running.set(false);
                 progressThread.interrupt();
+                try {
+                    progressThread.join(250);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
             }
 
             if (Thread.interrupted() || failedCount == -5) {
@@ -317,6 +329,8 @@ public class Downloader {
         mThreadException.set(null);
         mDownloadedFileCounter.set(0);
         mDownloadedSizeCounter.set(0);
+        mInternetUsageCounter.set(0);
+        mSpeedCalculator.reset();
         mDownloadService = Executors.newFixedThreadPool(6);
         int verifyThreads = Math.max(2, Runtime.getRuntime().availableProcessors());
         mVerifyService = Executors.newFixedThreadPool(verifyThreads, r -> {
@@ -421,7 +435,7 @@ public class Downloader {
 
     private void reportCountProgress(int resource, int total) {
         int downloadedCount = mDownloadedFileCounter.get();
-        int progress = (int) ((downloadedCount / (float)total) * 100f);
+        int progress = total > 0 ? Math.max(0, Math.min(100, (int) ((downloadedCount / (float) total) * 100f))) : 0;
         ProgressLayout.setProgress(mProgressKey, progress, resource,
                 downloadedCount, total, getSpeed()
         );
@@ -429,14 +443,14 @@ public class Downloader {
 
     private void reportSizeProgress(double totalMegabytes) {
         double downloadedMegabytes = mDownloadedSizeCounter.get() / ONE_MEGABYTE;
-        int progress = (int) (downloadedMegabytes / totalMegabytes * 100d);
+        int progress = totalMegabytes > 0d ? Math.max(0, Math.min(100, (int) (downloadedMegabytes / totalMegabytes * 100d))) : 0;
         ProgressLayout.setProgress(mProgressKey, progress, R.string.newerdl_downloading_files_size,
                 downloadedMegabytes, totalMegabytes, getSpeed()
         );
     }
 
     protected void taskException(IOException e) {
-        mThreadException.set(e);
+        mThreadException.compareAndSet(null, e);
     }
 
     protected void disableSizeCounter() {
@@ -474,7 +488,9 @@ public class Downloader {
         String normalized = RustDownloader.normalizeUrl(raw);
         URL targetUrl = normalized.equals(raw) ? url : new URL(normalized);
         HttpURLConnection connection = (HttpURLConnection) targetUrl.openConnection();
-        connection.setReadTimeout(10000);
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(15000);
+        connection.setInstanceFollowRedirects(true);
         connection.setRequestProperty("User-Agent", DownloadUtils.USER_AGENT);
         connection.setDoInput(true);
         connection.setDoOutput(false);
