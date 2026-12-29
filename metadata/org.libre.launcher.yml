@@ -27,7 +27,7 @@ Builds:
     submodules: true
     sudo:
       - apt-get update
-      - apt-get install -y cmake ninja-build rustup
+      - apt-get install -y build-essential cmake ninja-build pkg-config rustup
     gradle:
       - noruntime
     rm:
