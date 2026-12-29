@@ -114,12 +114,9 @@ jobs:
               "sdk_path": os.environ.get("ANDROID_HOME", ""),
               "build_tools": "",
           }
-          app = fdroidserver.metadata.parse_metadata(
-              "metadata/org.libre.launcher.yml",
-              appid="org.libre.launcher",
-          )
-          build = app.builds[-1]
+          build = fdroidserver.metadata.Build()
           build.scandelete = []
+          build.subdir = "app_libre"
           problems = fdroidserver.scanner.scan_source(".", build)
           if problems:
               print(f"ERROR: fdroid scanner found {problems} problem(s) in source tree", file=sys.stderr)
