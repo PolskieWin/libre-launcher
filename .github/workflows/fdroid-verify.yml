@@ -9,6 +9,7 @@ on:
       - 'app_libre/**'
       - '.gitmodules'
       - 'fdroid-deps'
+      - 'rust-toolchain.toml'
       - '.github/workflows/fdroid-verify.yml'
 
 jobs:
@@ -89,8 +90,7 @@ jobs:
       - name: Set up Rust 1.88.0 & run Rust unit tests
         run: |
           set -euo pipefail
-          rustup toolchain install 1.88.0 --profile minimal --target aarch64-linux-android
-          rustup default 1.88.0
+          rustup show active-toolchain
           for crate in libre_controls libre-extractor libre-downloader libre-replay; do
             echo "=== cargo test: ${crate} ==="
             cargo test --manifest-path "app_libre/src/main/rust/${crate}/Cargo.toml" --locked
