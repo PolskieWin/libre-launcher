@@ -22,12 +22,12 @@ Repo: https://github.com/PolskieWin/libre-launcher.git
 Builds:
   - versionName: '4.40'
     versionCode: 440
-    commit: 61d53eac486c33dbc1052ddbba19d8eb85c4ab0e
+    commit: db7bc880b2eb4a69aee873600803432b24f2b571
     subdir: app_libre
     submodules: true
     sudo:
       - apt-get update
-      - apt-get install -y build-essential cmake ninja-build pkg-config rustup
+      - apt-get install -y gcc libc-dev cmake ninja-build pkg-config rustup
     gradle:
       - noruntime
     rm:
@@ -37,8 +37,7 @@ Builds:
       - sed -i '/signingConfig /d' build.gradle
       - bash ../fdroid-deps/clean-blobs.sh
       - export PATH="$HOME/.cargo/bin:$PATH"
-      - rustup toolchain install 1.88.0 --profile minimal --target aarch64-linux-android
-      - rustup default 1.88.0
+      - rustup show active-toolchain
       - for c in libre-downloader libre-extractor libre-replay; do cargo fetch --manifest-path
         "src/main/rust/${c}/Cargo.toml" --locked; done
     build:
