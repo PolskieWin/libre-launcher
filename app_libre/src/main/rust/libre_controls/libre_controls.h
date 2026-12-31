@@ -161,6 +161,127 @@ int32_t libre_preboot_scan_mods(
     size_t out_json_max_len
 );
 
+// Zero-Allocation Gameplay Controls Runtime
+float libre_controls_eval_expr(
+    const char* expr,
+    float screen_w,
+    float screen_h,
+    float width,
+    float height,
+    float margin,
+    float pref_scale,
+    float density
+);
+void libre_controls_rt_clear(void);
+int32_t libre_controls_rt_add_control(
+    int32_t kind,
+    uint32_t flags,
+    int32_t parent_drawer,
+    int32_t drawer_orient,
+    float width_px,
+    float height_px,
+    float corner_radius_pct,
+    int32_t k0,
+    int32_t k1,
+    int32_t k2,
+    int32_t k3,
+    const char* dyn_x,
+    const char* dyn_y
+);
+void libre_controls_rt_layout(
+    float screen_w,
+    float screen_h,
+    float density,
+    float margin_px,
+    float pref_button_size
+);
+int32_t libre_controls_rt_set_visibility(
+    bool controls_visible,
+    bool is_grabbing,
+    int32_t* out_actions,
+    int32_t max_actions
+);
+int32_t libre_controls_rt_on_touch(
+    int32_t pointer_id,
+    int32_t action,
+    float x,
+    float y,
+    float density,
+    int32_t* out_actions,
+    int32_t max_actions
+);
+int32_t libre_controls_rt_release_all(int32_t* out_actions, int32_t max_actions);
+int32_t libre_controls_rt_get_count(void);
+int32_t libre_controls_rt_copy_render_state(
+    float* out_floats,
+    int32_t max_floats,
+    int32_t* out_ints,
+    int32_t max_ints
+);
+
+// Fail-Closed AuthGuard Engine
+bool libre_auth_handshake(const uint8_t* nonce32, uint8_t* out_mac32);
+void libre_auth_sha256(const uint8_t* data, size_t len, uint8_t* out32);
+void libre_auth_hmac_sha256(
+    const uint8_t* key,
+    size_t key_len,
+    const uint8_t* msg,
+    size_t msg_len,
+    uint8_t* out32
+);
+bool libre_auth_init(const char* data_dir, const char* game_home);
+bool libre_auth_is_valid_username(const char* name);
+bool libre_auth_is_valid_uuid(const char* uuid);
+bool libre_auth_validate_mc_jwt(const char* token, bool check_expiry, int64_t now_sec);
+bool libre_auth_seal_account(
+    const char* profile_id,
+    const char* username,
+    const char* xuid,
+    int64_t expires_at,
+    const char* access_token,
+    const char* refresh_token,
+    char* out_hex,
+    size_t out_hex_cap
+);
+bool libre_auth_verify_account(
+    const char* profile_id,
+    const char* username,
+    const char* xuid,
+    int64_t expires_at,
+    const char* access_token,
+    const char* refresh_token,
+    const char* integrity_tag
+);
+bool libre_auth_authorize_launch(
+    const char* profile_id,
+    const char* username,
+    const char* xuid,
+    int64_t expires_at,
+    const char* access_token,
+    const char* refresh_token,
+    const char* integrity_tag,
+    int64_t now_sec
+);
+bool libre_auth_is_forbidden_jvm_arg(const char* arg, const char* data_dir, const char* game_home);
+bool libre_auth_check_vm_args(
+    const char* const* args,
+    int32_t count,
+    char* err_buf,
+    size_t err_buf_cap
+);
+bool libre_auth_is_minecraft_launch(
+    const char* main_class,
+    const char* const* app_args,
+    int32_t count
+);
+bool libre_auth_verify_launch_args(
+    const char* const* app_args,
+    int32_t count,
+    int64_t now_sec,
+    char* err_buf,
+    size_t err_buf_cap
+);
+
 #ifdef __cplusplus
 }
 #endif

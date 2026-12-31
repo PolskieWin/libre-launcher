@@ -9,7 +9,6 @@ import android.content.ContextWrapper;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -27,7 +26,6 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.AppCompatSpinner;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.fragment.app.FragmentActivity;
@@ -163,6 +161,10 @@ public class AccountSpinner extends AppCompatSpinner implements LoginListener, A
             int targetIdx = accounts.selectionIndex >= 0 && accounts.selectionIndex < accounts.accounts.size()
                     ? accounts.selectionIndex : 0;
             setSelection(targetIdx + 1);
+            Account selected = accounts.accounts.get(targetIdx);
+            if(selected != null) {
+                refreshAccount(selected);
+            }
         }
     }
 

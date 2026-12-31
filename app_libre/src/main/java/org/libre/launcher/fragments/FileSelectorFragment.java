@@ -1,7 +1,6 @@
 package org.libre.launcher.fragments;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import androidx.appcompat.app.AlertDialog;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;

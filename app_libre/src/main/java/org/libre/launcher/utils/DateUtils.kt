@@ -3,6 +3,7 @@ package org.libre.launcher.utils
 import org.libre.launcher.JVersionList
 import org.libre.launcher.RustManifestParser
 import org.libre.launcher.Tools
+import java.text.DateFormat
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -11,13 +12,32 @@ import java.util.Locale
 
 /** Utils for date-based activation of launcher compatibility workarounds. */
 object DateUtils {
+    private val isoDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
+    private val displayDateFormat = object : ThreadLocal<DateFormat>() {
+        override fun initialValue(): DateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
+    }
+
+    @JvmStatic
+    fun formatIsoDisplayDate(iso: String?): String? {
+        if (iso == null || iso.length < 10) return null
+        val day = iso.substring(0, 10)
+        return try {
+            val date = isoDateFormat.get()?.parse(day)
+            if (date == null) day else displayDateFormat.get()?.format(date) ?: day
+        } catch (_: ParseException) {
+            day
+        }
+    }
+
     @JvmStatic
     @Throws(ParseException::class)
     fun parseReleaseDate(releaseTime: String?): Date? {
         if (releaseTime == null) return null
         val tIndex = releaseTime.indexOf('T')
         val datePart = if (tIndex != -1) releaseTime.substring(0, tIndex) else releaseTime
-        return SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).parse(datePart)
+        return isoDateFormat.get()?.parse(datePart)
     }
 
     @JvmStatic

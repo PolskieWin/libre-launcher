@@ -5,23 +5,19 @@ import org.libre.launcher.modding.modpacks.api.LocalModpackImporter;
 import org.libre.launcher.progresskeeper.TaskCountListener;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.activity.result.ActivityResultLauncher;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ProgressBar;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.math.MathUtils;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -36,7 +32,6 @@ import org.libre.launcher.modding.modpacks.models.Constants;
 import org.libre.launcher.modding.modpacks.models.ModDetail;
 import org.libre.launcher.modding.modpacks.models.ModItem;
 import org.libre.launcher.modding.modpacks.models.SearchFilters;
-import org.libre.launcher.utils.profiles.VersionSelectorDialog;
 import org.libre.launcher.progresskeeper.ProgressKeeper;
 
 public class SearchModFragment extends Fragment implements ModItemAdapter.SearchResultCallback {
@@ -82,7 +77,7 @@ public class SearchModFragment extends Fragment implements ModItemAdapter.Search
     @Override
     public void onAttach(@NonNull Context context) {
         super.onAttach(context);
-        boolean disableCurseforge = !org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable();
+        boolean disableCurseforge = org.libre.launcher.prefs.LauncherPreferences.PREF_DISABLE_CURSEFORGE_API;
         String curseforgeApiKey = disableCurseforge
                 ? "" : org.libre.launcher.prefs.LauncherPreferences.resolveCurseforgeApiKey(context);
         modpackApi = new ModpackSearchApi(curseforgeApiKey, disableCurseforge, mSearchFilters);
@@ -179,14 +174,6 @@ public class SearchModFragment extends Fragment implements ModItemAdapter.Search
     }
 
     private void searchMods(String name) {
-        if (mSearchFilters.engine == Constants.ENGINE_CURSEFORGE
-                && !org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable()) {
-            mSearchProgressBar.setVisibility(View.GONE);
-            mStatusTextView.setVisibility(View.VISIBLE);
-            mStatusTextView.setTextColor(mDefaultTextColor);
-            mStatusTextView.setText(R.string.preference_curseforge_api_key_desc);
-            return;
-        }
         mSearchProgressBar.setVisibility(View.VISIBLE);
         mSearchFilters.name = name == null ? "" : name;
         mModItemAdapter.performSearchQuery(mSearchFilters);

@@ -1,7 +1,6 @@
 package org.libre.launcher.fragments;
 
 import org.libre.launcher.utils.AnimationManager;
-import static org.libre.launcher.Tools.openPath;
 import static org.libre.launcher.Tools.shareLog;
 
 import android.content.Context;
@@ -9,7 +8,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -51,7 +49,6 @@ import org.libre.launcher.utils.LauncherBackground;
 import org.libre.launcher.utils.ThemeColors;
 import org.libre.launcher.utils.WorldUtils;
 
-import java.util.List;
 import java.io.File;
 
 /**
@@ -83,6 +80,7 @@ public class MainMenuFragment extends Fragment {
     private boolean mShowOthers = true;
     /* Intercepts back when the right pane shows something above the home screen */
     private OnBackPressedCallback mRightPaneBackCallback;
+    private GradientDrawable mRightPaneOverlayBg;
 
     private final ActivityResultLauncher<String[]> mLayoutImportLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
@@ -95,6 +93,7 @@ public class MainMenuFragment extends Fragment {
             });
 
     private final FragmentManager.OnBackStackChangedListener mBackStackListener = () -> {
+        if (!isAdded() || getView() == null) return;
         mRightPaneBackCallback.setEnabled(isRightPaneActive());
         updateBottomBar();
         updatePaneBackground();
@@ -205,10 +204,12 @@ public class MainMenuFragment extends Fragment {
             if (overlay == 0) {
                 mRightPane.setBackground(null);
             } else {
-                GradientDrawable panel = new GradientDrawable();
-                panel.setColor(ColorUtils.setAlphaComponent(ThemeColors.surface(requireContext()), Math.round(overlay * 2.55f)));
-                panel.setCornerRadius(24f * getResources().getDisplayMetrics().density);
-                mRightPane.setBackground(panel);
+                if (mRightPaneOverlayBg == null) {
+                    mRightPaneOverlayBg = new GradientDrawable();
+                    mRightPaneOverlayBg.setCornerRadius(24f * getResources().getDisplayMetrics().density);
+                }
+                mRightPaneOverlayBg.setColor(ColorUtils.setAlphaComponent(ThemeColors.surface(requireContext()), Math.round(overlay * 2.55f)));
+                mRightPane.setBackground(mRightPaneOverlayBg);
             }
         }
         // The wallpaper is only as sharp as the setting says on the home screen, the other screens get it blurred

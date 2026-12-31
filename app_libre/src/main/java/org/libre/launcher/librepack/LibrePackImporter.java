@@ -12,8 +12,6 @@ import org.libre.launcher.Tools;
 import org.libre.launcher.instances.Instance;
 import org.libre.launcher.instances.Instances;
 import org.libre.launcher.utils.FileUtils;
-import org.libre.launcher.utils.JSONUtils;
-import org.libre.launcher.utils.ZipUtils;
 
 import org.apache.commons.io.IOUtils;
 

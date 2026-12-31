@@ -11,7 +11,6 @@ import androidx.preference.SwitchPreferenceCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.libre.launcher.R
 import org.libre.launcher.Tools
-import org.libre.launcher.game.renderer.impl.MesaRenderSpec
 import org.libre.launcher.prefs.CustomSeekBarPreference
 import org.libre.launcher.prefs.LauncherPreferences
 import kotlinx.coroutines.Dispatchers
@@ -34,27 +33,13 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
             LauncherPreferences.PREF_KEY_LM_BACKEND,
             ListPreference::class.java
         )
-        val mesaAvailable = hasMesa()
-        val backendEntries = mutableListOf(getString(R.string.lm_backend_auto))
-        val backendValues = mutableListOf("auto")
-        if (mesaAvailable) {
-            backendEntries.add(getString(R.string.lm_backend_zink))
-            backendValues.add("zink")
-        }
-        backendEntries.add(getString(R.string.lm_backend_mobileglues))
-        backendValues.add("mobileglues")
-        if (mesaAvailable) {
-            backendEntries.add(getString(R.string.lm_backend_libregl))
-            backendValues.add("libregl")
-        }
-        backendPref.entries = backendEntries.toTypedArray()
-        backendPref.entryValues = backendValues.toTypedArray()
-        if (!mesaAvailable && (LauncherPreferences.PREF_LM_BACKEND == "zink" || LauncherPreferences.PREF_LM_BACKEND == "libregl")) {
-            LauncherPreferences.PREF_LM_BACKEND = "auto"
-            LauncherPreferences.DEFAULT_PREF?.edit()
-                ?.putString(LauncherPreferences.PREF_KEY_LM_BACKEND, "auto")
-                ?.apply()
-        }
+        backendPref.entries = arrayOf(
+            getString(R.string.lm_backend_auto),
+            getString(R.string.lm_backend_zink),
+            getString(R.string.lm_backend_mobileglues),
+            getString(R.string.lm_backend_libregl),
+        )
+        backendPref.entryValues = arrayOf("auto", "zink", "mobileglues", "libregl")
 
         val glVersionPref = requirePreference(
             LauncherPreferences.PREF_KEY_LM_GL_VERSION,
@@ -103,16 +88,7 @@ class LibreMobileSettingsFragment : LauncherPreferenceFragment() {
         }
     }
 
-    private fun hasMesa(): Boolean =
-        MesaRenderSpec.hasMesaInstalled(context)
-
     private fun syncFromPreferences() {
-        if (!hasMesa() && (LauncherPreferences.PREF_LM_BACKEND == "zink" || LauncherPreferences.PREF_LM_BACKEND == "libregl")) {
-            LauncherPreferences.PREF_LM_BACKEND = "auto"
-            LauncherPreferences.DEFAULT_PREF?.edit()
-                ?.putString(LauncherPreferences.PREF_KEY_LM_BACKEND, "auto")
-                ?.apply()
-        }
         findPreference<SwitchPreferenceCompat>(LauncherPreferences.PREF_KEY_LM_FORCE_BACKEND)?.isChecked =
             LauncherPreferences.PREF_LM_FORCE_BACKEND
         findPreference<ListPreference>(LauncherPreferences.PREF_KEY_LM_BACKEND)?.value =

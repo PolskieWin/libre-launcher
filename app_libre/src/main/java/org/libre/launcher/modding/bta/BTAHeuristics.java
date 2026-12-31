@@ -58,6 +58,19 @@ public class BTAHeuristics {
         int detectCount = 0;
         updateDetectionProgress(detectCount);
 
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String raw = org.libre.launcher.RustManifestParser.detectBtaHeuristicsJson(jarFile.getAbsolutePath());
+                com.google.gson.JsonObject obj = com.google.gson.JsonParser.parseString(raw).getAsJsonObject();
+                String lwjgl = obj.has("lwjglVersion") && !obj.get("lwjglVersion").isJsonNull()
+                        ? obj.get("lwjglVersion").getAsString() : null;
+                int runtimeMajor = obj.has("runtimeMajorVersion") && !obj.get("runtimeMajorVersion").isJsonNull()
+                        ? obj.get("runtimeMajorVersion").getAsInt() : 0;
+                updateDetectionProgress(TOTAL_HEURISTICS);
+                return new BTAHeuristics(lwjgl, runtimeMajor);
+            } catch (Throwable ignored) {}
+        }
+
         try(ZipInputStream zipInputStream = new ZipInputStream(new FileInputStream(jarFile))) {
             String lwjglVersion = null;
             int runtimeMajorVersion = 0;

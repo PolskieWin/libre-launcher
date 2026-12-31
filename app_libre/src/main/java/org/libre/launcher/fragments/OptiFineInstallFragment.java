@@ -52,12 +52,11 @@ public class OptiFineInstallFragment extends ModVersionListFragment<OptiFineUtil
                 instance.installer = instanceInstaller;
                 instance.sharedData = true;
             }, "OptiFine");
+            ProgressLayout.clearProgress(ProgressLayout.INSTALL_MODPACK);
             instanceInstaller.start();
             listenerProxy.onDownloadFinished(null);
         }catch (Exception e) {
             listenerProxy.onDownloadError(e);
-        } finally {
-            ProgressLayout.clearProgress(ProgressLayout.INSTALL_MODPACK);
         }
     }
 

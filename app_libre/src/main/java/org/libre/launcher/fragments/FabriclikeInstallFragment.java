@@ -121,12 +121,7 @@ public abstract class FabriclikeInstallFragment extends Fragment implements Modl
             }, versionId);
             getListenerProxy().onDownloadFinished(null);
         }catch (IOException e) {
-            ModloaderListenerProxy proxy = getListenerProxy();
-            if (proxy != null) {
-                proxy.onDownloadError(e);
-            } else {
-                Tools.showErrorRemote(e);
-            }
+            Tools.showErrorRemote(e);
         }
     }
 

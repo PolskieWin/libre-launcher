@@ -10,9 +10,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Native-backed fail-closed authentication guard.
+ * Rust-backed fail-closed authentication guard (liblibre_controls.so + libmojort.so).
  * Enforces official Microsoft OAuth JWT structure, per-install HMAC-SHA256 account sealing,
- * and single-use launch authorization tickets verified inside libmojort.so before JVM creation.
+ * and keyed single-use launch authorization tickets verified via an anti-stub handshake
+ * inside libmojort.so before JVM creation.
  */
 public final class AuthGuard {
     private static final boolean sNativeLoaded;
@@ -21,6 +22,7 @@ public final class AuthGuard {
     static {
         boolean loaded;
         try {
+            System.loadLibrary("libre_controls");
             System.loadLibrary("mojort");
             loaded = true;
         } catch (Throwable t) {

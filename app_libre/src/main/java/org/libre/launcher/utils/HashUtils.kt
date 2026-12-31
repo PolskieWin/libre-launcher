@@ -1,8 +1,6 @@
 package org.libre.launcher.utils
 
 import android.util.Base64
-import org.apache.commons.codec.DecoderException
-import org.apache.commons.codec.binary.Hex
 import org.libre.launcher.RustManifestParser
 import java.io.File
 import java.io.FileInputStream
@@ -67,11 +65,11 @@ object HashUtils {
         }
         return try {
             val digest = MessageDigest.getInstance(algo)
-            val wantedBytes = Hex.decodeHex(sourceSHA.toCharArray())
+            val wantedBytes = decodeHex(sourceSHA)
             fileHash(digest, f).contentEquals(wantedBytes)
         } catch (e: NoSuchAlgorithmException) {
             throw RuntimeException("$algo digest missing!", e)
-        } catch (_: DecoderException) {
+        } catch (_: IllegalArgumentException) {
             throw IOException("Bad $algo hash: $sourceSHA for file ${f.name}")
         }
     }
@@ -111,6 +109,38 @@ object HashUtils {
                 digest.update(buffer, 0, read)
             }
         }
-        return Hex.encodeHexString(digest.digest())
+        return encodeHex(digest.digest())
+    }
+
+    private fun decodeHex(hex: String): ByteArray {
+        val len = hex.length
+        if (len % 2 != 0) throw IllegalArgumentException("Odd hex length")
+        val out = ByteArray(len / 2)
+        var i = 0
+        while (i < len) {
+            val hi = hexDigit(hex[i])
+            val lo = hexDigit(hex[i + 1])
+            out[i / 2] = ((hi shl 4) or lo).toByte()
+            i += 2
+        }
+        return out
+    }
+
+    private fun hexDigit(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> throw IllegalArgumentException("Invalid hex char: $c")
+    }
+
+    private fun encodeHex(bytes: ByteArray): String {
+        val digits = "0123456789abcdef"
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xff
+            chars[i * 2] = digits[v ushr 4]
+            chars[i * 2 + 1] = digits[v and 0x0f]
+        }
+        return String(chars)
     }
 }

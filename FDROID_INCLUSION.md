@@ -18,7 +18,7 @@ To comply strictly with official F-Droid inclusion policies and automated builde
 | **Fastlane Metadata Structure** | Compliant | Standard Fastlane structure generated at `fastlane/metadata/android/en-US/` with `title.txt`, `short_description.txt`, `full_description.txt`, and 512x512 `icon.png`. |
 | **Static F-Droid-Safe Versioning** | Compliant | Static `versionCode` (strictly increasing integer) and `versionName` (`X.YY`) in `app_libre/build.gradle`, bumped atomically via `./bump.sh` together with `metadata/org.libre.launcher.yml` for `UpdateCheckMode: Tags ^v[0-9.]+$`. |
 | **Reproducible No-Runtime Flavor** | Compliant | `noruntime` flavor (`assembleNoruntimeRelease`, `arm64-v8a`) does not trigger arbitrary zip downloads during Gradle build execution. |
-| **Source-Built Native Libraries** | Compliant | All in-tree native libs (`libfreetype.so`, `libmojoexec.so`, `libglfw.so`, `libSDL3.so`, `libmojort.so`, `libshaderc.so`, `libutxent_shim.so`), all 4 Rust crates (`libre_controls`, `libre-downloader`, `libre-extractor`, `libre-replay` via Rust `1.88.0`), and all external deps (`libmobileglues.so`, `libltw.so`, `libgl4es_114.so`, `libopenal.so`, `cacio-tta.jar`) compile offline from source submodules via [`PolskieWin/libre-fdroid-deps`](https://github.com/PolskieWin/libre-fdroid-deps) with zero precompiled blobs. Mesa and ANGLE are intentionally excluded from F-Droid source builds due to VM build limits and Chromium `depot_tools` dependencies. |
+| **Source-Built Native Libraries** | Compliant | Native components (`libfreetype.so`, `libGLMojo.so`, `libremobile`, `libre_controls`) compile directly from source submodules without precompiled blobs. |
 
 ---
 

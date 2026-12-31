@@ -26,35 +26,24 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import org.libre.launcher.LibreApplication;
 import org.libre.launcher.R;
 import org.libre.launcher.modding.modpacks.api.ApiHandler;
-import org.libre.launcher.modding.modpacks.imagecache.ImageReceiver;
 import org.libre.launcher.modding.modpacks.imagecache.ModIconCache;
 import org.libre.launcher.modding.modpacks.models.ContentType;
 import org.libre.launcher.utils.DownloadUtils;
 import org.libre.launcher.utils.Murmur2;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.lang.ref.WeakReference;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapter.ModViewHolder> {
 
@@ -121,6 +110,7 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
     // Giving update checks their own small pool keeps them from blocking icon
     // loading (or anything else routed through sExecutorService) while they run.
     private static final ExecutorService sUpdateCheckExecutor = Executors.newFixedThreadPool(3);
+    private static final ApiHandler sModrinthApi = new ApiHandler(MODRINTH_API);
 
     /** Kept for any callers still constructing a mods-only adapter directly. */
     public InstalledModAdapter(Context context, File modsDir, EmptyStateListener listener) {
@@ -130,7 +120,7 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
     public InstalledModAdapter(Context context, File contentDir, ContentType contentType, EmptyStateListener listener) {
         mContext = context.getApplicationContext();
         mContentType = contentType;
-        mCurseforgeApiKey = !org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable()
+        mCurseforgeApiKey = org.libre.launcher.prefs.LauncherPreferences.PREF_DISABLE_CURSEFORGE_API
                 ? null : org.libre.launcher.prefs.LauncherPreferences.resolveCurseforgeApiKey(context);
         mEmptyListener = listener;
         if (contentDir != null && contentDir.isDirectory()) {
@@ -223,10 +213,11 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
                 } finally {
                     boolean finalUpdateFound = updateFound;
                     mMainHandler.post(() -> {
-                        // Only rebind this row if it actually changed — avoids
-                        // rebinding every mod's row (and its icon) for checks
-                        // that found nothing.
-                        if (finalUpdateFound && index < mMods.size()) notifyItemChanged(index);
+                        // Look up current index in case rows were added/removed during the check.
+                        if (finalUpdateFound) {
+                            int curIdx = mMods.indexOf(entry);
+                            if (curIdx >= 0) notifyItemChanged(curIdx);
+                        }
                         done[0]++;
                         if (done[0] >= total) onComplete.run();
                     });
@@ -240,7 +231,7 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
         String sha1 = sha1Hex(entry.file);
         if (sha1 == null) return;
 
-        ApiHandler api = new ApiHandler(MODRINTH_API);
+        ApiHandler api = sModrinthApi;
 
         // 2. Look up which project+version this file belongs to
         //    GET /version_file/{hash}?algorithm=sha1
@@ -482,7 +473,7 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
                 try {
                     String sha1 = sha1Hex(entry.file);
                     Log.d(TAG, "Switch-version: hashing " + entry.file.getName() + " -> " + sha1);
-                    ApiHandler api = new ApiHandler(MODRINTH_API);
+                    ApiHandler api = sModrinthApi;
                     String projectId = null;
                     String currentVersionId = null;
 
@@ -1173,23 +1164,14 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
     @Nullable
     private static Bitmap extractModIcon(File jarFile) {
         if (jarFile == null || !jarFile.isFile()) return null;
-        try (ZipFile zip = new ZipFile(jarFile)) {
-            String metaJson = org.libre.launcher.RustManifestParser.extractModMetaJson(jarFile.getAbsolutePath());
-            if (metaJson != null && !metaJson.isEmpty()) {
-                JsonObject obj = JsonParser.parseString(metaJson).getAsJsonObject();
-                if (obj.has("iconPath") && !obj.get("iconPath").isJsonNull()) {
-                    Bitmap bmp = loadEntryAsBitmap(zip, obj.get("iconPath").getAsString());
-                    if (bmp != null) return bmp;
-                }
-            }
-            for (String fallback : new String[]{"pack.png", "icon.png", "logo.png"}) {
-                Bitmap bmp = loadEntryAsBitmap(zip, fallback);
-                if (bmp != null) return bmp;
-            }
+        try {
+            byte[] bytes = org.libre.launcher.RustManifestParser.extractModIconBytes(jarFile.getAbsolutePath());
+            if (bytes == null || bytes.length == 0) return null;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
         } catch (Exception e) {
-            Log.w(TAG, "Failed to open JAR: " + jarFile.getName() + " — " + e.getMessage());
+            Log.w(TAG, "Failed to extract icon from JAR: " + jarFile.getName() + " — " + e.getMessage());
+            return null;
         }
-        return null;
     }
 
     @Nullable
@@ -1205,27 +1187,6 @@ public class InstalledModAdapter extends RecyclerView.Adapter<InstalledModAdapte
             }
         } catch (Exception ignored) {}
         return null;
-    }
-
-    @Nullable
-    private static Bitmap loadEntryAsBitmap(ZipFile zip, String entryPath) {
-        ZipEntry entry = zip.getEntry(entryPath);
-        if (entry == null) {
-            String lower = entryPath.toLowerCase();
-            Enumeration<? extends ZipEntry> entries = zip.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry e = entries.nextElement();
-                if (e.getName().toLowerCase().equals(lower)) { entry = e; break; }
-            }
-        }
-        if (entry == null) return null;
-        try (InputStream is = zip.getInputStream(entry)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192]; int read;
-            while ((read = is.read(buf)) != -1) baos.write(buf, 0, read);
-            byte[] bytes = baos.toByteArray();
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-        } catch (Exception e) { return null; }
     }
 
 }

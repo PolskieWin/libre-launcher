@@ -3,8 +3,6 @@ package org.libre.launcher.modding.modpacks.api;
 import android.util.ArrayMap;
 import android.util.Log;
 
-import com.google.gson.Gson;
-
 import org.libre.launcher.Tools;
 
 import java.io.IOException;
@@ -18,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.zip.GZIPInputStream;
 
 @SuppressWarnings("unused")
 public class ApiHandler {
@@ -60,22 +59,30 @@ public class ApiHandler {
         return getRaw(null, url);
     }
 
+    private static InputStream openResponseStream(HttpURLConnection conn) throws IOException {
+        InputStream raw = conn.getInputStream();
+        if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+            return new GZIPInputStream(raw);
+        }
+        return raw;
+    }
+
     public static String getRaw(Map<String, String> headers, String url) {
-        Log.d("ApiHandler", url);
+        HttpURLConnection conn = null;
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("User-Agent", USER_AGENT);
+            conn.setRequestProperty("Accept-Encoding", "gzip");
             addHeaders(conn, headers);
-            InputStream inputStream = conn.getInputStream();
-            String data = Tools.read(inputStream);
-            Log.d(ApiHandler.class.toString(), data);
-            inputStream.close();
-            conn.disconnect();
-            return data;
+            try (InputStream inputStream = openResponseStream(conn)) {
+                return Tools.read(inputStream);
+            }
         } catch (IOException e) {
-            e.printStackTrace();
+            Log.w("ApiHandler", "GET " + url + " failed: " + e.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
         }
         return null;
     }
@@ -85,30 +92,31 @@ public class ApiHandler {
     }
 
     public static String postRaw(Map<String, String> headers, String url, String body) {
+        HttpURLConnection conn = null;
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Accept-Encoding", "gzip");
             conn.setRequestProperty("User-Agent", USER_AGENT);
             addHeaders(conn, headers);
             conn.setDoOutput(true);
 
-            OutputStream outputStream = conn.getOutputStream();
-            byte[] input = body.getBytes(StandardCharsets.UTF_8);
-            outputStream.write(input, 0, input.length);
-            outputStream.close();
+            try (OutputStream outputStream = conn.getOutputStream()) {
+                byte[] input = body.getBytes(StandardCharsets.UTF_8);
+                outputStream.write(input, 0, input.length);
+            }
 
-            InputStream inputStream = conn.getInputStream();
-            String data = Tools.read(inputStream);
-            inputStream.close();
-
-            conn.disconnect();
-            return data;
+            try (InputStream inputStream = openResponseStream(conn)) {
+                return Tools.read(inputStream);
+            }
         } catch (IOException e) {
             Log.w("ApiHandler", "POST " + url + " failed: " + e.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
         }
         return null;
     }
@@ -149,7 +157,8 @@ public class ApiHandler {
     }
 
     public static <T> T getFullUrl(Map<String, String> headers, String url, Class<T> tClass) {
-        return new Gson().fromJson(getRaw(headers, url), tClass);
+        String raw = getRaw(headers, url);
+        return raw == null ? null : Tools.GLOBAL_GSON.fromJson(raw, tClass);
     }
 
     public static <T> T getFullUrl(Map<String, String> headers, String url, HashMap<String, Object> query, Class<T> tClass) {
@@ -157,11 +166,13 @@ public class ApiHandler {
     }
 
     public static <T> T postFullUrl(Map<String, String> headers, String url, T body, Class<T> tClass) {
-        return new Gson().fromJson(postRaw(headers, url, body.toString()), tClass);
+        String raw = postRaw(headers, url, body.toString());
+        return raw == null ? null : Tools.GLOBAL_GSON.fromJson(raw, tClass);
     }
 
     public static <T> T postFullUrl(Map<String, String> headers, String url, HashMap<String, Object> query, T body, Class<T> tClass) {
-        return new Gson().fromJson(postRaw(headers, url + parseQueries(query), body.toString()), tClass);
+        String raw = postRaw(headers, url + parseQueries(query), body.toString());
+        return raw == null ? null : Tools.GLOBAL_GSON.fromJson(raw, tClass);
     }
 
     private static String urlEncodeUTF8(String input) {

@@ -6,6 +6,20 @@ For long-term milestones, see [ROADMAP.md](ROADMAP.md). For full release APKs an
 
 ---
 
+## [v4.50](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.50) — 2026-12-31
+
+### Added & Improved
+- **Zero-Allocation Rust Play-Mode Controls & Unified Coordinate Space**: Rewrote play-mode touch controls in Rust (`liblibre_controls.so` + `RustControlsOverlayView`), raised the expression buffer from `256 B` to `1024 B`, unified editor and gameplay on `ControlCoordinateSpace` (normalized `0.0–1.0` ratios against the usable rect after `DisplayCutout`/system-bar insets, one-shot scale normalization, and atomic `fsync` saves), clipped gameplay labels to button bounds with missing-fill fallback, and shrank the joystick inner knob to `0.22×` clamped cleanly inside the ring.
+- **Compact Lockable Telemetry Bar**: Moved `TelemetryOverlayView` into a dedicated sibling `hud_overlay_container` outside the controls canvas so exiting edit mode cannot hide or reset it, shrunk the pill to tight `wrap_content` sizing with zero filler space, cleared top-left `DEBUG` by default, added normalized drag position persistence (`PillDrag`), and added ~500 ms hold-to-lock/unlock with a padlock icon, border emphasis, haptics, toast, and persisted state.
+- **Parallel Rust Backends, Rust AuthGuard & Kotlin Widgets**: Ported startup, mod, hash, LibrePack, MultiRT, Vulkan, BTA, loader, cape, and filesystem hotspots to parallel Rust, rewrote the `AuthGuard` core in Rust with a fail-closed anti-stub handshake, migrated 24 custom widgets to Kotlin, lowered the minimum resolution seekbar to 25%, and pruned dead code and unused dependencies (`exp4j`, `controlwear`).
+- **LibreGL Fast Path & Touch Alignment**: Wired the thread-local LibreGL fast path, fixed viewport/FSR1 touch offset, and offloaded heavy paths to the GPU.
+
+### Fixed
+- **HUD & Controls Overlap / Bare Text**: Fixed `INV`/`GUI` and `HITBOX`/`EMOTE` drift after saving/exiting the controls editor, stopped stale views from surviving reloads via direct reverse removal in `ControlLayout`, and guarded against zero-alpha/collapsed controls rendering bare text in gameplay.
+- **File Explorer Extraction Toast**: Fixed archive extraction completion toast resource in `FileExplorerFragment`.
+
+---
+
 ## [v4.40](https://github.com/PolskieWin/libre-launcher/releases/tag/v4.40) — 2026-12-25
 
 ### Security & Added

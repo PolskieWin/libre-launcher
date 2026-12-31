@@ -5,6 +5,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
+import org.libre.launcher.input.ControlCoordinateSpace;
 import org.libre.launcher.input.ControlData;
 import org.libre.launcher.input.ControlDrawerData;
 import org.libre.launcher.input.ControlLayout;
@@ -60,7 +61,8 @@ public class ControlDrawer extends ControlButton {
     private void alignButtons(){
         if(buttons == null) return;
         if(drawerData.orientation == ControlDrawerData.Orientation.FREE) return;
-        int margin = (int) ControlInterface.getMarginDistance();
+        if(parentLayout == null || parentLayout.getWidth() <= 0 || getWidth() <= 0) return;
+        float margin = ControlCoordinateSpace.getMarginPx();
 
         for(int i = 0; i < buttons.size(); ++i){
             switch (drawerData.orientation){

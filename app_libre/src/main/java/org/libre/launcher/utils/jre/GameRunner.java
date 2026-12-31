@@ -11,17 +11,13 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import org.libre.launcher.Architecture;
 import org.libre.launcher.JVersionList;
-import org.libre.launcher.Logger;
 import org.libre.launcher.Tools;
 import org.libre.launcher.authenticator.accounts.Account;
 import org.libre.launcher.authenticator.AuthGuard;
-import org.libre.launcher.authenticator.AuthType;
 import org.libre.launcher.authenticator.impl.MicrosoftBackgroundLogin;
 import org.libre.launcher.game.renderer.def.Renderers;
-import org.libre.launcher.game.renderer.extra.GLESProvider;
 import org.libre.launcher.game.renderer.impl.GLESRenderSpec;
 import org.libre.launcher.instances.Instance;
-import org.libre.launcher.utils.DownloadUtils;
 import org.libre.launcher.utils.lifecycle.LifecycleAwareAlertDialog;
 import org.libre.launcher.multirt.MultiRTUtils;
 import org.libre.launcher.multirt.Runtime;
@@ -143,15 +139,8 @@ public class GameRunner {
      * @return whether the GPU is affected by the Large Thin Wrapper render distance issue on vanilla
      */
 
-    private static boolean affectedByRenderDistanceIssue(JVersionList.Version version, Context context) throws ParseException {
-        GLESProvider provider = GLESProvider.getGlesProvider(
-                context,
-                LauncherPreferences.PREF_USE_ANGLE,
-                LauncherPreferences.PREF_USE_SYSTEM_ANGLE);
-        if (provider instanceof GLESProvider.ExternalAngleProvider
-                || provider instanceof GLESProvider.SystemAngleProvider) {
-            return false;
-        }
+    private static boolean affectedByRenderDistanceIssue(JVersionList.Version version) throws ParseException {
+        if(LauncherPreferences.PREF_USE_ANGLE || LauncherPreferences.PREF_USE_SYSTEM_ANGLE) return false;
         String id = version != null && version.id != null ? version.id.toLowerCase() : "";
         if (id.startsWith("26.") || id.startsWith("26w") || id.contains("26.4") || id.startsWith("25.") || id.startsWith("25w")) return false;
         GpuUtils.GLInfo info = GpuUtils.getGlInfo();
@@ -163,8 +152,8 @@ public class GameRunner {
                 DateUtils.dateBefore(origDate, 2025, 2, 25);
     }
 
-    private static boolean checkRenderDistance(JVersionList.Version version, File gamedir, Context context) throws ParseException {
-        if(!affectedByRenderDistanceIssue(version, context)) return false;
+    private static boolean checkRenderDistance(JVersionList.Version version, File gamedir) throws ParseException {
+        if(!affectedByRenderDistanceIssue(version)) return false;
         if(hasSodium(gamedir) || hasVulkanMod(gamedir)) return false;
         try {
             MCOptionUtils.load();
@@ -320,11 +309,8 @@ public class GameRunner {
             boolean strippedMode = org.libre.launcher.prefs.LauncherPreferences.isStrippedMode();
             // Switch renderer to GL4ES when running a compat context version on LTW (full build only; GL4ES removed in stripped)
             if(!strippedMode && !hasVm && isCompatContext(versionInfo) && !hasAngelica(gamedir) && renderer instanceof GLESRenderSpec.LTWRenderSpec) {
-                RenderSpec gl4es = GameRenderer.getKnownRenderer(Renderers.GL4ES_RENDERER);
-                if (gl4es != null && gl4es.compatibleDevice(activity)) {
-                    switchRendererIfSupported(true, gl4es, gameRenderer, instance, activity, 0);
-                    renderer = gameRenderer.getCurrentRenderer();
-                }
+                switchRendererIfSupported(true, GameRenderer.getKnownRenderer(Renderers.GL4ES_RENDERER), gameRenderer, instance, activity, 0);
+                renderer = gameRenderer.getCurrentRenderer();
             }
 
             boolean isGl4es = renderer instanceof GLESRenderSpec.GL4ESRenderSpec;
@@ -400,7 +386,7 @@ public class GameRunner {
 
         boolean isLtw = renderer instanceof GLESRenderSpec.LTWRenderSpec;
 
-        if(isLtw && checkRenderDistance(versionInfo, gamedir, activity)) {
+        if(isLtw && checkRenderDistance(versionInfo, gamedir)) {
             if(showDialog(activity, R.string.ltw_render_distance_warning_msg)) return;
             // If the code goes here, it means that the user clicked "OK". Fix the render distance.
             try {
@@ -426,11 +412,8 @@ public class GameRunner {
             if (id.startsWith("neoforge-")) {
                 inherits = ForgelikeUtils.getMcVersionForNeoVersion(id.substring("neoforge-".length())).toLowerCase();
             }
-            if (id.startsWith("26.") || id.startsWith("26w") || id.contains("26.4")
-                    || inherits.startsWith("26.") || inherits.startsWith("26w") || inherits.contains("26.4")) {
-                requiredJavaVersion = 25;
-            } else if (id.startsWith("25.") || id.startsWith("25w") || id.startsWith("24.") || id.startsWith("24w") || id.startsWith("1.21") || id.startsWith("1.20.5") || id.startsWith("1.20.6")
-                    || inherits.startsWith("25.") || inherits.startsWith("25w") || inherits.startsWith("24.") || inherits.startsWith("24w") || inherits.startsWith("1.21") || inherits.startsWith("1.20.5") || inherits.startsWith("1.20.6")) {
+            if (id.startsWith("26.") || id.startsWith("26w") || id.contains("26.4") || id.startsWith("25.") || id.startsWith("25w") || id.startsWith("24.") || id.startsWith("24w") || id.startsWith("1.21") || id.startsWith("1.20.5") || id.startsWith("1.20.6")
+                    || inherits.startsWith("26.") || inherits.startsWith("26w") || inherits.contains("26.4") || inherits.startsWith("25.") || inherits.startsWith("25w") || inherits.startsWith("24.") || inherits.startsWith("24w") || inherits.startsWith("1.21") || inherits.startsWith("1.20.5") || inherits.startsWith("1.20.6")) {
                 requiredJavaVersion = 21;
             } else if (id.startsWith("1.18") || id.startsWith("1.19") || id.startsWith("1.20") || inherits.startsWith("1.18") || inherits.startsWith("1.19") || inherits.startsWith("1.20")) {
                 requiredJavaVersion = 17;
@@ -439,28 +422,7 @@ public class GameRunner {
             }
         }
 
-        Runtime runtime;
-        try {
-            runtime = MultiRTUtils.forceReread(pickRuntime(instance, requiredJavaVersion));
-        } catch (VMLoadException e) {
-            LifecycleAwareAlertDialog.DialogCreator dialogCreator = (dialog, builder) ->
-                    builder.setMessage(e.toString(activity)).setPositiveButton(android.R.string.ok, (d, w) -> {});
-            LifecycleAwareAlertDialog.haltOnDialog(activity.getLifecycle(), activity, dialogCreator);
-            return;
-        }
-
-        // Re-check token validity after any blocking dialogs before building launchArgs
-        if (!AuthGuard.validateJwt(account.accessToken, true)) {
-            if (account.refreshToken != null && !account.refreshToken.equals("0") && !account.refreshToken.trim().isEmpty()) {
-                try {
-                    MicrosoftBackgroundLogin.refreshAccountBlocking(account);
-                } catch (Exception e) {
-                    throw new IllegalStateException("Microsoft session expired or Minecraft ownership could not be verified: " + e.getMessage(), e);
-                }
-            } else {
-                throw new IllegalStateException("Microsoft session expired. Please sign in again.");
-            }
-        }
+        Runtime runtime = MultiRTUtils.forceReread(pickRuntime(instance, requiredJavaVersion));
 
         // Pre-process specific files
         disableSplash(gamedir);
@@ -629,19 +591,11 @@ public class GameRunner {
         }
 
         // Attach LibreLibPatcher when bundled in app data directory
-        RenderSpec activeRenderer = gameRenderer.getCurrentRenderer();
         java.io.File patcherJar = new java.io.File(Tools.DIR_DATA, "libre-lib-patcher.jar");
         if (patcherJar.exists()) {
             javaArgList.add("-javaagent:" + patcherJar.getAbsolutePath());
-            if (activeRenderer != null && Renderers.LIBRE_MOBILE_RENDERER.equals(activeRenderer.tag())) {
-                String effectiveBackend = System.getenv("LIBREMOBILE_BACKEND");
-                if (effectiveBackend == null || effectiveBackend.trim().isEmpty()) {
-                    effectiveBackend = LauncherPreferences.PREF_LM_BACKEND;
-                }
-                if (effectiveBackend == null || effectiveBackend.trim().isEmpty()) {
-                    effectiveBackend = "auto";
-                }
-                javaArgList.add("-Dlibre.backend=" + effectiveBackend.trim());
+            if (renderer != null && Renderers.LIBRE_MOBILE_RENDERER.equals(renderer.tag())) {
+                javaArgList.add("-Dlibre.backend=libregl");
             }
         }
 
@@ -1130,7 +1084,7 @@ public class GameRunner {
         return strList;
     }
 
-    public static @NonNull String pickRuntime(Instance instance, int targetJavaVersion) throws VMLoadException {
+    public static @NonNull String pickRuntime(Instance instance, int targetJavaVersion) {
         String runtime = Tools.getSelectedRuntime(instance);
         String profileRuntime = instance.selectedRuntime;
         Runtime pickedRuntime = runtime != null ? MultiRTUtils.read(runtime) : null;
@@ -1141,7 +1095,7 @@ public class GameRunner {
                 if (fallback != null) {
                     preferredRuntime = fallback.name;
                 } else {
-                    throw new VMLoadException("Failed to autopick runtime!", 0, -1);
+                    throw new RuntimeException("Failed to autopick runtime!");
                 }
             }
             if(profileRuntime != null) {

@@ -3,7 +3,6 @@ package org.libre.launcher.fragments;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -13,7 +12,6 @@ import com.kdt.mcgui.ProgressLayout;
 
 import org.libre.launcher.R;
 import org.libre.launcher.Tools;
-import org.libre.launcher.progresskeeper.ProgressKeeper;
 
 public class SelectAuthFragment extends Fragment {
     public static final String TAG = "AUTH_SELECT_FRAGMENT";

@@ -66,6 +66,14 @@
 		</org.libre.launcher.input.ControlLayout>
 
 		<FrameLayout
+			android:id="@+id/hud_overlay_container"
+			android:layout_width="match_parent"
+			android:layout_height="match_parent"
+			android:elevation="16dp"
+			android:clickable="false"
+			android:focusable="false" />
+
+		<FrameLayout
 			android:id="@+id/main_loading_screen"
 			android:layout_width="match_parent"
 			android:layout_height="match_parent"

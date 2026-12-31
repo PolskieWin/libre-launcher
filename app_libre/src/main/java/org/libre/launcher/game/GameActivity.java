@@ -1,6 +1,5 @@
 package org.libre.launcher.game;
 
-
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import static org.libre.launcher.Tools.dialogForceClose;
 import static org.libre.launcher.game.platform.Platform.PLATFORM;
@@ -58,12 +57,10 @@ import org.libre.launcher.telemetry.HibernateAfkManager;
 import org.libre.launcher.BaseActivity;
 import org.libre.launcher.CallbackBridge;
 import org.libre.launcher.game.renderer.GameRenderer;
-import org.libre.launcher.utils.GpuUtils;
 import org.libre.launcher.utils.KeycodeUtils;
 import org.libre.launcher.Logger;
 import org.libre.launcher.Tools;
 import org.libre.launcher.authenticator.AuthGuard;
-import org.libre.launcher.authenticator.AuthType;
 import org.libre.launcher.authenticator.accounts.Accounts;
 import org.libre.launcher.input.ControlButtonMenuListener;
 import org.libre.launcher.input.ControlData;
@@ -132,6 +129,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
     private TelemetryOverlayView mTelemetryOverlayView;
     private HibernateAfkManager mHibernateAfkManager;
     private ReplayBufferUi mReplayBufferUi;
+    private boolean mControlsInitialized = false;
+    private String mActiveControlsPath = null;
+    private boolean mControlsVisibleBeforeEditor = true;
 
     private final Handler mPlayTimeHandler = new Handler(Looper.getMainLooper());
     private final Runnable mPlayTimeFlushRunnable = new Runnable() {
@@ -188,8 +188,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             org.libre.launcher.GpuRendererPicker.applyMobileGluesMaliSafety(this);
         }
 
-        boolean hasVulkanMod = GameRunner.hasVulkanMod(instance.getGameDirectory())
-                || org.libre.launcher.game.renderer.impl.LibreMobileRenderSpec.isPreferredVulkanBackend(instance.getGameDirectory());
+        boolean hasVulkanMod = GameRunner.hasVulkanMod(instance.getGameDirectory());
         String launchDriver = instance.getLaunchDriver();
         boolean explicitCustomDriver = launchDriver != null && !launchDriver.isEmpty()
                 && !"builtin".equalsIgnoreCase(launchDriver);
@@ -199,9 +198,6 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             mGameRenderer.clearCustomVulkanDriver();
         }
         if (hasVulkanMod && System.getenv("LIBRE_CUSTOM_VULKAN_DRIVER") != null) {
-            if (mGameRenderer != null && mGameRenderer.getCurrentRenderer() != null) {
-                GameRenderer.setRendererLibraryPath(Tools.NATIVE_LIB_DIR, mGameRenderer.getCurrentRenderer().librarySearchPath());
-            }
             git.artdeell.mojoexec.MojoExec.preloadVulkan();
         }
 
@@ -210,11 +206,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
 
         Intent gameServiceIntent = new Intent(this, GameService.class);
         // Start the service a bit early
-        try {
-            ContextCompat.startForegroundService(this, gameServiceIntent);
-        } catch (IllegalStateException | SecurityException e) {
-            Log.w("GameActivity", "Failed to start foreground GameService", e);
-        }
+        ContextCompat.startForegroundService(this, gameServiceIntent);
         initLayout(R.layout.activity_basemain);
 
         Platform.initialize(this, launcherGLView);
@@ -312,9 +304,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
                 R.layout.item_drawer_menu, getResources().getStringArray(R.array.menu_customcontrol));
         ingameControlsEditorListener = (parent, view, position, id) -> {
             switch(position) {
-                case 0: mControlLayout.addControlButton(new ControlData("New")); break;
-                case 1: mControlLayout.addDrawer(new ControlDrawerData()); break;
-                case 2: mControlLayout.addJoystickButton(new ControlJoystickData()); break;
+                case 0: mControlLayout.addNewControlButton(new ControlData("New")); break;
+                case 1: mControlLayout.addNewDrawer(new ControlDrawerData()); break;
+                case 2: mControlLayout.addNewJoystickButton(new ControlJoystickData()); break;
                 case 3: mControlLayout.openLoadDialog(); break;
                 case 4: mControlLayout.openSaveDialog(this); break;
                 case 5: mControlLayout.openSetDefaultDialog(); break;
@@ -418,29 +410,40 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
     }
 
     private void loadControls() {
+        String targetPath = (mActiveControlsPath != null && new File(mActiveControlsPath).isFile())
+                ? mActiveControlsPath
+                : instance.getLaunchControls();
         try {
             // Load keys
-            mControlLayout.loadLayout(instance.getLaunchControls());
+            mControlLayout.loadLayout(targetPath);
+            mActiveControlsPath = mControlLayout.getCurrentLayoutPath();
         } catch(IOException e) {
             try {
                 Log.w("MainActivity", "Unable to load the control file, loading the default now", e);
                 mControlLayout.loadLayout(Tools.CTRLDEF_FILE);
+                mActiveControlsPath = mControlLayout.getCurrentLayoutPath();
             } catch (IOException ioException) {
                 Tools.showError(this, ioException);
             }
         } catch (Throwable th) {
             Tools.showError(this, th);
         }
+        mControlsInitialized = true;
         mDrawerPullButton.setVisibility(mControlLayout.hasMenuButton() ? View.GONE : View.VISIBLE);
-        mControlLayout.toggleControlVisible();
+        mControlLayout.setControlVisible(true);
     }
 
     @Override
     public void onAttachedToWindow() {
+        super.onAttachedToWindow();
         // Post to get the correct display dimensions after layout.
         mControlLayout.post(()->{
             Tools.getDisplayMetrics(this);
-            loadControls();
+            if (!mControlsInitialized) {
+                loadControls();
+            } else if (!isInEditor) {
+                mControlLayout.refreshControlButtonPositions();
+            }
         });
     }
 
@@ -457,22 +460,11 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         mLoadingScreen = findViewById(R.id.main_loading_screen);
 
         FrameLayout contentFrame = findViewById(R.id.content_frame);
+        FrameLayout hudOverlayContainer = findViewById(R.id.hud_overlay_container);
         mHibernateAfkManager = new HibernateAfkManager(this, contentFrame);
         mHibernateAfkManager.setOnSurfaceDownscale(scale -> {
             if (launcherGLView != null) {
-                if (scale >= 1.0f) {
-                    launcherGLView.refreshSize(true);
-                } else {
-                    float originalFactor = LauncherPreferences.PREF_SCALE_FACTOR;
-                    float effectiveScale = originalFactor * scale;
-                    int newW = Tools.getDisplayFriendlyRes(launcherGLView.getWidth(), effectiveScale);
-                    int newH = Tools.getDisplayFriendlyRes(launcherGLView.getHeight(), effectiveScale);
-                    if (newW > 0 && newH > 0) {
-                        CallbackBridge.windowWidth = newW;
-                        CallbackBridge.windowHeight = newH;
-                        git.artdeell.mojoexec.MojoExec.setDisplayParams(newW, newH, CallbackBridge.windowRate);
-                    }
-                }
+                launcherGLView.applyDownscaleFactor(scale);
             }
             return null;
         });
@@ -486,18 +478,20 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
 
         mTelemetryOverlayView = new TelemetryOverlayView(this);
 
+        // Place telemetry pill in sibling overlay container outside ControlLayout,
+        // defaulting top-right with clearance for DrawerPullButton (44dp) and top-left DEBUG button.
         FrameLayout.LayoutParams overlayParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        overlayParams.gravity = Gravity.TOP | Gravity.START;
+        overlayParams.gravity = Gravity.TOP | Gravity.END;
         overlayParams.setMargins(
-                (int) Tools.dpToPx(16),
-                (int) Tools.dpToPx(16),
                 0,
+                (int) Tools.dpToPx(8),
+                (int) Tools.dpToPx(56),
                 0
         );
-        contentFrame.addView(mTelemetryOverlayView, overlayParams);
+        hudOverlayContainer.addView(mTelemetryOverlayView, overlayParams);
         if(LauncherPreferences.PREF_PERF_OVERLAY) {
             mTelemetryOverlayView.start();
         } else {
@@ -539,11 +533,11 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         quickSaveParams.gravity = Gravity.TOP | Gravity.END;
         quickSaveParams.setMargins(
                 0,
-                (int) Tools.dpToPx(16),
+                (int) Tools.dpToPx(48),
                 (int) Tools.dpToPx(16),
                 0
         );
-        contentFrame.addView(mReplayBufferUi.getQuickActionPill(), quickSaveParams);
+        hudOverlayContainer.addView(mReplayBufferUi.getQuickActionPill(), quickSaveParams);
     }
 
     @Override
@@ -554,6 +548,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         if (mHibernateAfkManager != null) mHibernateAfkManager.startThermalMonitoring();
         if(mTelemetryOverlayView != null && LauncherPreferences.PREF_PERF_OVERLAY) {
             mTelemetryOverlayView.start();
+        }
+        if (mControlsInitialized && !isInEditor && mControlLayout != null) {
+            mControlLayout.post(() -> mControlLayout.refreshControlButtonPositions());
         }
         refreshRecorderUi();
         PlayTimeTracker.onGameResume(this, instance != null ? instance.getKey() : null);
@@ -568,6 +565,9 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         mPlayTimeHandler.removeCallbacks(mPlayTimeFlushRunnable);
         PlayTimeTracker.onGamePause(this, instance != null ? instance.getKey() : null);
         mGyroControl.disable();
+        if (mControlLayout != null) {
+            mControlLayout.releaseActiveControls();
+        }
         // Avoid going through the JNI each time.
         if (Platform.isGrabbing()){
             CallbackBridge.sendKeyPress(KeyEvent.KEYCODE_ESCAPE);
@@ -671,6 +671,8 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             LauncherPreferences.loadPreferences(getApplicationContext());
             try {
                 mControlLayout.loadLayout(LauncherPreferences.PREF_DEFAULTCTRL_PATH);
+                mActiveControlsPath = mControlLayout.getCurrentLayoutPath();
+                mControlsInitialized = true;
             } catch (IOException e) {
                 e.printStackTrace();
             }
@@ -690,9 +692,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
 
         GameRunner.launchGame(this, account, instance, versionId, classpath, mGameRenderer);
         //Note that we actually stall in the above function, even if the game crashes. But let's be safe.
-        Tools.runOnUiThread(() -> {
-            if (mServiceBinder != null) mServiceBinder.isActive = false;
-        });
+        Tools.runOnUiThread(()-> mServiceBinder.isActive = false);
     }
 
     private void dialogSendCustomKey() {
@@ -729,6 +729,7 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
     private void openCustomControls() {
         if(ingameControlsEditorListener == null || ingameControlsEditorArrayAdapter == null) return;
 
+        mControlsVisibleBeforeEditor = mControlLayout.areControlVisible();
         mControlLayout.setModifiable(true);
         if (mReplayBufferUi != null) {
             mReplayBufferUi.dismissDialog();
@@ -988,16 +989,29 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
 
     @Override
     public void exitEditor() {
+        String savedPath = mControlLayout.getCurrentLayoutPath();
+        if (savedPath != null && new File(savedPath).isFile()) {
+            mActiveControlsPath = savedPath;
+        }
+        String reloadPath = (mActiveControlsPath != null && new File(mActiveControlsPath).isFile())
+                ? mActiveControlsPath
+                : instance.getLaunchControls();
         try {
-            mControlLayout.loadLayout((CustomControls)null);
+            mControlLayout.loadLayout((CustomControls) null);
             mControlLayout.setModifiable(false);
-            System.gc();
-            mControlLayout.loadLayout(instance.getLaunchControls());
+            mControlLayout.loadLayout(reloadPath);
+            mControlLayout.setControlVisible(mControlsVisibleBeforeEditor);
+            mControlLayout.refreshControlButtonPositions();
+            mControlsInitialized = true;
+            mActiveControlsPath = mControlLayout.getCurrentLayoutPath();
             mDrawerPullButton.setVisibility(mControlLayout.hasMenuButton() ? View.GONE : View.VISIBLE);
         } catch (Exception e) {
-            Tools.showError(this,e);
+            Tools.showError(this, e);
         }
 
+        if (mTelemetryOverlayView != null && LauncherPreferences.PREF_PERF_OVERLAY) {
+            mTelemetryOverlayView.start();
+        }
         if (mReplayBufferUi != null) {
             mReplayBufferUi.setInEditor(false);
         }

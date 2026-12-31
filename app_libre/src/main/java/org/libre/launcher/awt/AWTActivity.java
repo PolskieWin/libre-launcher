@@ -16,7 +16,6 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
-import androidx.appcompat.app.AlertDialog;
 
 import com.kdt.LoggerView;
 
@@ -24,7 +23,6 @@ import org.libre.launcher.BaseActivity;
 import org.libre.launcher.CallbackBridge;
 import org.libre.launcher.Logger;
 import org.libre.launcher.LibreApplication;
-import org.libre.launcher.NewJREUtil;
 import org.libre.launcher.SingleTapConfirm;
 import org.libre.launcher.Tools;
 import org.libre.launcher.input.keyboard.TouchCharInput;
@@ -33,7 +31,6 @@ import org.libre.launcher.game.platform.backend.AWTBackend;
 import org.libre.launcher.multirt.MultiRTUtils;
 import org.libre.launcher.multirt.Runtime;
 import org.libre.launcher.prefs.LauncherPreferences;
-import org.libre.launcher.tasks.AsyncAssetManager;
 import org.libre.launcher.utils.JREUtils;
 import org.libre.launcher.utils.cursor.CursorStyle;
 import org.libre.launcher.utils.MathUtils;
@@ -232,32 +229,20 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
         }
     }
 
-    private boolean hasCacio8Jars() {
-        File cacioDir = new File(Tools.DIR_GAME_HOME, "caciocavallo");
-        File[] files = cacioDir.listFiles((dir, name) -> name.endsWith(".jar"));
-        return files != null && files.length > 0;
-    }
-
     public Runtime selectRuntime(int javaVersion) {
         if(javaVersion <= 0) {
             javaVersion = 17;
         }
-        if (javaVersion < 17 && !hasCacio8Jars()) {
-            javaVersion = 17;
-        }
         String nearestRuntime = MultiRTUtils.getNearestJreName(javaVersion);
-        Runtime resolved = nearestRuntime != null ? MultiRTUtils.forceReread(nearestRuntime) : null;
-        if (resolved == null || resolved.javaVersion < javaVersion) {
-            if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-                NewJREUtil.ensureInstallerRuntime(getAssets(), javaVersion);
-                nearestRuntime = MultiRTUtils.getNearestJreName(javaVersion);
-                resolved = nearestRuntime != null ? MultiRTUtils.forceReread(nearestRuntime) : null;
+        if(nearestRuntime == null) {
+            Runtime fallback = MultiRTUtils.getHighestValidRuntime();
+            if (fallback != null) {
+                return fallback;
             }
-        }
-        if (resolved == null || resolved.javaVersion < javaVersion) {
             finalErrorDialog(getString(R.string.multirt_nocompatiblert, javaVersion));
             return null;
         }
+        Runtime resolved = MultiRTUtils.forceReread(nearestRuntime);
         return org.libre.launcher.utils.JREUtils.initJavaRuntime(resolved);
     }
 
@@ -285,10 +270,6 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
     }
 
     private void runModInstaller(File modFile, List<String> javaArgs) {
-        if (modFile == null) {
-            finalErrorDialog(getString(R.string.execute_jar_failed_to_read_file));
-            return;
-        }
         JarFileProperties jarFileProperties = null;
         try {
             jarFileProperties = JarFileProperties.read(modFile);
@@ -425,9 +406,7 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
                 javaArgList.add("--add-opens=java.base/java.util.jar=ALL-UNNAMED");
             }
             
-            if (LauncherPreferences.PREF_JAVA_SANDBOX && !mIsTrusted
-                    && runtime != null && runtime.javaVersion <= 17
-                    && new File(Tools.DIR_DATA, "security/pro-grade.jar").isFile()) {
+            if (LauncherPreferences.PREF_JAVA_SANDBOX && !mIsTrusted) {
                 Collections.reverse(javaArgList);
                 javaArgList.add("-Xbootclasspath/a:" + Tools.DIR_DATA + "/security/pro-grade.jar");
                 javaArgList.add("-Djava.security.manager=net.sourceforge.prograde.sm.ProGradeJSM");
@@ -436,9 +415,6 @@ public class AWTActivity extends BaseActivity implements View.OnTouchListener {
             }
 
             Logger.appendToLog("Info: Java arguments: " + javaArgList);
-
-            AsyncAssetManager.ensureComponentUnpacked(this, "caciocavallo17", false);
-            AsyncAssetManager.ensureComponentUnpacked(this, "forge_installer", true);
 
             JavaRunner.nativeSetupExit(this.getApplicationContext());
             JavaRunner.startJvm(runtime, javaArgList, Collections.singletonList(modFile.getAbsolutePath()), mainClass, Collections.emptyList());

@@ -49,7 +49,6 @@ public class VMLoadException extends Exception {
             case 0:
                 return context.getString(loadStepRes, getMessage());
             case 1:
-                return context.getString(loadStepRes, getMessage() != null ? getMessage() : context.getString(getErrorCodeRes(errorCode)));
             case 4:
                 return context.getString(loadStepRes, context.getString(getErrorCodeRes(errorCode)));
             default:

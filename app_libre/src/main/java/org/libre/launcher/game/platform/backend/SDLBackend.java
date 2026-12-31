@@ -1,7 +1,6 @@
 package org.libre.launcher.game.platform.backend;
 
 import android.app.Activity;
-import android.util.Log;
 import android.view.MotionEvent;
 import android.view.Surface;
 

@@ -8,8 +8,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 
-import androidx.core.graphics.ColorUtils;
-
 import org.libre.launcher.R;
 
 import org.libre.launcher.Tools;

@@ -1,4 +1,6 @@
 pub mod home_tiles;
+pub mod perf_core;
+pub mod backend_core;
 pub mod formatters;
 pub mod options;
 pub mod hashes;

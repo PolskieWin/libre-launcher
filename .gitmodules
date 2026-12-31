@@ -10,6 +10,3 @@
 [submodule "freetype"]
 	path = freetype
 	url = https://gitlab.freedesktop.org/freetype/freetype.git
-[submodule "fdroid-deps"]
-	path = fdroid-deps
-	url = https://github.com/PolskieWin/libre-fdroid-deps.git

@@ -19,9 +19,7 @@ import org.libre.launcher.multirt.MultiRTUtils;
 import org.libre.launcher.utils.GpuUtils;
 import org.libre.launcher.utils.JREUtils;
 
-import java.io.File;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 
 import org.libre.launcher.R;
 
@@ -125,21 +123,16 @@ public class LauncherPreferences {
 
         PREF_DISABLE_CURSEFORGE_API = DEFAULT_PREF.getBoolean("disableCurseforgeApi", false);
         PREF_CURSEFORGE_API_KEY_OVERRIDE = DEFAULT_PREF.getString("curseforgeApiKeyOverride", "");
-        boolean hasVulkan = GpuUtils.checkVulkanSupport(ctx.getPackageManager());
         if (!DEFAULT_PREF.contains("renderer")) {
-            String autoRenderer = org.libre.launcher.GpuRendererPicker.pickBestDefault(null, hasVulkan);
-            boolean hasGl4es = Tools.NATIVE_LIB_DIR != null
-                    && new File(Tools.NATIVE_LIB_DIR, "libgl4es_114.so").exists();
-            if (!isStrippedMode() && hasGl4es
-                    && org.libre.launcher.game.renderer.def.Renderers.LTW_RENDERER.equals(autoRenderer)
+            String autoRenderer = org.libre.launcher.GpuRendererPicker.pickBestDefault();
+            if (!isStrippedMode() && org.libre.launcher.game.renderer.def.Renderers.LTW_RENDERER.equals(autoRenderer)
                     && GpuUtils.getGlInfo().glesMajorVersion < 3) {
                 autoRenderer = org.libre.launcher.game.renderer.def.Renderers.GL4ES_RENDERER;
             }
             PREF_RENDERER = autoRenderer;
             DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();
         } else {
-            PREF_RENDERER = DEFAULT_PREF.getString("renderer",
-                    org.libre.launcher.GpuRendererPicker.pickBestDefault(null, hasVulkan));
+            PREF_RENDERER = DEFAULT_PREF.getString("renderer", org.libre.launcher.GpuRendererPicker.pickBestDefault());
         }
         if (isStrippedMode()) {
             if (org.libre.launcher.GpuRendererPicker.isRemovedGl4esTag(PREF_RENDERER)) {
@@ -148,28 +141,10 @@ public class LauncherPreferences {
             } else if (!org.libre.launcher.game.renderer.def.Renderers.LIBRE_MOBILE_RENDERER.equals(PREF_RENDERER)
                     && !org.libre.launcher.game.renderer.def.Renderers.LTW_RENDERER.equals(PREF_RENDERER)
                     && !org.libre.launcher.game.renderer.def.Renderers.MOBILEGLUES_RENDERER.equals(PREF_RENDERER)) {
-                PREF_RENDERER = org.libre.launcher.GpuRendererPicker.pickBestDefault(null, hasVulkan);
+                PREF_RENDERER = org.libre.launcher.GpuRendererPicker.pickBestDefault();
                 DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();
             }
             migrateGl4esProfilesToLtw();
-        }
-        org.libre.launcher.game.renderer.RenderSpec selectedSpec =
-                org.libre.launcher.game.renderer.GameRenderer.getKnownRenderer(PREF_RENDERER);
-        if (selectedSpec == null || !selectedSpec.compatibleDevice(ctx)) {
-            String fallback = org.libre.launcher.GpuRendererPicker.pickBestDefault(null, hasVulkan);
-            org.libre.launcher.game.renderer.RenderSpec fallbackSpec =
-                    org.libre.launcher.game.renderer.GameRenderer.getKnownRenderer(fallback);
-            if (fallbackSpec == null || !fallbackSpec.compatibleDevice(ctx)) {
-                org.libre.launcher.game.renderer.RendererCache compatible =
-                        org.libre.launcher.game.renderer.RendererCache.getCompatibleRenderers(ctx);
-                if (!compatible.rendererIds.isEmpty()) {
-                    fallback = compatible.rendererIds.get(0);
-                }
-            }
-            if (fallback != null && !fallback.equals(PREF_RENDERER)) {
-                PREF_RENDERER = fallback;
-                DEFAULT_PREF.edit().putString("renderer", PREF_RENDERER).apply();
-            }
         }
         PREF_BUTTONSIZE = DEFAULT_PREF.getInt("buttonscale", 100);
         PREF_MOUSESCALE = DEFAULT_PREF.getInt("mousescale", 100)/100f;
@@ -303,7 +278,8 @@ public class LauncherPreferences {
         float ratio = (100f * targetSide / minSide);
         // The value must match the seekbar values
         int increment = context.getResources().getInteger(R.integer.resolution_seekbar_increment);
-        return (int) (Math.ceil(ratio / increment) * increment);
+        int minResolution = context.getResources().getInteger(R.integer.resolution_seekbar_min);
+        return Math.max(minResolution, (int) (Math.ceil(ratio / increment) * increment));
     }
 
     /// Check if the device is considered powerful.
@@ -348,8 +324,7 @@ public class LauncherPreferences {
     }
 
     public static boolean hasVulkanDrivers() {
-        return org.libre.launcher.vulkan.driver.BuiltinDriver.deviceHasDriver()
-                || !org.libre.launcher.vulkan.DriverManager.getDriverPaths().isEmpty();
+        return GpuUtils.getGlInfo().isAdreno();
     }
 
     public static void resetLibreMobileDefaults() {
@@ -381,20 +356,9 @@ public class LauncherPreferences {
      * CurseForge entirely should check PREF_DISABLE_CURSEFORGE_API before resolving a key.
      */
     public static String resolveCurseforgeApiKey(Context ctx) {
-        if (PREF_CURSEFORGE_API_KEY_OVERRIDE != null) {
-            String override = PREF_CURSEFORGE_API_KEY_OVERRIDE.trim();
-            if (!override.isEmpty() && !"DUMMY".equalsIgnoreCase(override)) {
-                return override;
-            }
+        if (PREF_CURSEFORGE_API_KEY_OVERRIDE != null && !PREF_CURSEFORGE_API_KEY_OVERRIDE.trim().isEmpty()) {
+            return PREF_CURSEFORGE_API_KEY_OVERRIDE.trim();
         }
-        if (ctx == null) return "";
-        String bundled = ctx.getString(R.string.curseforge_api_key);
-        if (bundled == null) return "";
-        bundled = bundled.trim();
-        return (bundled.isEmpty() || "DUMMY".equalsIgnoreCase(bundled)) ? "" : bundled;
-    }
-
-    public static boolean isCurseforgeAvailable() {
-        return !PREF_DISABLE_CURSEFORGE_API && !resolveCurseforgeApiKey(Tools.APP_CONTEXT).isEmpty();
+        return ctx.getString(R.string.curseforge_api_key);
     }
 }

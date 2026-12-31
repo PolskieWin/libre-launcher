@@ -52,12 +52,11 @@ public abstract class ForgelikeInstallFragment extends ModVersionListFragment<Li
                 instance.loader = mUtils.getIconName();
                 instance.installer = instanceInstaller;
             }, selectedVersion);
+            ProgressLayout.clearProgress(ProgressLayout.INSTALL_MODPACK);
             instanceInstaller.start();
             listenerProxy.onDownloadFinished(null);
         }catch (IOException e) {
             listenerProxy.onDownloadError(e);
-        } finally {
-            ProgressLayout.clearProgress(ProgressLayout.INSTALL_MODPACK);
         }
     }
 }

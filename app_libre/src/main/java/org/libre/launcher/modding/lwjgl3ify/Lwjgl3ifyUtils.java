@@ -37,12 +37,20 @@ public class Lwjgl3ifyUtils {
     }
 
     public static String installRelauncherVersionJson(File jarPath) throws IOException {
-        String versionContent;
-        try(FileInputStream fileInputStream = new FileInputStream(jarPath);
-            ZipInputStream zipInputStream = new ZipInputStream(fileInputStream)) {
-            if(!findRelauncherEntry(zipInputStream))
+        String versionContent = null;
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            versionContent = org.libre.launcher.RustManifestParser.readZipEntryText(
+                    jarPath.getAbsolutePath(), RELAUNCHER_JSON_PATH);
+            if (versionContent == null) {
                 throw new IOException("Failed to find relauncher version.json");
-            versionContent = Tools.read(zipInputStream);
+            }
+        } else {
+            try(FileInputStream fileInputStream = new FileInputStream(jarPath);
+                ZipInputStream zipInputStream = new ZipInputStream(fileInputStream)) {
+                if(!findRelauncherEntry(zipInputStream))
+                    throw new IOException("Failed to find relauncher version.json");
+                versionContent = Tools.read(zipInputStream);
+            }
         }
         JVersionList.FileProperties properties = Tools.GLOBAL_GSON.fromJson(versionContent, JVersionList.FileProperties.class);
         if(properties == null || properties.id == null) return null;

@@ -1,11 +1,8 @@
 package org.libre.launcher.vulkan.ui;
 
-
 import static org.libre.launcher.LibreApplication.sExecutorService;
 
 import android.annotation.SuppressLint;
-import android.graphics.Color;
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,8 +11,6 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import org.libre.launcher.dialogs.PackageAdapter;
-import org.libre.launcher.prefs.LauncherPreferences;
-import org.libre.launcher.vulkan.driver.AdrenoDriver;
 import org.libre.launcher.vulkan.DriverManager;
 import org.libre.launcher.vulkan.driver.BuiltinDriver;
 import org.libre.launcher.vulkan.driver.DisplayDriver;
@@ -68,12 +63,6 @@ public class DriverViewAdapter extends PackageAdapter<DriverViewAdapter.DriverVi
     @SuppressLint("NotifyDataSetChanged") //not a problem, given the typical size of the list
     public void setDefault(Driver driver){
         DriverManager.setPreferredDriver(driver);
-        if (driver != null && !(driver instanceof BuiltinDriver)) {
-            LauncherPreferences.PREF_ZINK_PREFER_SYSTEM_DRIVER = false;
-            if (LauncherPreferences.DEFAULT_PREF != null) {
-                LauncherPreferences.DEFAULT_PREF.edit().putBoolean("zinkPreferSystemDriver", false).apply();
-            }
-        }
     }
 
     public class DriverViewHolder extends PackageAdapter.AbstractHolder<DisplayDriver> implements View.OnClickListener {

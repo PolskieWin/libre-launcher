@@ -17,6 +17,7 @@ import java.util.zip.ZipInputStream;
 
 public class NativesExtractor {
     private static final ArrayList<String> LIBRARY_BLACKLIST = createLibraryBlacklist();
+    private static final String LIBRARY_BLACKLIST_JSON = Tools.GLOBAL_GSON.toJson(LIBRARY_BLACKLIST);
     private final File mDestinationDir;
     private final String mLibraryLocation;
     private final String mLwjglLibraryLocation;
@@ -99,14 +100,50 @@ public class NativesExtractor {
     }
 
     public void extractFromAar(File source) throws IOException {
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            int rc = org.libre.launcher.RustManifestParser.extractNatives(
+                    source.getAbsolutePath(),
+                    mDestinationDir.getAbsolutePath(),
+                    mLibraryLocation,
+                    "",
+                    LIBRARY_BLACKLIST_JSON,
+                    "[]"
+            );
+            if (rc >= 0) return;
+        }
         extract(source, name->name.startsWith(mLibraryLocation));
     }
 
     public void extractLwjglNatives(File source) throws IOException {
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            int rc = org.libre.launcher.RustManifestParser.extractNatives(
+                    source.getAbsolutePath(),
+                    mDestinationDir.getAbsolutePath(),
+                    mLwjglLibraryLocation,
+                    ".so",
+                    LIBRARY_BLACKLIST_JSON,
+                    "[]"
+            );
+            if (rc >= 0) return;
+        }
         extract(source, name -> name.startsWith(mLwjglLibraryLocation) && name.endsWith(".so"));
     }
 
     public void extractMoJson(File source, ExtractSettings settings) throws IOException {
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            String excludesJson = (settings != null && settings.exclude != null)
+                    ? Tools.GLOBAL_GSON.toJson(settings.exclude)
+                    : "[]";
+            int rc = org.libre.launcher.RustManifestParser.extractNatives(
+                    source.getAbsolutePath(),
+                    mDestinationDir.getAbsolutePath(),
+                    "",
+                    "",
+                    LIBRARY_BLACKLIST_JSON,
+                    excludesJson
+            );
+            if (rc >= 0) return;
+        }
         extract(source, name->{
             if(settings.exclude == null) return true;
             for(String exclude : settings.exclude) {

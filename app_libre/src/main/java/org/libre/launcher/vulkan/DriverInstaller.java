@@ -9,15 +9,11 @@ import android.widget.Toast;
 
 import com.kdt.mcgui.ProgressLayout;
 
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
 import org.libre.launcher.R;
 import org.libre.launcher.Tools;
-import org.libre.launcher.vulkan.driver.Driver;
 
 public class DriverInstaller {
 

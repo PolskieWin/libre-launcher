@@ -95,18 +95,15 @@ public class RTRecyclerViewAdapter extends PackageAdapter<RTRecyclerViewAdapter.
                 try {
                     AssetManager assetManager = mActivity.getAssets();
                     runtime.downloadRuntime(assetManager);
-                    if (LauncherPreferences.PREF_DEFAULT_RUNTIME == null || LauncherPreferences.PREF_DEFAULT_RUNTIME.isEmpty()) {
-                        LauncherPreferences.PREF_DEFAULT_RUNTIME = runtime.name;
-                        if (LauncherPreferences.DEFAULT_PREF != null) {
-                            LauncherPreferences.DEFAULT_PREF.edit().putString("defaultRuntime", runtime.name).apply();
-                        }
-                    }
+
+                    mSetDefaultButton.post(() -> {
+                        runtime.isDownloading = false;
+                        mIsDownloading = false;
+                        notifyDataSetChanged();
+                    });
                 } catch (RuntimeSelectionException e) {
                     Tools.showError(mActivity, e);
-                } catch (Throwable t) {
-                    Tools.showError(mActivity, t);
-                } finally {
-                    Tools.runOnUiThread(() -> {
+                    mSetDefaultButton.post(() -> {
                         runtime.isDownloading = false;
                         mIsDownloading = false;
                         notifyDataSetChanged();

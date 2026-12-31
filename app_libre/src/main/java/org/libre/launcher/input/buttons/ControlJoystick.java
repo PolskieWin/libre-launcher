@@ -1,5 +1,6 @@
 package org.libre.launcher.input.buttons;
 
+import static org.libre.launcher.game.platform.Platform.PLATFORM;
 import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_EAST;
 import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_NONE;
 import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_NORTH;
@@ -9,38 +10,62 @@ import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_SOUTH;
 import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_SOUTH_EAST;
 import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_SOUTH_WEST;
 import static org.libre.launcher.input.gamepad.GamepadJoystick.DIRECTION_WEST;
-import static org.libre.launcher.game.platform.Platform.PLATFORM;
 
 import android.annotation.SuppressLint;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 
+import androidx.annotation.NonNull;
+
+import org.libre.launcher.CallbackBridge;
 import org.libre.launcher.Tools;
 import org.libre.launcher.input.ControlData;
 import org.libre.launcher.input.ControlJoystickData;
 import org.libre.launcher.input.ControlLayout;
-import org.libre.launcher.input.gamepad.GamepadJoystick;
+import org.libre.launcher.input.LibreControls;
 import org.libre.launcher.input.handleview.EditControlSideDialog;
 
-import org.libre.launcher.CallbackBridge;
-
-import io.github.controlwear.virtual.joystick.android.JoystickView;
-
+/**
+ * Lightweight, zero-thread virtual joystick View used for the control editor
+ * and fallback rendering. Play mode runs inside RustControlsOverlayView.
+ */
 @SuppressLint("ViewConstructor")
-public class ControlJoystick extends JoystickView implements ControlInterface {
-    public final static int DIRECTION_FORWARD_LOCK = 8;
-    // Directions keycode
+public class ControlJoystick extends View implements ControlInterface {
+    private static final int DEADZONE_PCT = 35;
+    private static final float KNOB_RADIUS_RATIO = 0.22f;
+
     private final int[] mDirectionForwardLock = new int[]{KeyEvent.KEYCODE_CTRL_LEFT};
     private final int[] mDirectionForward = new int[]{KeyEvent.KEYCODE_W};
     private final int[] mDirectionRight = new int[]{KeyEvent.KEYCODE_D};
     private final int[] mDirectionBackward = new int[]{KeyEvent.KEYCODE_S};
     private final int[] mDirectionLeft = new int[]{KeyEvent.KEYCODE_A};
+
+    private final Paint mBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mKnobPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     private ControlJoystickData mControlData;
-    private int mLastDirectionInt = GamepadJoystick.DIRECTION_NONE;
-    private int mCurrentDirectionInt = GamepadJoystick.DIRECTION_NONE;
+    private int mCurrentDirection = DIRECTION_NONE;
+    private boolean mForwardLocked = false;
+    private int mBgColor = 0x4D000000;
+    private int mBorderColor = Color.WHITE;
+    private float mBorderWidthPx = 0f;
+    private float mBaseCx, mBaseCy, mKnobX, mKnobY, mRadius;
+    private boolean mActiveTouch = false;
+
     public ControlJoystick(ControlLayout parent, ControlJoystickData data) {
         super(parent.getContext());
-        init(data, parent);
+        mBgPaint.setStyle(Paint.Style.FILL);
+        mBorderPaint.setStyle(Paint.Style.STROKE);
+        mKnobPaint.setStyle(Paint.Style.FILL);
+        mKnobPaint.setColor(Color.argb(180, 255, 255, 255));
+        mControlData = data;
+        setProperties(preProcessProperties(data, parent));
+        injectBehaviors();
     }
 
     private static void sendInput(int[] keys, boolean isDown) {
@@ -48,33 +73,6 @@ public class ControlJoystick extends JoystickView implements ControlInterface {
             int modifiers = CallbackBridge.getCurrentMods();
             PLATFORM.sendKeyEvent(key, isDown, modifiers);
         }
-    }
-
-    private void init(ControlJoystickData data, ControlLayout layout) {
-        mControlData = data;
-        setProperties(preProcessProperties(data, layout));
-        setDeadzone(35);
-        setFixedCenter(data.absolute);
-        setAutoReCenterButton(true);
-
-        injectBehaviors();
-
-        setOnMoveListener(new OnMoveListener() {
-            @Override
-            public void onMove(int angle, int strength) {
-                mLastDirectionInt = mCurrentDirectionInt;
-                mCurrentDirectionInt = getDirectionInt(angle, strength);
-
-                if (mLastDirectionInt != mCurrentDirectionInt) {
-                    updateDirection(mLastDirectionInt, mCurrentDirectionInt);
-                }
-            }
-
-            @Override
-            public void onForwardLock(boolean isLocked) {
-                sendInput(mDirectionForwardLock, isLocked);
-            }
-        });
     }
 
     @Override
@@ -92,10 +90,7 @@ public class ControlJoystick extends JoystickView implements ControlInterface {
         mControlData = (ControlJoystickData) properties;
         mControlData.isHideable = true;
         ControlInterface.super.setProperties(properties, changePos);
-        postDelayed(() -> {
-            setForwardLockDistance(mControlData.forwardLock ? (int) Tools.dpToPx(60) : 0);
-            setFixedCenter(mControlData.absolute);
-        }, 10);
+        invalidate();
     }
 
     @Override
@@ -110,11 +105,133 @@ public class ControlJoystick extends JoystickView implements ControlInterface {
         getControlLayoutParent().addJoystickButton(data);
     }
 
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        resetCenter();
+    }
+
+    private void resetCenter() {
+        mBaseCx = getWidth() * 0.5f;
+        mBaseCy = getHeight() * 0.5f;
+        mRadius = Math.max(1f, Math.min(getWidth(), getHeight()) * 0.5f);
+        mKnobX = mBaseCx;
+        mKnobY = mBaseCy;
+    }
+
+    @Override
+    protected void onDraw(@NonNull Canvas canvas) {
+        if (mRadius <= 0f) resetCenter();
+        if (Color.alpha(mBgColor) > 0) {
+            mBgPaint.setColor(mBgColor);
+            canvas.drawCircle(mBaseCx, mBaseCy, mRadius, mBgPaint);
+        }
+        if (mBorderWidthPx > 0f) {
+            mBorderPaint.setStrokeWidth(mBorderWidthPx);
+            mBorderPaint.setColor(mBorderColor);
+            canvas.drawCircle(mBaseCx, mBaseCy, Math.max(1f, mRadius - mBorderWidthPx * 0.5f), mBorderPaint);
+        }
+        canvas.drawCircle(mKnobX, mKnobY, mRadius * KNOB_RADIUS_RATIO, mKnobPaint);
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     @Override
-    public boolean onTouchEvent(android.view.MotionEvent event) {
-        super.onTouchEvent(event);
-        return true;
+    public boolean onTouchEvent(MotionEvent event) {
+        if (getControlLayoutParent() != null && getControlLayoutParent().getModifiable()) {
+            return false;
+        }
+        int action = event.getActionMasked();
+        float x = event.getX();
+        float y = event.getY();
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                mActiveTouch = true;
+                if (mForwardLocked) {
+                    mForwardLocked = false;
+                    sendInput(mDirectionForwardLock, false);
+                    updateDirection(mCurrentDirection, DIRECTION_NONE);
+                    mCurrentDirection = DIRECTION_NONE;
+                }
+                if (mControlData.absolute) {
+                    resetCenter();
+                } else {
+                    mBaseCx = Math.max(mRadius, Math.min(getWidth() - mRadius, x));
+                    mBaseCy = Math.max(mRadius, Math.min(getHeight() - mRadius, y));
+                }
+                updateKnobAndDirection(x, y);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (mActiveTouch) {
+                    updateKnobAndDirection(x, y);
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                mActiveTouch = false;
+                if (!mForwardLocked || action == MotionEvent.ACTION_CANCEL) {
+                    if (mForwardLocked) {
+                        mForwardLocked = false;
+                        sendInput(mDirectionForwardLock, false);
+                    }
+                    updateDirection(mCurrentDirection, DIRECTION_NONE);
+                    mCurrentDirection = DIRECTION_NONE;
+                    resetCenter();
+                } else {
+                    mKnobX = mBaseCx;
+                    mKnobY = mBaseCy - Math.max(0f, mRadius * (1f - KNOB_RADIUS_RATIO));
+                }
+                invalidate();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void updateKnobAndDirection(float x, float y) {
+        float dx = x - mBaseCx;
+        float dy = y - mBaseCy;
+        float dist = (float) Math.hypot(dx, dy);
+        float clamped = Math.min(dist, mRadius);
+        float visualMax = Math.max(0f, mRadius * (1f - KNOB_RADIUS_RATIO));
+        float visualClamped = Math.min(dist, visualMax);
+        float newKx = dist > 1e-4f ? mBaseCx + (dx / dist) * visualClamped : mBaseCx;
+        float newKy = dist > 1e-4f ? mBaseCy + (dy / dist) * visualClamped : mBaseCy;
+        boolean moved = Math.abs(newKx - mKnobX) >= 0.75f || Math.abs(newKy - mKnobY) >= 0.75f;
+        mKnobX = newKx;
+        mKnobY = newKy;
+
+        if (mControlData.forwardLock && (mBaseCy - y) >= Tools.dpToPx(60f)) {
+            if (!mForwardLocked) {
+                mForwardLocked = true;
+                sendInput(mDirectionForwardLock, true);
+                moved = true;
+            }
+            if (mCurrentDirection != DIRECTION_NORTH) {
+                updateDirection(mCurrentDirection, DIRECTION_NORTH);
+                mCurrentDirection = DIRECTION_NORTH;
+                moved = true;
+            }
+            if (moved) invalidate();
+            return;
+        }
+
+        if (mForwardLocked) {
+            mForwardLocked = false;
+            sendInput(mDirectionForwardLock, false);
+            moved = true;
+        }
+
+        int strength = (int) ((clamped / mRadius) * 100f);
+        int angle = (int) Math.toDegrees(Math.atan2(-dy, dx));
+        int nextDir = strength <= DEADZONE_PCT
+                ? DIRECTION_NONE
+                : LibreControls.processJoystick(angle, strength, DEADZONE_PCT);
+        if (nextDir != mCurrentDirection) {
+            updateDirection(mCurrentDirection, nextDir);
+            mCurrentDirection = nextDir;
+            moved = true;
+        }
+        if (moved) invalidate();
     }
 
     @Override
@@ -123,21 +240,17 @@ public class ControlJoystick extends JoystickView implements ControlInterface {
     @Override
     public void handleReleased() {/*STUB since non swipeable*/}
 
-
     @Override
     public void setBackground() {
-        setBorderWidth((int) Tools.dpToPx(getProperties().strokeWidth * (getControlLayoutParent().getLayoutScale()/100f)));
-        setBorderColor(getProperties().strokeColor);
-        setBackgroundColor(getProperties().bgColor);
+        mBorderWidthPx = Tools.dpToPx(getProperties().strokeWidth * (getControlLayoutParent().getLayoutScale() / 100f));
+        mBorderColor = getProperties().strokeColor;
+        mBgColor = getProperties().bgColor;
+        invalidate();
     }
 
     @Override
     public void loadEditValues(EditControlSideDialog editControlPopup) {
         editControlPopup.loadJoystickValues(mControlData);
-    }
-
-    private int getDirectionInt(int angle, int intensity) {
-        return org.libre.launcher.input.LibreControls.processJoystick(angle, intensity, 0);
     }
 
     private void updateDirection(int oldDir, int newDir) {
@@ -162,4 +275,8 @@ public class ControlJoystick extends JoystickView implements ControlInterface {
         if (!oldD && newD) sendInput(mDirectionRight, true);
     }
 
+    @Override
+    public boolean hasOverlappingRendering() {
+        return false;
+    }
 }

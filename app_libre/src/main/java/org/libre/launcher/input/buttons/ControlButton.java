@@ -8,7 +8,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
-import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -35,6 +34,8 @@ import static org.libre.launcher.game.platform.Platform.PLATFORM;
 @SuppressLint({"ViewConstructor", "AppCompatCustomView"})
 public class ControlButton extends TextView implements ControlInterface {
     private final Paint mRectPaint = new Paint();
+    private final int[] mBtnLoc = new int[2];
+    private final int[] mSurfLoc = new int[2];
     protected ControlData mProperties;
     private final ControlLayout mControlLayout;
 
@@ -50,7 +51,6 @@ public class ControlButton extends TextView implements ControlInterface {
         setGravity(Gravity.CENTER);
         setAllCaps(LauncherPreferences.PREF_BUTTON_ALL_CAPS);
         setTextColor(Color.WHITE);
-        setShadowLayer(4.0f, 1.0f, 1.0f, Color.argb(220, 0, 0, 0));
         setPadding(4, 4, 4, 4);
         setTextSize(14); // Nullify the default size setting
         setOutlineProvider(null); // Disable shadow casting, removing one drawing pass
@@ -175,11 +175,9 @@ public class ControlButton extends TextView implements ControlInterface {
                     View gameSurface = getControlLayoutParent().getGameSurface();
                     if(gameSurface != null) {
                         MotionEvent translated = MotionEvent.obtain(event);
-                        int[] btnLoc = new int[2];
-                        int[] surfLoc = new int[2];
-                        getLocationOnScreen(btnLoc);
-                        gameSurface.getLocationOnScreen(surfLoc);
-                        translated.offsetLocation(btnLoc[0] - surfLoc[0], btnLoc[1] - surfLoc[1]);
+                        getLocationOnScreen(mBtnLoc);
+                        gameSurface.getLocationOnScreen(mSurfLoc);
+                        translated.offsetLocation(mBtnLoc[0] - mSurfLoc[0], mBtnLoc[1] - mSurfLoc[1]);
                         gameSurface.dispatchTouchEvent(translated);
                         translated.recycle();
                     }
@@ -276,7 +274,7 @@ public class ControlButton extends TextView implements ControlInterface {
                 if (!isDown) CallbackBridge.sendScroll(0, -1d);
                 break;
             case ControlData.SPECIALBTN_MENU:
-                mControlLayout.notifyAppMenu();
+                if (isDown) mControlLayout.notifyAppMenu();
                 break;
         }
     }

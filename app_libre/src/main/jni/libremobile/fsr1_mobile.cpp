@@ -1,4 +1,5 @@
 #include "fsr1_mobile.h"
+#include "libregl_backend.h"
 
 #include <android/log.h>
 #include <math.h>
@@ -161,6 +162,10 @@ struct Fsr1State {
     GLint loc_tex;
     GLint loc_texel;
     GLint loc_sharpness;
+    bool uniforms_uploaded;
+    float last_texel_w;
+    float last_texel_h;
+    float last_sharpness;
     Fsr1Procs gl;
     bool procs_resolved;
 };
@@ -352,6 +357,10 @@ void drop_handles_locked() {
     g_fsr1.loc_tex = -1;
     g_fsr1.loc_texel = -1;
     g_fsr1.loc_sharpness = -1;
+    g_fsr1.uniforms_uploaded = false;
+    g_fsr1.last_texel_w = 0.0f;
+    g_fsr1.last_texel_h = 0.0f;
+    g_fsr1.last_sharpness = -1.0f;
     g_fsr1.initialized = false;
     g_fsr1.procs_resolved = false;
 }
@@ -440,21 +449,48 @@ void fsr1_run_before_swap(int surface_w,
 
     const Fsr1Procs& gl = g_fsr1.gl;
 
-    GLint draw_fbo = 0;
-    gl.get_integer_v(kGlDrawFramebufferBinding, &draw_fbo);
-    if (draw_fbo != 0) {
+    unsigned int cached_fbo = 0;
+    bool have_cached_fbo = libre_gl_backend_try_get_draw_fbo(&cached_fbo);
+    if (have_cached_fbo && cached_fbo != 0) {
         pthread_mutex_unlock(&g_fsr1_mutex);
         return;
     }
 
+    GLint draw_fbo = static_cast<GLint>(cached_fbo);
+    if (!have_cached_fbo) {
+        gl.get_integer_v(kGlDrawFramebufferBinding, &draw_fbo);
+        if (draw_fbo != 0) {
+            pthread_mutex_unlock(&g_fsr1_mutex);
+            return;
+        }
+    }
+
     GLint prev_vp[4] = {0, 0, 0, 0};
-    gl.get_integer_v(kGlViewport, prev_vp);
+    if (!libre_gl_backend_try_get_viewport(prev_vp)) {
+        gl.get_integer_v(kGlViewport, prev_vp);
+    }
 
     GLsizei w = (surface_w >= 16) ? surface_w : prev_vp[2];
     GLsizei h = (surface_h >= 16) ? surface_h : prev_vp[3];
     if (w < 16 || h < 16 || w > 8192 || h > 8192) {
         pthread_mutex_unlock(&g_fsr1_mutex);
         return;
+    }
+
+    // Constrain copy/draw to the active sub-viewport inside the surface so FSR1
+    // never stretches letterbox bars or shifts the image relative to touch coords.
+    GLint rx = 0;
+    GLint ry = 0;
+    GLsizei rw = w;
+    GLsizei rh = h;
+    if (prev_vp[2] >= 16 && prev_vp[3] >= 16 &&
+        prev_vp[0] >= 0 && prev_vp[1] >= 0 &&
+        prev_vp[0] + prev_vp[2] <= w &&
+        prev_vp[1] + prev_vp[3] <= h) {
+        rx = prev_vp[0];
+        ry = prev_vp[1];
+        rw = prev_vp[2];
+        rh = prev_vp[3];
     }
 
     if (!g_fsr1.initialized) {
@@ -528,7 +564,7 @@ void fsr1_run_before_swap(int surface_w,
     gl.bind_texture(kGlTexture2d, g_fsr1.copy_tex);
     if (gl.bind_sampler) gl.bind_sampler(0, 0);
 
-    if (g_fsr1.tex_w != w || g_fsr1.tex_h != h) {
+    if (g_fsr1.tex_w != rw || g_fsr1.tex_h != rh) {
         GLint prev_unpack_pbo = 0;
         if (gl.bind_buffer) {
             gl.get_integer_v(kGlPixelUnpackBufferBinding, &prev_unpack_pbo);
@@ -538,15 +574,15 @@ void fsr1_run_before_swap(int surface_w,
         gl.tex_param_i(kGlTexture2d, kGlTextureMagFilter, static_cast<GLint>(kGlLinear));
         gl.tex_param_i(kGlTexture2d, kGlTextureWrapS, static_cast<GLint>(kGlClampToEdge));
         gl.tex_param_i(kGlTexture2d, kGlTextureWrapT, static_cast<GLint>(kGlClampToEdge));
-        gl.tex_image_2d(kGlTexture2d, 0, static_cast<GLint>(kGlRgba8), w, h, 0, kGlRgba, kGlUnsignedByte, nullptr);
+        gl.tex_image_2d(kGlTexture2d, 0, static_cast<GLint>(kGlRgba8), rw, rh, 0, kGlRgba, kGlUnsignedByte, nullptr);
         if (gl.bind_buffer && prev_unpack_pbo != 0) {
             gl.bind_buffer(kGlPixelUnpackBuffer, static_cast<GLuint>(prev_unpack_pbo));
         }
-        g_fsr1.tex_w = w;
-        g_fsr1.tex_h = h;
+        g_fsr1.tex_w = rw;
+        g_fsr1.tex_h = rh;
     }
 
-    gl.copy_tex_sub_image_2d(kGlTexture2d, 0, 0, 0, 0, 0, w, h);
+    gl.copy_tex_sub_image_2d(kGlTexture2d, 0, 0, 0, rx, ry, rw, rh);
 
     if (gl.disable) {
         gl.disable(kGlBlend);
@@ -559,12 +595,25 @@ void fsr1_run_before_swap(int surface_w,
     }
     if (gl.color_mask) gl.color_mask(kGlTrue, kGlTrue, kGlTrue, kGlTrue);
     if (gl.depth_mask) gl.depth_mask(kGlFalse);
-    gl.viewport(0, 0, w, h);
+    gl.viewport(rx, ry, rw, rh);
 
     gl.use_program(g_fsr1.program);
-    if (g_fsr1.loc_tex >= 0) gl.uniform1i(g_fsr1.loc_tex, 0);
-    if (g_fsr1.loc_texel >= 0) gl.uniform2f(g_fsr1.loc_texel, 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h));
-    if (g_fsr1.loc_sharpness >= 0) gl.uniform1f(g_fsr1.loc_sharpness, g_fsr1.config.sharpness);
+    if (!g_fsr1.uniforms_uploaded) {
+        if (g_fsr1.loc_tex >= 0) gl.uniform1i(g_fsr1.loc_tex, 0);
+        g_fsr1.uniforms_uploaded = true;
+    }
+    float texel_w = 1.0f / static_cast<float>(rw);
+    float texel_h = 1.0f / static_cast<float>(rh);
+    if (g_fsr1.loc_texel >= 0 &&
+        (g_fsr1.last_texel_w != texel_w || g_fsr1.last_texel_h != texel_h)) {
+        gl.uniform2f(g_fsr1.loc_texel, texel_w, texel_h);
+        g_fsr1.last_texel_w = texel_w;
+        g_fsr1.last_texel_h = texel_h;
+    }
+    if (g_fsr1.loc_sharpness >= 0 && g_fsr1.last_sharpness != g_fsr1.config.sharpness) {
+        gl.uniform1f(g_fsr1.loc_sharpness, g_fsr1.config.sharpness);
+        g_fsr1.last_sharpness = g_fsr1.config.sharpness;
+    }
 
     if (gl.bind_vao && g_fsr1.vao) gl.bind_vao(g_fsr1.vao);
     gl.draw_arrays(kGlTriangles, 0, 3);
@@ -589,6 +638,10 @@ void fsr1_run_before_swap(int surface_w,
     set_cap(gl, kGlStencilTest, prev_stencil);
     set_cap(gl, kGlDither, prev_dither);
     if (is_desktop_gl) set_cap(gl, kGlFramebufferSrgb, prev_srgb);
+
+    if (libre_gl_backend_is_active()) {
+        libre_gl_backend_invalidate_all();
+    }
 
     pthread_mutex_unlock(&g_fsr1_mutex);
 }

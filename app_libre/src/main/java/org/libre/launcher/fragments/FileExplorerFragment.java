@@ -251,6 +251,12 @@ public class FileExplorerFragment extends Fragment {
         loadDirectory(mCurrentDirectory);
     }
 
+    @Override
+    public void onDestroyView() {
+        mMainHandler.removeCallbacksAndMessages(null);
+        super.onDestroyView();
+    }
+
     private void hideSearchBar() {
         mSearchInput.setText("");
         mFilterQuery = "";
@@ -923,6 +929,17 @@ public class FileExplorerFragment extends Fragment {
                 if (!outDir.mkdirs() && !outDir.isDirectory()) {
                     throw new IOException("Cannot create " + outDir.getName());
                 }
+                if (org.libre.launcher.RustExtractor.isAvailable()) {
+                    int rc = org.libre.launcher.RustExtractor.extractZip(
+                            archive.getAbsolutePath(), outDir.getAbsolutePath());
+                    if (rc >= 0) {
+                        runIfAttached(() -> {
+                            Toast.makeText(requireContext(), R.string.global_done, Toast.LENGTH_SHORT).show();
+                            loadDirectory(mCurrentDirectory);
+                        });
+                        return;
+                    }
+                }
                 String canonicalRoot = outDir.getCanonicalPath() + File.separator;
                 try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(archive)))) {
                     ZipEntry entry;
@@ -1068,6 +1085,10 @@ public class FileExplorerFragment extends Fragment {
     }
 
     private static String computeSha256(File file) {
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            String rustHash = org.libre.launcher.RustManifestParser.sha256Hex(file.getAbsolutePath());
+            if (rustHash != null) return rustHash;
+        }
         try (FileInputStream fis = new FileInputStream(file)) {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] buf = new byte[16 * 1024];

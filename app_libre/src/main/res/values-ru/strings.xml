@@ -384,10 +384,7 @@
     <string name="newdl_extracting_native_libraries">Распаковка дополнительных библиотек… (%d/%d)</string>
     <string name="compat_version_not_supported">Ваше устройство не может запустить эту версию поскольку LTW не поддерживается</string>
     <string name="compat_sodium_not_supported">Ваше устройство не может запустить Sodium на этой версии поскольку LTW не поддерживается</string>
-    <string name="oauth_unknown_error">Неизвестная ошибка авторизации</string>
-    <string name="oauth_web_complete">Авторизация…</string>
     <string name="auth_select_microsoft">Аккаунт Microsoft</string>
-    <string name="auth_select_elyby">Аккаунт Ely.by</string>
     <string name="auth_select_local">Без пароля</string>
     <string name="instance_dir_missing">Установки нет</string>
     <string name="gamedir_open_failed">Ошибка открытия папки игры</string>

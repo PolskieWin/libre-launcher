@@ -1,7 +1,6 @@
 package org.libre.launcher.fragments;
 
 import org.libre.launcher.instances.Instances;
-import org.libre.launcher.instances.Instance;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.Context;
 import android.content.res.ColorStateList;
@@ -12,7 +11,6 @@ import android.os.Looper;
 import android.util.Log;
 import android.widget.Toast;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ProgressBar;
@@ -20,7 +18,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.math.MathUtils;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -42,20 +39,14 @@ import org.libre.launcher.modding.modpacks.models.Constants;
 import org.libre.launcher.modding.modpacks.models.ContentType;
 import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.progresskeeper.ProgressKeeper;
-import org.libre.launcher.utils.profiles.VersionSelectorDialog;
 import org.libre.launcher.utils.DownloadUtils;
 import org.libre.launcher.utils.WorldUtils;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 /**
  * Searches and installs individual mods into the current instance's mods folder.
@@ -107,8 +98,8 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
     @Override
     public void onAttach(@NonNull Context context) {
         super.onAttach(context);
-        String curseforgeApiKey = LauncherPreferences.isCurseforgeAvailable()
-                ? LauncherPreferences.resolveCurseforgeApiKey(context) : null;
+        String curseforgeApiKey = LauncherPreferences.PREF_DISABLE_CURSEFORGE_API
+                ? null : LauncherPreferences.resolveCurseforgeApiKey(context);
         mModpackApi = new ModsInstallApi(curseforgeApiKey, mSearchFilters);
         ((ModsInstallApi) mModpackApi).mActivityContext = context;
     }
@@ -158,13 +149,8 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
 
         mSearchEditText.setHint(searchHintRes());
 
-        if (mSearchFilters.contentType == ContentType.WORLD && !LauncherPreferences.isCurseforgeAvailable()) {
+        if (mSearchFilters.contentType == ContentType.WORLD && LauncherPreferences.PREF_DISABLE_CURSEFORGE_API) {
             Toast.makeText(requireContext(), R.string.world_needs_curseforge, Toast.LENGTH_LONG).show();
-            mSearchProgressBar.setVisibility(View.GONE);
-            mStatusTextView.setVisibility(View.VISIBLE);
-            mStatusTextView.setTextColor(mDefaultTextColor);
-            mStatusTextView.setText(R.string.world_needs_curseforge);
-            return;
         }
 
         searchMods(null);
@@ -220,6 +206,9 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        if (mModpackApi instanceof ModsInstallApi) {
+            ((ModsInstallApi) mModpackApi).mMainHandler.removeCallbacksAndMessages(null);
+        }
         ProgressKeeper.removeTaskCountListener(mModItemAdapter);
         mRecyclerview.removeOnScrollListener(mOverlayPositionListener);
     }
@@ -247,16 +236,6 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
     }
 
     private void searchMods(String name) {
-        if (mSearchFilters.engine == Constants.ENGINE_CURSEFORGE
-                && !LauncherPreferences.isCurseforgeAvailable()) {
-            mSearchProgressBar.setVisibility(View.GONE);
-            mStatusTextView.setVisibility(View.VISIBLE);
-            mStatusTextView.setTextColor(mDefaultTextColor);
-            mStatusTextView.setText(mSearchFilters.contentType == ContentType.WORLD
-                    ? R.string.world_needs_curseforge
-                    : R.string.preference_curseforge_api_key_desc);
-            return;
-        }
         mSearchProgressBar.setVisibility(View.VISIBLE);
         mSearchFilters.name = name == null ? "" : name;
         mModItemAdapter.performSearchQuery(mSearchFilters);
@@ -404,8 +383,39 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
             if (files == null || files.length == 0) return;
 
             java.util.Map<String, File> installedHashToFile = new java.util.HashMap<>();
+            java.util.Map<String, String> batchHashes = null;
+            boolean needRustBatch = false;
             for (File f : files) {
-                String hash = sha1Hex(f);
+                String key = f.getAbsolutePath() + "|" + f.length() + "|" + f.lastModified();
+                String cached = sHashCache.get(key);
+                if (cached != null) {
+                    installedHashToFile.put(cached, f);
+                } else {
+                    needRustBatch = true;
+                }
+            }
+            if (needRustBatch && org.libre.launcher.RustManifestParser.isAvailable()) {
+                try {
+                    String raw = org.libre.launcher.RustManifestParser.batchSha1Dir(
+                            modsDir.getAbsolutePath(), mFilters.contentType.fileExtension);
+                    com.google.gson.JsonObject obj = com.google.gson.JsonParser.parseString(raw).getAsJsonObject();
+                    batchHashes = new java.util.HashMap<>(obj.size());
+                    for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : obj.entrySet()) {
+                        batchHashes.put(e.getKey(), e.getValue().getAsString());
+                    }
+                } catch (Throwable ignored) {}
+            }
+            for (File f : files) {
+                String abs = f.getAbsolutePath();
+                String key = abs + "|" + f.length() + "|" + f.lastModified();
+                String hash = sHashCache.get(key);
+                if (hash == null && batchHashes != null) {
+                    hash = batchHashes.get(abs);
+                    if (hash != null) sHashCache.put(key, hash);
+                }
+                if (hash == null) {
+                    hash = sha1Hex(f);
+                }
                 if (hash != null) installedHashToFile.put(hash, f);
             }
             if (installedHashToFile.isEmpty()) return;
@@ -437,17 +447,25 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
         }
 
         private static String computeSha1Hex(File file) {
+            if (org.libre.launcher.RustManifestParser.isAvailable()) {
+                return org.libre.launcher.RustManifestParser.sha1Hex(file.getAbsolutePath());
+            }
             try {
                 java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-1");
-                byte[] buffer = new byte[8192];
+                byte[] buffer = new byte[16384];
                 try (java.io.FileInputStream fis = new java.io.FileInputStream(file)) {
                     int read;
                     while ((read = fis.read(buffer)) != -1) digest.update(buffer, 0, read);
                 }
                 byte[] bytes = digest.digest();
-                StringBuilder sb = new StringBuilder(bytes.length * 2);
-                for (byte b : bytes) sb.append(String.format("%02x", b));
-                return sb.toString();
+                char[] hex = new char[bytes.length * 2];
+                final char[] digits = "0123456789abcdef".toCharArray();
+                for (int i = 0; i < bytes.length; i++) {
+                    int v = bytes[i] & 0xFF;
+                    hex[i * 2] = digits[v >>> 4];
+                    hex[i * 2 + 1] = digits[v & 0x0F];
+                }
+                return new String(hex);
             } catch (Exception e) {
                 return null;
             }
@@ -865,76 +883,21 @@ public class ModsSearchFragment extends Fragment implements ModItemAdapter.Searc
          */
         private java.util.Set<String> getInstalledModIds() {
             java.util.Set<String> ids = new java.util.HashSet<>();
-            for (File f : getAllInstalledContentFiles()) {
-                String id = extractModId(f);
-                if (id != null && !id.isEmpty()) ids.add(id.toLowerCase(java.util.Locale.ROOT));
+            File modsDir = getModsDir();
+            if (modsDir != null && org.libre.launcher.RustManifestParser.isAvailable()) {
+                try {
+                    String json = org.libre.launcher.RustManifestParser.scanModIdsDir(modsDir.getAbsolutePath());
+                    com.google.gson.JsonArray arr = com.google.gson.JsonParser.parseString(json).getAsJsonArray();
+                    for (int i = 0; i < arr.size(); i++) {
+                        String id = arr.get(i).getAsString().trim();
+                        if (!id.isEmpty()) ids.add(id.toLowerCase(java.util.Locale.ROOT));
+                    }
+                    return ids;
+                } catch (Throwable t) {
+                    Log.w(TAG, "Rust scanModIdsDir failed, falling back to empty set", t);
+                }
             }
             return ids;
-        }
-
-        private static String extractModId(File jarFile) {
-            try (ZipFile zip = new ZipFile(jarFile)) {
-                String content = readZipEntry(zip, "fabric.mod.json");
-                if (content != null) {
-                    try {
-                        com.google.gson.JsonObject obj = com.google.gson.JsonParser.parseString(content).getAsJsonObject();
-                        if (obj.has("id") && !obj.get("id").isJsonNull()) {
-                            String id = obj.get("id").getAsString().trim();
-                            if (!id.isEmpty()) return id;
-                        }
-                    } catch (Exception ignored) {}
-                }
-                content = readZipEntry(zip, "quilt.mod.json");
-                if (content != null) {
-                    try {
-                        com.google.gson.JsonObject root = com.google.gson.JsonParser.parseString(content).getAsJsonObject();
-                        com.google.gson.JsonObject ql = root.has("quilt_loader") ? root.getAsJsonObject("quilt_loader") : null;
-                        if (ql != null && ql.has("id") && !ql.get("id").isJsonNull()) {
-                            String id = ql.get("id").getAsString().trim();
-                            if (!id.isEmpty()) return id;
-                        }
-                    } catch (Exception ignored) {}
-                }
-                for (String toml : new String[]{"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}) {
-                    content = readZipEntry(zip, toml);
-                    if (content != null) {
-                        String modId = tomlStringField(content, "modId");
-                        if (modId != null && !modId.isEmpty()) return modId.trim();
-                    }
-                }
-                content = readZipEntry(zip, "mcmod.info");
-                if (content != null) {
-                    try {
-                        com.google.gson.JsonArray arr = com.google.gson.JsonParser.parseString(content).getAsJsonArray();
-                        if (arr.size() > 0 && arr.get(0).isJsonObject()) {
-                            com.google.gson.JsonObject mod = arr.get(0).getAsJsonObject();
-                            if (mod.has("modid") && !mod.get("modid").isJsonNull()) {
-                                String id = mod.get("modid").getAsString().trim();
-                                if (!id.isEmpty()) return id;
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to read mod id from JAR: " + jarFile.getName() + " - " + e.getMessage());
-            }
-            return null;
-        }
-
-        private static String readZipEntry(ZipFile zip, String entryPath) {
-            ZipEntry entry = zip.getEntry(entryPath);
-            if (entry == null) return null;
-            try (InputStream is = zip.getInputStream(entry)) {
-                return Tools.read(is);
-            } catch (Exception e) {
-                return null;
-            }
-        }
-
-        /** Minimal `field = "value"` line lookup — enough for the modId line in mods.toml. */
-        private static String tomlStringField(String content, String field) {
-            Matcher m = Pattern.compile(field + "\\s*=\\s*\"([^\"]*)\"").matcher(content);
-            return m.find() ? m.group(1) : null;
         }
 
         /** World a datapack is installed into: the one the browser was opened for, else the picked one */

@@ -32,7 +32,6 @@ typedef struct {
 
 extern void setup_abort_wait();
 extern _Noreturn void abort_call(int code, bool is_signal);
-extern void auth_clear_launch_ticket(void);
 
 // Android 7+ requires the hinter to to provide proper library load paths.
 bool apiRequiresHints() {
@@ -105,22 +104,13 @@ void vm_hinter_free(vm_hinter_t* hinter, bool hasJavaAgents) {
     }
 }
 
-static bool initializeJavaVM(java_vm_t* java_vm, JNIEnv *env, jstring vmpath, heap_str_array* vmargs, bool hasJavaAgents) {
+static bool initializeJavaVM(java_vm_t* java_vm, JNIEnv *env, jstring* vmpath, heap_str_array* vmargs, bool hasJavaAgents) {
     char* fail_msg;
 #define FAIL(msg) {fail_msg = msg; goto fail;}
 
     const char* jvm_path = (*env)->GetStringUTFChars(env, vmpath, NULL);
-    if(jvm_path == NULL) {
-        hstr_free(vmargs);
-        throwException(env, STAGE_LOAD_RUNTIME, JNI_ERR, "Failed to read JVM path");
-        return false;
-    }
-    bool loaded = loadJavaVM(java_vm, jvm_path);
-    const char* load_err = loaded ? NULL : dlerror();
-    (*env)->ReleaseStringUTFChars(env, vmpath, jvm_path);
-    if(!loaded) {
-        hstr_free(vmargs);
-        throwException(env, STAGE_LOAD_RUNTIME, JNI_ERR, load_err);
+    if(!loadJavaVM(java_vm, jvm_path)) {
+        throwException(env, STAGE_LOAD_RUNTIME, JNI_ERR, dlerror());
         return false;
     }
 
@@ -288,7 +278,6 @@ Java_org_libre_launcher_utils_jre_JavaRunner_nativeLoadJVM(JNIEnv *env, jclass c
 
     char authErr[160];
     if(!auth_check_vm_args(vmArgs, authErr, sizeof(authErr))) {
-        auth_clear_launch_ticket();
         hstr_free(vmArgs);
         hstr_free(appArgs);
         throwException(env, STAGE_CREATE_RUNTIME, JNI_ERR, authErr);
@@ -337,6 +326,8 @@ Java_org_libre_launcher_utils_jre_JavaRunner_nativeLoadJVM(JNIEnv *env, jclass c
     jobjectArray vm_appArgs = hstr_to_jni(vm_env, appArgs, true);
 
     bool main_result = executeMain(vm_env, mainClassName, vm_appArgs);
+    (*java_vm.vm)->DetachCurrentThread(java_vm.vm);
+    (*java_vm.vm)->DestroyJavaVM(java_vm.vm);
     unloadJavaVM(&java_vm);
     if(!main_result) {
         throwException(env, STAGE_RUN_MAIN, JNI_ERR, "Failed to start the main class. Check latestlog.txt");

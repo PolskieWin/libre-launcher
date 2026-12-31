@@ -4,6 +4,7 @@ import android.view.KeyEvent;
 
 import androidx.annotation.Keep;
 
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.*;
@@ -66,14 +67,33 @@ public class CustomControls {
 	}
 
 	public void save(String path) throws IOException {
-		//Current version is the V3.2 so the version as to be marked as 8 !
+		// Current version is V3.2 marked as 9.
 		version = 9;
 		String jsonControls = Tools.GLOBAL_GSON.toJson(this);
-		try(FileOutputStream fileOutputStream = new FileOutputStream(path)) {
-			LayoutBitmaps.store(fileOutputStream, new LayoutBitmaps.ControlsContainer(
-					jsonControls,
-					mLayoutBitmaps
-			));
+		File target = new File(path);
+		File parent = target.getParentFile();
+		if (parent != null && !parent.exists() && !parent.mkdirs()) {
+			throw new IOException("Failed to create directory: " + parent.getAbsolutePath());
+		}
+		File tmp = new File(parent, target.getName() + ".tmp");
+		LayoutBitmaps.ControlsContainer container = new LayoutBitmaps.ControlsContainer(
+				jsonControls,
+				mLayoutBitmaps
+		);
+		try (FileOutputStream fileOutputStream = new FileOutputStream(tmp)) {
+			LayoutBitmaps.store(fileOutputStream, container);
+			fileOutputStream.flush();
+			fileOutputStream.getFD().sync();
+		}
+		if (!tmp.renameTo(target)) {
+			try (FileOutputStream fileOutputStream = new FileOutputStream(target)) {
+				LayoutBitmaps.store(fileOutputStream, container);
+				fileOutputStream.flush();
+				fileOutputStream.getFD().sync();
+			} finally {
+				//noinspection ResultOfMethodCallIgnored
+				tmp.delete();
+			}
 		}
 	}
 }

@@ -41,7 +41,7 @@ public final class CapeCatalog {
     public static final String ID_PREFIX = "mc:";
     private static final String TEXTURE_URL = "https://textures.minecraft.net/texture/";
     private static final String WIKI_API = "https://minecraft.wiki/api.php";
-    private static final String USER_AGENT = "CopperLauncher (https://github.com/CopperLauncher/Copper-Android)";
+    private static final String USER_AGENT = "LibreLauncher/Libre-Android (https://github.com/PolskieWin/libre-launcher)";
     private static final long CATALOG_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
     private static final int WIKI_BATCH = 20;
     private static final Pattern HASH = Pattern.compile("(?<![0-9a-fA-F])[0-9a-f]{64}(?![0-9a-fA-F])");
@@ -126,8 +126,8 @@ public final class CapeCatalog {
     private static List<Item> wikiItems() throws IOException, JSONException {
         File cache = catalogFile();
         if (cache.exists() && System.currentTimeMillis() - cache.lastModified() < CATALOG_MAX_AGE_MS) {
-            try {
-                List<Item> cached = parseCache(new String(readAll(new java.io.FileInputStream(cache), 1 << 20), StandardCharsets.UTF_8));
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(cache)) {
+                List<Item> cached = parseCache(new String(readAll(fis, 1 << 20), StandardCharsets.UTF_8));
                 if (!cached.isEmpty()) return cached;
             } catch (JSONException ignored) {
                 // A damaged cache is just fetched again
@@ -151,6 +151,17 @@ public final class CapeCatalog {
             JSONArray pages = new JSONObject(httpGet(WIKI_API + "?action=query&prop=revisions&rvprop=content"
                     + "&rvslots=main&redirects=1&format=json&formatversion=2&titles=" + URLEncoder.encode(joined, "UTF-8")))
                     .getJSONObject("query").getJSONArray("pages");
+            if (org.libre.launcher.RustManifestParser.isAvailable()) {
+                try {
+                    String raw = org.libre.launcher.RustManifestParser.extractWikiCapeHashesJson(pages.toString());
+                    JSONArray parsed = new JSONArray(raw);
+                    for (int i = 0; i < parsed.length(); i++) {
+                        JSONObject o = parsed.getJSONObject(i);
+                        items.add(new Item(o.getString("name"), o.getString("hash")));
+                    }
+                    continue;
+                } catch (Throwable ignored) {}
+            }
             for (int i = 0; i < pages.length(); i++) {
                 JSONObject page = pages.getJSONObject(i);
                 JSONArray revisions = page.optJSONArray("revisions");

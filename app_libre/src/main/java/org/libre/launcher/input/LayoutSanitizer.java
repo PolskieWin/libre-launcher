@@ -7,11 +7,13 @@ public class LayoutSanitizer {
 
     // Maybe add more conditions here later?
     private static boolean isValidFormula(String formula) {
-        return !formula.contains("Infinity") && !formula.contains("NaN");
+        return formula != null && !formula.contains("Infinity") && !formula.contains("NaN");
     }
 
     private static boolean isSaneData(ControlData controlData) {
-        if(controlData.getWidth() == 0 || controlData.getHeight() == 0) return false;
+        float w = controlData.getWidth();
+        float h = controlData.getHeight();
+        if (!Float.isFinite(w) || !Float.isFinite(h) || w <= 0f || h <= 0f) return false;
         return isValidFormula(controlData.dynamicX) && isValidFormula(controlData.dynamicY);
     }
 
@@ -27,6 +29,7 @@ public class LayoutSanitizer {
     }
 
     private static boolean sanitizeList(List<?> controlDataList) {
+        if (controlDataList == null) return false;
         boolean madeChanges = false;
         Iterator<?> iterator = controlDataList.iterator();
         while(iterator.hasNext()) {
@@ -45,6 +48,7 @@ public class LayoutSanitizer {
      * @return whether the sanitization process made any changes to the layout
      */
     public static boolean sanitizeLayout(CustomControls controls) {
+        if (controls == null) return false;
         boolean madeChanges = sanitizeList(controls.mControlDataList);
         if(sanitizeList(controls.mDrawerDataList)) madeChanges = true;
         if(sanitizeList(controls.mJoystickDataList)) madeChanges = true;

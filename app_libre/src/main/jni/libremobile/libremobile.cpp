@@ -189,6 +189,8 @@ static pthread_mutex_t s_branding_mutex = PTHREAD_MUTEX_INITIALIZER;
 static char s_branded_renderer[512] = {0};
 static char s_branded_version[512] = {0};
 
+static void* resolve_real_gl_symbol(const char* name);
+
 static PFNGLGETERRORPROC s_real_glGetError = NULL;
 static PFNGLGETFLOATVPROC s_real_glGetFloatv = NULL;
 static PFNGLDISPATCHCOMPUTEPROC s_real_glDispatchCompute = NULL;
@@ -213,6 +215,8 @@ static PFNGLGETTEXLEVELPARAMETERFVPROC s_real_glGetTexLevelParameterfv = NULL;
 static PFNGLBINDFRAMEBUFFERPROC s_real_glBindFramebuffer = NULL;
 static PFNGLDELETEFRAMEBUFFERSPROC s_real_glDeleteFramebuffers = NULL;
 static PFNGLPOPATTRIBPROC s_real_glPopAttrib = NULL;
+typedef void (*PFNGLVIEWPORTPROC)(GLint, GLint, GLsizei, GLsizei);
+static PFNGLVIEWPORTPROC s_real_glViewport = NULL;
 static PFNGLDRAWELEMENTSPROC s_real_glDrawElements = NULL;
 static PFNGLDRAWARRAYSPROC s_real_glDrawArrays = NULL;
 static PFNGLDRAWELEMENTSBASEVERTEXPROC s_real_glDrawElementsBaseVertex = NULL;
@@ -310,7 +314,6 @@ static int64_t adpf_target_for_duration(int64_t dur_ns, bool uncapped) {
 struct GlBackendCaps {
     bool is_gles;
     bool is_desktop_gl;
-    bool is_mg;
     int major_version;
     int minor_version;
     bool has_khr_debug;
@@ -325,7 +328,7 @@ struct GlBackendCaps {
 };
 
 static GlBackendCaps s_backend_caps = {
-    true, false, false, 3, 0, false, false, false, false, false,
+    true, false, 3, 0, false, false, false, false, false,
     16384, 2048, 16384, 256
 };
 static bool s_backend_caps_probed = false;
@@ -383,7 +386,8 @@ static bool env_is_truthy(const char* val) {
 }
 
 static void init_user_settings_from_env(bool force_log) {
-    bool disable_md = env_is_truthy(getenv("LIBREMOBILE_DISABLE_MULTIDRAW"));
+    bool disable_md = env_is_truthy(getenv("LIBREMOBILE_DISABLE_MULTIDRAW")) ||
+                      env_is_truthy(getenv("LIBREGL_DISABLE_MULTIDRAW"));
     s_disable_multidraw.store(disable_md, std::memory_order_release);
 
     bool expected = false;
@@ -443,8 +447,8 @@ static const size_t s_adreno_7xx_8xx_soc_count = sizeof(s_adreno_7xx_8xx_soc_ids
 
 static const char* const s_flagship_platform_names[] = {
     // Flagships
-    "sm8150", "sm8250", "sm8350", "sm8450", "sm8475", "sm8550", "sm8635", "sm8650", "sm8735", "sm8750", "sm8850",
-    "sm7475", "sm7675", "kona", "lahaina", "taro", "kalama", "pineapple", "sun", "canoe", "tuna",
+    "sm8150", "sm8250", "sm8350", "sm8450", "sm8475", "sm8550", "sm8650", "sm8735", "sm8750", "sm8850",
+    "sm7475", "sm7675", "kona", "lahaina", "taro", "kalama", "pineapple", "sun", "canoe",
     // Mid-range 7-series & 6 Gen 1/3/4 (excludes low-end 4xx / 680 / 685 / 695)
     "sm7325", "sm7350", "sm7435", "sm7450", "sm7550", "sm7635", "sm7750",
     "sm6435", "sm6450", "sm6475", "sm6635",
@@ -453,9 +457,9 @@ static const char* const s_flagship_platform_names[] = {
 static const size_t s_flagship_platform_count = sizeof(s_flagship_platform_names) / sizeof(s_flagship_platform_names[0]);
 
 static const char* const s_adreno_7xx_8xx_names[] = {
-    "sm8450", "sm8475", "sm8550", "sm8635", "sm8650", "sm8735", "sm8750", "sm8850",
+    "sm8450", "sm8475", "sm8550", "sm8650", "sm8735", "sm8750", "sm8850",
     "sm7475", "sm7550", "sm7635", "sm7675", "sm7750",
-    "taro", "cape", "kalama", "pineapple", "sun", "canoe", "tuna", "volcano", "cliffs"
+    "taro", "cape", "kalama", "pineapple", "sun", "canoe", "volcano", "cliffs"
 };
 static const size_t s_adreno_7xx_8xx_name_count = sizeof(s_adreno_7xx_8xx_names) / sizeof(s_adreno_7xx_8xx_names[0]);
 
@@ -466,27 +470,10 @@ static bool id_in_array(uint16_t id, const uint16_t* arr, size_t count) {
     return false;
 }
 
-static bool is_token_delim(unsigned char c) {
-    return c == '\0' || !isalnum(c);
-}
-
-static bool str_matches_token_ci(const char* target, const char* token) {
-    size_t tlen = strlen(token);
-    if (tlen == 0) return false;
-    const char* p = target;
-    while ((p = strcasestr(p, token)) != NULL) {
-        bool left_ok = (p == target) || is_token_delim(static_cast<unsigned char>(p[-1]));
-        bool right_ok = is_token_delim(static_cast<unsigned char>(p[tlen]));
-        if (left_ok && right_ok) return true;
-        p += 1;
-    }
-    return false;
-}
-
 static bool str_in_list(const char* target, const char* const* list, size_t count) {
     if (!target || !target[0]) return false;
     for (size_t i = 0; i < count; i++) {
-        if (str_matches_token_ci(target, list[i])) return true;
+        if (strcasestr(target, list[i]) != NULL) return true;
     }
     return false;
 }
@@ -613,6 +600,7 @@ static void refresh_egl_handles() {
             __atomic_store_n(&s_real_glBindFramebuffer, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glDeleteFramebuffers, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glPopAttrib, NULL, __ATOMIC_RELEASE);
+            __atomic_store_n(&s_real_glViewport, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glDrawElements, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glDrawArrays, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_real_glDrawElementsBaseVertex, NULL, __ATOMIC_RELEASE);
@@ -626,7 +614,7 @@ static void refresh_egl_handles() {
             __atomic_store_n(&s_real_eglMakeCurrent, NULL, __ATOMIC_RELEASE);
             __atomic_store_n(&s_backend_caps_probed, false, __ATOMIC_RELEASE);
             s_backend_is_desktop_gl.store(false, std::memory_order_release);
-            __atomic_add_fetch(&s_gl_state_epoch, 1u, __ATOMIC_RELEASE);
+            uint32_t new_epoch = __atomic_add_fetch(&s_gl_state_epoch, 1u, __ATOMIC_RELEASE);
             PFNEGLGETPROCADDRESSPROC egpa = (PFNEGLGETPROCADDRESSPROC)dlsym(handle, "eglGetProcAddress");
             if (egpa && egpa != (PFNEGLGETPROCADDRESSPROC)&eglGetProcAddress && egpa != (PFNEGLGETPROCADDRESSPROC)&libre_eglGetProcAddress) {
                 s_real_eglGetProcAddress = egpa;
@@ -635,6 +623,8 @@ static void refresh_egl_handles() {
             if (glgs && glgs != (PFNGLGETSTRINGPROC)&glGetString && glgs != (PFNGLGETSTRINGPROC)&libre_glGetString) {
                 s_real_glGetString = glgs;
             }
+            libre_gl_backend_set_resolver(resolve_real_gl_symbol, new_epoch, false);
+            libre_gl_backend_invalidate_all();
         }
         pthread_mutex_unlock(&s_egl_mutex);
     }
@@ -766,7 +756,7 @@ static void query_real_ext_flags(bool is_gles,
 }
 
 static bool is_mobileglues_env_or_loaded() {
-    const char* backend = getenv("LIBREMOBILE_BACKEND");
+    const char* backend = getenv("LIBRE_SODIUM_BACKEND");
     if (backend && strcasecmp(backend, "mobileglues") == 0) return true;
     if (dlopen("libmobileglues.so", RTLD_NOLOAD) != NULL) return true;
     const char* libgl_gles = getenv("LIBGL_GLES");
@@ -794,7 +784,7 @@ static GlBackendCaps get_backend_caps() {
     }
 
     GlBackendCaps caps = {
-        true, false, false, 3, 0, false, false, false, false, false,
+        true, false, 3, 0, false, false, false, false, false,
         16384, 2048, 16384, 256
     };
 
@@ -835,7 +825,6 @@ static GlBackendCaps get_backend_caps() {
 
     caps.is_gles = is_gles;
     caps.is_desktop_gl = is_desktop_gl;
-    caps.is_mg = is_mg;
     caps.major_version = major;
     caps.minor_version = minor;
     caps.has_khr_debug = (is_desktop_gl && (major > 4 || (major == 4 && minor >= 3))) ||
@@ -872,6 +861,8 @@ static GlBackendCaps get_backend_caps() {
     s_backend_caps = caps;
     s_backend_is_desktop_gl.store(caps.is_desktop_gl, std::memory_order_release);
     __atomic_store_n(&s_backend_caps_probed, true, __ATOMIC_RELEASE);
+    uint32_t cur_epoch = __atomic_load_n(&s_gl_state_epoch, __ATOMIC_ACQUIRE);
+    libre_gl_backend_set_resolver(resolve_real_gl_symbol, cur_epoch, caps.is_desktop_gl);
     pthread_mutex_unlock(&s_gl_state_mutex);
     return caps;
 }
@@ -967,7 +958,7 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         // Map desktop GL_PRIMITIVE_RESTART cleanly on GLES
         case GL_PRIMITIVE_RESTART:
             if (real_fn) {
-                real_fn((caps.is_desktop_gl || caps.is_mg) ? GL_PRIMITIVE_RESTART : GL_PRIMITIVE_RESTART_FIXED_INDEX);
+                real_fn(caps.is_desktop_gl ? GL_PRIMITIVE_RESTART : GL_PRIMITIVE_RESTART_FIXED_INDEX);
                 forwarded = true;
             }
             break;
@@ -975,28 +966,28 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         // Extension/version-gated capabilities
         case GL_DEBUG_OUTPUT:
         case GL_DEBUG_OUTPUT_SYNCHRONOUS:
-            if ((caps.has_khr_debug || caps.is_mg) && real_fn) {
+            if (caps.has_khr_debug && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
             break;
 
         case GL_SAMPLE_SHADING:
-            if ((caps.has_sample_shading || caps.is_mg) && real_fn) {
+            if (caps.has_sample_shading && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
             break;
 
         case GL_FRAMEBUFFER_SRGB:
-            if ((caps.has_srgb_write_ctrl || caps.is_mg) && real_fn) {
+            if (caps.has_srgb_write_ctrl && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
             break;
 
         case GL_DEPTH_CLAMP:
-            if ((caps.has_depth_clamp || caps.is_mg) && real_fn) {
+            if (caps.has_depth_clamp && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
@@ -1010,7 +1001,7 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         case GL_CLIP_DISTANCE5:
         case GL_CLIP_DISTANCE6:
         case GL_CLIP_DISTANCE7:
-            if ((caps.has_clip_cull_dist || caps.is_mg) && real_fn) {
+            if (caps.has_clip_cull_dist && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
@@ -1025,7 +1016,7 @@ static void handle_gl_cap_toggle(GLenum cap, bool enable) {
         case GL_POLYGON_OFFSET_POINT:
         case GL_POLYGON_OFFSET_LINE:
         case GL_SAMPLE_ALPHA_TO_ONE:
-            if ((caps.is_desktop_gl || caps.is_mg) && real_fn) {
+            if (caps.is_desktop_gl && real_fn) {
                 real_fn(cap);
                 forwarded = true;
             }
@@ -1220,15 +1211,19 @@ static void libre_cap_glLineWidth(GLfloat width) {
 }
 
 static void libre_cap_glPolygonOffset(GLfloat factor, GLfloat units) {
-    if (!s_real_glPolygonOffset) {
-        s_real_glPolygonOffset = (PFNGLPOLYGONOFFSETPROC)resolve_real_gl_symbol("glPolygonOffset");
-    }
-    if (!s_real_glPolygonOffset) return;
     if (s_capability_mask.load(std::memory_order_acquire) & CAP_POLYGON_OFFSET_FIX) {
         if (units != 0.0f && fabsf(units) < 2.0f) {
             units = (units < 0.0f) ? -2.0f : 2.0f;
         }
     }
+    if (libre_gl_backend_is_active()) {
+        libre_gl_backend_polygon_offset(factor, units);
+        return;
+    }
+    if (!s_real_glPolygonOffset) {
+        s_real_glPolygonOffset = (PFNGLPOLYGONOFFSETPROC)resolve_real_gl_symbol("glPolygonOffset");
+    }
+    if (!s_real_glPolygonOffset) return;
     s_real_glPolygonOffset(factor, units);
 }
 
@@ -1242,7 +1237,10 @@ static void libre_cap_glShaderSource(GLuint shader, GLsizei count, const char* c
     if (!s_real_glShaderSource) return;
 
     uint64_t caps = s_capability_mask.load(std::memory_order_acquire);
-    if ((caps & CAP_AUTO_GLSL_PRECISION) == 0 || count <= 0 || !string) {
+    bool force_core_330 = (caps & CAP_FORCE_CORE_PROFILE_330) != 0;
+    // Mesa desktop GL natively supports mid-shader #extension via allow_glsl_extension_directive_midshader
+    if ((caps & CAP_AUTO_GLSL_PRECISION) == 0 || count <= 0 || !string ||
+        (!force_core_330 && s_backend_is_desktop_gl.load(std::memory_order_acquire))) {
         s_real_glShaderSource(shader, count, string, length);
         return;
     }
@@ -1256,7 +1254,6 @@ static void libre_cap_glShaderSource(GLuint shader, GLsizei count, const char* c
     }
     bool is_fragment = (shader_type == (GLint)GL_FRAGMENT_SHADER);
     bool is_mali = s_is_mali_gpu.load(std::memory_order_acquire);
-    bool force_core_330 = (caps & CAP_FORCE_CORE_PROFILE_330) != 0;
 
     libre::PatchedShader patched{};
     if (libre::maybe_patch_glsl_source(count, string, length, is_fragment, is_mali, force_core_330, &patched)) {
@@ -1271,15 +1268,9 @@ static void libre_cap_glShaderSource(GLuint shader, GLsizei count, const char* c
 
 static void libre_cap_glFinish(void) {
     pthread_once(&s_allow_finish_once, init_allow_finish_once);
-    PFNGLFINISHPROC finish_fn = __atomic_load_n(&s_real_glFinish, __ATOMIC_ACQUIRE);
-    if (!finish_fn) {
-        void* fn = resolve_real_gl_symbol("glFinish");
-        if (fn && fn != (void*)&libre_cap_glFinish) {
-            finish_fn = (PFNGLFINISHPROC)fn;
-            __atomic_store_n(&s_real_glFinish, finish_fn, __ATOMIC_RELEASE);
-        }
-    }
-    if (s_is_mali_gpu.load(std::memory_order_acquire) && !s_allow_finish_value) {
+    bool downgrade_tbdr = s_is_mali_gpu.load(std::memory_order_acquire) ||
+                          (libre_gl_backend_is_active() && s_is_adreno_gpu.load(std::memory_order_acquire));
+    if (downgrade_tbdr && !s_allow_finish_value) {
         PFNGLFLUSHPROC flush_fn = __atomic_load_n(&s_real_glFlush, __ATOMIC_ACQUIRE);
         if (!flush_fn) {
             void* fn = resolve_real_gl_symbol("glFlush");
@@ -1290,6 +1281,14 @@ static void libre_cap_glFinish(void) {
         }
         if (flush_fn) flush_fn();
         return;
+    }
+    PFNGLFINISHPROC finish_fn = __atomic_load_n(&s_real_glFinish, __ATOMIC_ACQUIRE);
+    if (!finish_fn) {
+        void* fn = resolve_real_gl_symbol("glFinish");
+        if (fn && fn != (void*)&libre_cap_glFinish) {
+            finish_fn = (PFNGLFINISHPROC)fn;
+            __atomic_store_n(&s_real_glFinish, finish_fn, __ATOMIC_RELEASE);
+        }
     }
     if (finish_fn) finish_fn();
 }
@@ -1748,16 +1747,14 @@ const unsigned char* libre_glGetString(unsigned int name) {
         pthread_mutex_lock(&s_branding_mutex);
         const char* raw_c = (const char*)raw;
         if (raw_c && raw_c[0] != '\0') {
+            if (strcasestr(raw_c, "Mali") != NULL || strcasestr(raw_c, "Immortalis") != NULL || strcasestr(raw_c, "ARM") != NULL) {
+                s_is_mali_gpu.store(true, std::memory_order_release);
+            }
             if (strcasestr(raw_c, "Adreno") != NULL || strcasestr(raw_c, "Turnip") != NULL || strcasestr(raw_c, "Freedreno") != NULL) {
                 s_is_adreno_gpu.store(true, std::memory_order_release);
             }
-            if (!s_is_adreno_gpu.load(std::memory_order_acquire)) {
-                if (strcasestr(raw_c, "Mali") != NULL || strcasestr(raw_c, "Immortalis") != NULL) {
-                    s_is_mali_gpu.store(true, std::memory_order_release);
-                }
-                if (strcasestr(raw_c, "Xclipse") != NULL || strcasestr(raw_c, "AMD") != NULL) {
-                    s_is_xclipse_gpu.store(true, std::memory_order_release);
-                }
+            if (strcasestr(raw_c, "Xclipse") != NULL || strcasestr(raw_c, "AMD") != NULL || strcasestr(raw_c, "Samsung") != NULL) {
+                s_is_xclipse_gpu.store(true, std::memory_order_release);
             }
         }
         format_short_gl_renderer(raw_c, s_branded_renderer, sizeof(s_branded_renderer));
@@ -1767,10 +1764,26 @@ const unsigned char* libre_glGetString(unsigned int name) {
 
     if (s_libre_mobile_active && name == GL_VERSION && raw != NULL) {
         const char* raw_c = (const char*)raw;
-        if (raw_c[0] != '\0' && strstr(raw_c, "LibreMobile-") == NULL) {
+        if (raw_c[0] != '\0' && strstr(raw_c, "LibreMobile-") == NULL && strstr(raw_c, "LibreGL") == NULL) {
             bool force_core_330 = (s_capability_mask.load(std::memory_order_acquire) & CAP_FORCE_CORE_PROFILE_330) != 0;
             pthread_mutex_lock(&s_branding_mutex);
-            format_short_gl_version(raw_c, force_core_330, s_branded_version, sizeof(s_branded_version));
+            if (libre_gl_backend_is_active()) {
+                char lead_ver[32];
+                size_t i = 0;
+                if (raw_c[0] >= '0' && raw_c[0] <= '9') {
+                    while (raw_c[i] != '\0' && raw_c[i] != ' ' && raw_c[i] != '\t' && i < sizeof(lead_ver) - 1) {
+                        lead_ver[i] = raw_c[i];
+                        ++i;
+                    }
+                    lead_ver[i] = '\0';
+                } else {
+                    snprintf(lead_ver, sizeof(lead_ver), "%s", force_core_330 ? "3.3.0" : "4.6.0");
+                }
+                snprintf(s_branded_version, sizeof(s_branded_version),
+                         "%s LibreGL (LibreMobile-%s)", lead_ver, LIBREMOBILE_BRAND_VERSION);
+            } else {
+                format_short_gl_version(raw_c, force_core_330, s_branded_version, sizeof(s_branded_version));
+            }
             pthread_mutex_unlock(&s_branding_mutex);
             return (const unsigned char*)s_branded_version;
         }
@@ -1924,6 +1937,14 @@ void libre_glGetTexLevelParameterfv(unsigned int target, int level,
 
 extern "C" __attribute__((visibility("default")))
 void libre_glBindFramebuffer(unsigned int target, unsigned int framebuffer) {
+    if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
+        t_bound_draw_fbo = framebuffer;
+        t_draw_fbo_tracked = true;
+    }
+    if (libre_gl_backend_is_active()) {
+        libre_gl_backend_bind_framebuffer(target, framebuffer);
+        return;
+    }
     PFNGLBINDFRAMEBUFFERPROC fn = __atomic_load_n(&s_real_glBindFramebuffer, __ATOMIC_ACQUIRE);
     if (!fn) {
         ensure_initialized();
@@ -1935,16 +1956,24 @@ void libre_glBindFramebuffer(unsigned int target, unsigned int framebuffer) {
         }
     }
     if (fn) {
-        if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
-            t_bound_draw_fbo = framebuffer;
-            t_draw_fbo_tracked = true;
-        }
         fn(target, framebuffer);
     }
 }
 
 extern "C" __attribute__((visibility("default")))
 void libre_glDeleteFramebuffers(int n, const unsigned int* framebuffers) {
+    if (t_draw_fbo_tracked && t_bound_draw_fbo != 0 && framebuffers && n > 0) {
+        for (int i = 0; i < n; ++i) {
+            if (framebuffers[i] == t_bound_draw_fbo) {
+                t_bound_draw_fbo = 0;
+                break;
+            }
+        }
+    }
+    if (libre_gl_backend_is_active()) {
+        libre_gl_backend_delete_framebuffers(n, framebuffers);
+        return;
+    }
     PFNGLDELETEFRAMEBUFFERSPROC fn = __atomic_load_n(&s_real_glDeleteFramebuffers, __ATOMIC_ACQUIRE);
     if (!fn) {
         ensure_initialized();
@@ -1956,14 +1985,6 @@ void libre_glDeleteFramebuffers(int n, const unsigned int* framebuffers) {
         }
     }
     if (fn) {
-        if (t_draw_fbo_tracked && t_bound_draw_fbo != 0 && framebuffers && n > 0) {
-            for (int i = 0; i < n; ++i) {
-                if (framebuffers[i] == t_bound_draw_fbo) {
-                    t_bound_draw_fbo = 0;
-                    break;
-                }
-            }
-        }
         fn(n, framebuffers);
     }
 }
@@ -1972,6 +1993,9 @@ extern "C" __attribute__((visibility("default")))
 void libre_glPopAttrib(void) {
     t_cap_known = 0;
     t_cap_enabled = 0;
+    if (libre_gl_backend_is_active()) {
+        libre_gl_backend_invalidate_all();
+    }
     PFNGLPOPATTRIBPROC fn = __atomic_load_n(&s_real_glPopAttrib, __ATOMIC_ACQUIRE);
     if (!fn) {
         ensure_initialized();
@@ -1985,13 +2009,148 @@ void libre_glPopAttrib(void) {
     if (fn) fn();
 }
 
-static bool is_multidraw_disabled() {
-    if (s_disable_multidraw.load(std::memory_order_acquire)) return true;
-    if (env_is_truthy(getenv("LIBREMOBILE_DISABLE_MULTIDRAW"))) {
-        s_disable_multidraw.store(true, std::memory_order_release);
-        return true;
+extern "C" __attribute__((visibility("default")))
+void libre_glUseProgram(unsigned int program) {
+    libre_gl_backend_use_program(program);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBindVertexArray(unsigned int vao) {
+    libre_gl_backend_bind_vao(vao);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBindBuffer(unsigned int target, unsigned int buffer) {
+    libre_gl_backend_bind_buffer(target, buffer);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glActiveTexture(unsigned int unit) {
+    libre_gl_backend_active_texture(unit);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBindTexture(unsigned int target, unsigned int tex) {
+    libre_gl_backend_bind_texture(target, tex);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBindSampler(unsigned int unit, unsigned int sampler) {
+    libre_gl_backend_bind_sampler(unit, sampler);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDepthMask(unsigned char flag) {
+    libre_gl_backend_depth_mask(flag != 0);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glColorMask(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
+    libre_gl_backend_color_mask(r != 0, g != 0, b != 0, a != 0);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDepthFunc(unsigned int func) {
+    libre_gl_backend_depth_func(func);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glCullFace(unsigned int mode) {
+    libre_gl_backend_cull_face(mode);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glFrontFace(unsigned int mode) {
+    libre_gl_backend_front_face(mode);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBlendFunc(unsigned int sfactor, unsigned int dfactor) {
+    libre_gl_backend_blend_func(sfactor, dfactor);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBlendFuncSeparate(unsigned int src_rgb, unsigned int dst_rgb,
+                               unsigned int src_alpha, unsigned int dst_alpha) {
+    libre_gl_backend_blend_func_separate(src_rgb, dst_rgb, src_alpha, dst_alpha);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBlendEquation(unsigned int mode) {
+    libre_gl_backend_blend_equation(mode);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glBlendEquationSeparate(unsigned int mode_rgb, unsigned int mode_alpha) {
+    libre_gl_backend_blend_equation_separate(mode_rgb, mode_alpha);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glViewport(int x, int y, int width, int height) {
+    if (libre_gl_backend_is_active()) {
+        libre_gl_backend_viewport(x, y, width, height);
+        return;
     }
-    return false;
+    // Always track FBO-0 viewport for touch mapping even outside LibreGL state caching
+    if (width > 0 && height > 0 && (!t_draw_fbo_tracked || t_bound_draw_fbo == 0)) {
+        libre_gl_backend_viewport(x, y, width, height);
+        return;
+    }
+    PFNGLVIEWPORTPROC fn = __atomic_load_n(&s_real_glViewport, __ATOMIC_ACQUIRE);
+    if (!fn) {
+        ensure_initialized();
+        refresh_egl_handles();
+        PFNGLVIEWPORTPROC resolved = (PFNGLVIEWPORTPROC)resolve_real_gl_symbol("glViewport");
+        if (resolved && resolved != &libre_glViewport) {
+            __atomic_store_n(&s_real_glViewport, resolved, __ATOMIC_RELEASE);
+            fn = resolved;
+        }
+    }
+    if (fn) fn(x, y, width, height);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glScissor(int x, int y, int width, int height) {
+    libre_gl_backend_scissor(x, y, width, height);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glEnablei(unsigned int cap, unsigned int index) {
+    libre_gl_backend_set_cap_i(cap, index, true);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDisablei(unsigned int cap, unsigned int index) {
+    libre_gl_backend_set_cap_i(cap, index, false);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDeleteProgram(unsigned int program) {
+    libre_gl_backend_delete_program(program);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDeleteVertexArrays(int n, const unsigned int* arrays) {
+    libre_gl_backend_delete_vaos(n, arrays);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDeleteBuffers(int n, const unsigned int* buffers) {
+    libre_gl_backend_delete_buffers(n, buffers);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDeleteTextures(int n, const unsigned int* textures) {
+    libre_gl_backend_delete_textures(n, textures);
+}
+
+extern "C" __attribute__((visibility("default")))
+void libre_glDeleteSamplers(int n, const unsigned int* samplers) {
+    libre_gl_backend_delete_samplers(n, samplers);
+}
+
+static inline bool is_multidraw_disabled() {
+    return s_disable_multidraw.load(std::memory_order_relaxed);
 }
 
 extern "C" __attribute__((visibility("default")))
@@ -2248,6 +2407,8 @@ void libre_fsr1_postprocess_before_swap(void* dpy, void* surf) {
         s_pfn_query_surf(edpy, esurf, EGL_HEIGHT, &surf_h);
     }
 
+    libre_gl_backend_on_frame_swap(surf_w, surf_h);
+
     GlBackendCaps caps = get_backend_caps();
     libre::fsr1_run_before_swap(surf_w, surf_h, epoch, ectx, caps.is_desktop_gl, fsr1_resolve_gl_proc);
 }
@@ -2273,11 +2434,16 @@ unsigned int libre_eglMakeCurrent(void* dpy, void* draw, void* read, void* ctx) 
     }
     EGLBoolean ok = fn ? fn((EGLDisplay)dpy, (EGLSurface)draw, (EGLSurface)read, (EGLContext)ctx) : EGL_FALSE;
     if (ok) {
-        __atomic_add_fetch(&s_gl_state_epoch, 1u, __ATOMIC_RELEASE);
+        uint32_t new_epoch = __atomic_add_fetch(&s_gl_state_epoch, 1u, __ATOMIC_RELEASE);
         t_cap_known = 0;
         t_cap_enabled = 0;
         t_draw_fbo_tracked = false;
         t_bound_draw_fbo = 0;
+        libre_gl_backend_set_resolver(
+                resolve_real_gl_symbol,
+                new_epoch,
+                s_backend_is_desktop_gl.load(std::memory_order_acquire));
+        libre_gl_backend_invalidate_all();
     }
     return (unsigned int)ok;
 }
@@ -2418,8 +2584,38 @@ void* libre_eglGetProcAddress(const char* procname) {
         if (strcmp(procname, "glPopAttrib") == 0) {
             return (void*)&libre_glPopAttrib;
         }
+        if (strcmp(procname, "glViewport") == 0) {
+            return (void*)&libre_glViewport;
+        }
         if (strcmp(procname, "eglMakeCurrent") == 0) {
             return (void*)&libre_eglMakeCurrent;
+        }
+        if (libre_gl_backend_is_active()) {
+            if (strcmp(procname, "glUseProgram") == 0) return (void*)&libre_glUseProgram;
+            if (strcmp(procname, "glBindVertexArray") == 0) return (void*)&libre_glBindVertexArray;
+            if (strcmp(procname, "glBindBuffer") == 0) return (void*)&libre_glBindBuffer;
+            if (strcmp(procname, "glActiveTexture") == 0) return (void*)&libre_glActiveTexture;
+            if (strcmp(procname, "glBindTexture") == 0) return (void*)&libre_glBindTexture;
+            if (strcmp(procname, "glBindSampler") == 0) return (void*)&libre_glBindSampler;
+            if (strcmp(procname, "glDepthMask") == 0) return (void*)&libre_glDepthMask;
+            if (strcmp(procname, "glColorMask") == 0) return (void*)&libre_glColorMask;
+            if (strcmp(procname, "glDepthFunc") == 0) return (void*)&libre_glDepthFunc;
+            if (strcmp(procname, "glCullFace") == 0) return (void*)&libre_glCullFace;
+            if (strcmp(procname, "glFrontFace") == 0) return (void*)&libre_glFrontFace;
+            if (strcmp(procname, "glBlendFunc") == 0) return (void*)&libre_glBlendFunc;
+            if (strcmp(procname, "glBlendFuncSeparate") == 0) return (void*)&libre_glBlendFuncSeparate;
+            if (strcmp(procname, "glBlendEquation") == 0) return (void*)&libre_glBlendEquation;
+            if (strcmp(procname, "glBlendEquationSeparate") == 0) return (void*)&libre_glBlendEquationSeparate;
+            if (strcmp(procname, "glScissor") == 0) return (void*)&libre_glScissor;
+            if (strcmp(procname, "glEnablei") == 0) return (void*)&libre_glEnablei;
+            if (strcmp(procname, "glDisablei") == 0) return (void*)&libre_glDisablei;
+            if (strcmp(procname, "glDeleteProgram") == 0) return (void*)&libre_glDeleteProgram;
+            if (strcmp(procname, "glDeleteVertexArrays") == 0) return (void*)&libre_glDeleteVertexArrays;
+            if (strcmp(procname, "glDeleteBuffers") == 0) return (void*)&libre_glDeleteBuffers;
+            if (strcmp(procname, "glDeleteTextures") == 0) return (void*)&libre_glDeleteTextures;
+            if (strcmp(procname, "glDeleteSamplers") == 0) return (void*)&libre_glDeleteSamplers;
+            if (strcmp(procname, "glPolygonOffset") == 0) return (void*)&libre_cap_glPolygonOffset;
+            if (strcmp(procname, "glFinish") == 0) return (void*)&libre_cap_glFinish;
         }
         if (is_multidraw_disabled()) {
             if (strcmp(procname, "glMultiDrawElements") == 0) {
@@ -2532,21 +2728,12 @@ static void apply_common_mobile_optimizations() {
 
     const char* force_vsync = getenv("FORCE_VSYNC");
     bool vsync_forced = force_vsync && (strcmp(force_vsync, "1") == 0 || strcasecmp(force_vsync, "true") == 0);
-    const char* backend_env = getenv("LIBREMOBILE_BACKEND");
-    const char* force_backend_env = getenv("LIBREMOBILE_FORCE_BACKEND");
-    bool backend_forced = force_backend_env && strcmp(force_backend_env, "1") == 0;
-    bool use_mobileglues = backend_env && strcasecmp(backend_env, "mobileglues") == 0;
-    bool use_libregl_req = backend_env && strcasecmp(backend_env, "libregl") == 0;
-    bool use_zink_req = backend_env && strcasecmp(backend_env, "zink") == 0;
-    bool force_override_vk = backend_forced && (use_mobileglues || use_libregl_req || use_zink_req);
-    bool direct_vk = !force_override_vk && is_direct_vulkan_env();
+    bool native_vulkan = is_direct_vulkan_env();
     setenv("vblank_mode", vsync_forced ? "1" : "0", 0);
     setenv("LIBRE_UNCAPPED_FPS", vsync_forced ? "0" : "1", 0);
 
-    if (direct_vk || use_mobileglues) {
-        if (direct_vk) {
-            setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
-        }
+    if (native_vulkan) {
+        setenv("LIBRE_VULKANMOD_ICD_BYPASS", "1", 1);
         static const char* const kStripKeys[] = {
             "MESA_LOADER_DRIVER_OVERRIDE",
             "MESA_GLSL_VERSION_OVERRIDE",
@@ -2570,7 +2757,6 @@ static void apply_common_mobile_optimizations() {
             "glsl_zero_init"
         };
         for (const char* key : kStripKeys) {
-            if (use_mobileglues && strcmp(key, "LIBGL_NOERROR") == 0) continue;
             unsetenv(key);
         }
         return;
@@ -2670,9 +2856,9 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     LOGI("Activating LibreMobile Engine (Adreno=%d, Mali=%d, Xclipse=%d)",
          isAdreno, isMali, isXclipse);
 
-    s_is_adreno_gpu.store(isAdreno == JNI_TRUE, std::memory_order_release);
-    s_is_mali_gpu.store(isMali == JNI_TRUE, std::memory_order_release);
-    s_is_xclipse_gpu.store(isXclipse == JNI_TRUE, std::memory_order_release);
+    if (isXclipse) {
+        s_is_xclipse_gpu.store(true, std::memory_order_release);
+    }
     apply_common_mobile_optimizations();
     uint64_t active_caps = LibreMobile_InitCapabilitiesFromEnv();
     init_user_settings_from_env(false);
@@ -2706,29 +2892,28 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     }
 
     if (isAdreno) {
+        s_is_adreno_gpu.store(true, std::memory_order_release);
         bool isFlagship = detect_is_flagship_adreno();
         bool is7xx8xx = detect_is_adreno_7xx_8xx();
 
         LOGI("Configuring %s Snapdragon Turnip profile (7xx/8xx=%d, present=%s)",
              isFlagship ? "Flagship" : "Mid-Range", is7xx8xx, present_mode);
-        if (!direct_vk && !use_libregl_req) {
+        if (!direct_vk) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
         }
-        const char* existing_fd = getenv("FD_DEV_FEATURES");
-        if (!existing_fd || existing_fd[0] == '\0') {
-            unsetenv("FD_DEV_FEATURES");
-        }
+        unsetenv("FD_DEV_FEATURES");
         const char* existing_tu = getenv("TU_DEBUG");
         if (!existing_tu || existing_tu[0] == '\0') {
             unsetenv("TU_DEBUG");
         }
     } else if (isMali) {
+        s_is_mali_gpu.store(true, std::memory_order_release);
         LOGI("Configuring MediaTek / ARM Mali-Immortalis profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        if (!direct_vk && !use_libregl_req) {
+        if (!direct_vk) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
             setenv("ZINK_DEBUG", "compact", 0);
         } else {
@@ -2736,12 +2921,13 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
             unsetenv("ZINK_DEBUG");
         }
     } else if (isXclipse) {
+        s_is_xclipse_gpu.store(true, std::memory_order_release);
         LOGI("Configuring Samsung Xclipse profile (present=%s)", present_mode);
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
         unsetenv("ZINK_DEBUG");
         unsetenv("RADV_DEBUG");
-        if (!direct_vk && !use_libregl_req) {
+        if (!direct_vk) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
@@ -2749,7 +2935,7 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
     } else {
         unsetenv("FD_DEV_FEATURES");
         unsetenv("TU_DEBUG");
-        if (!direct_vk && !use_libregl_req) {
+        if (!direct_vk) {
             setenv("MESA_VK_WSI_PRESENT_MODE", present_mode, 0);
         } else {
             unsetenv("MESA_VK_WSI_PRESENT_MODE");
@@ -2762,15 +2948,38 @@ Java_org_libre_launcher_game_renderer_impl_LibreMobileRenderSpec_nativeSetupMobi
             LOGI("Forcing LibreMobile backend: libregl");
         }
         const char* disable_mdi_env = getenv("LIBREGL_DISABLE_MULTIDRAW");
-        bool disable_mdi = disable_mdi_env && strcmp(disable_mdi_env, "1") == 0;
+        bool disable_mdi = (disable_mdi_env && strcmp(disable_mdi_env, "1") == 0) ||
+                           env_is_truthy(getenv("LIBREMOBILE_DISABLE_MULTIDRAW"));
+        if (disable_mdi) {
+            s_disable_multidraw.store(true, std::memory_order_release);
+        }
         const char* ver_override = getenv("LIBREGL_GL_VERSION");
         const char* cache_dir = getenv("LIBREGL_SHADER_CACHE_DIR");
+        uint32_t cur_epoch = __atomic_load_n(&s_gl_state_epoch, __ATOMIC_ACQUIRE);
+        libre_gl_backend_set_resolver(
+                resolve_real_gl_symbol,
+                cur_epoch,
+                s_backend_is_desktop_gl.load(std::memory_order_acquire));
         libre_gl_backend_init(
                 isAdreno, isMali, isXclipse, active_caps, disable_mdi, ver_override, cache_dir);
     } else {
         libre_gl_backend_shutdown();
     }
 
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_libre_launcher_game_GameView_nativeGetLiveViewportMetrics(
+        JNIEnv *env,
+        jclass clazz,
+        jintArray out6) {
+    (void)clazz;
+    if (!out6 || env->GetArrayLength(out6) < 6) return JNI_FALSE;
+    jint metrics[6] = {0, 0, 0, 0, 0, 0};
+    bool ok = libre_gl_backend_get_live_viewport_metrics(metrics);
+    if (!ok) return JNI_FALSE;
+    env->SetIntArrayRegion(out6, 0, 6, metrics);
     return JNI_TRUE;
 }
 

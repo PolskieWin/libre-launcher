@@ -40,6 +40,23 @@ public abstract class ForgelikeUtils {
     }
 
     public List<String> downloadVersions() throws IOException {
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                return DownloadUtils.downloadStringCached(mMetadataUrl, mCachePrefix + "_versions", input -> {
+                    try {
+                        String raw = org.libre.launcher.RustManifestParser.parseForgelikeMavenXmlJson(input);
+                        String[] arr = Tools.GLOBAL_GSON.fromJson(raw, String[].class);
+                        if (arr == null) return java.util.Collections.emptyList();
+                        return java.util.Arrays.asList(arr);
+                    } catch (Throwable t) {
+                        throw new DownloadUtils.ParseException(new Exception(t));
+                    }
+                });
+            } catch (DownloadUtils.ParseException e) {
+                e.printStackTrace();
+                return null;
+            }
+        }
         SAXParser saxParser;
         try {
             SAXParserFactory parserFactory = SAXParserFactory.newInstance();
@@ -76,17 +93,11 @@ public abstract class ForgelikeUtils {
         List<String> versions = downloadVersions();
         if (versions == null) return null;
         String versionStart = String.format(mVersionResolver, gameVersion, modLoaderVersion);
-        String prefixMatch = null;
-        String prefix = versionStart + "-";
         for (String versionName : versions) {
-            if (versionName.equals(versionStart)) {
-                return createInstaller(versionName);
-            }
-            if (prefixMatch == null && versionName.startsWith(prefix)) {
-                prefixMatch = versionName;
-            }
+            if (!versionName.startsWith(versionStart)) continue;
+            return createInstaller(versionName);
         }
-        return prefixMatch != null ? createInstaller(prefixMatch) : null;
+        return null;
     }
 
     public InstanceInstaller createInstaller(String fullVersion) throws IOException {

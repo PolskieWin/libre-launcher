@@ -13,5 +13,5 @@ jni = "0.21"
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
-panic = "unwind"
+panic = "abort"
 strip = "symbols"

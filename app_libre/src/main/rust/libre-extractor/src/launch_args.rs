@@ -114,14 +114,12 @@ pub fn ensure_forge_neoforge_args(args: &mut Vec<String>, version_id: &str, targ
             "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
             "--add-opens=java.base/jdk.internal.loader=ALL-UNNAMED",
             "--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED",
+            "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+            "--add-exports=java.base/sun.security.action=ALL-UNNAMED",
             "--add-exports=jdk.naming.dns/com.sun.jndi.dns=java.naming",
         ];
         for flag in JAVA16_PLUS {
             add_if_missing(args, flag);
-        }
-        if target_java < 25 {
-            add_if_missing(args, "--add-opens=java.base/sun.security.action=ALL-UNNAMED");
-            add_if_missing(args, "--add-exports=java.base/sun.security.action=ALL-UNNAMED");
         }
     }
 }

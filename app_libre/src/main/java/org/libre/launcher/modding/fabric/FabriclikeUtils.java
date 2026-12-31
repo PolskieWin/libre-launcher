@@ -104,6 +104,13 @@ public class FabriclikeUtils {
     }
 
     private static FabricVersion[] deserializeLoaderVersions(String input) throws JSONException {
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String raw = org.libre.launcher.RustManifestParser.parseFabricLoaderVersionsJson(input);
+                FabricVersion[] parsed = Tools.GLOBAL_GSON.fromJson(raw, FabricVersion[].class);
+                if (parsed != null) return parsed;
+            } catch (Throwable ignored) {}
+        }
         JSONArray jsonArray = new JSONArray(input);
         FabricVersion[] fabricVersions = new FabricVersion[jsonArray.length()];
         for(int i = 0; i < jsonArray.length(); i++) {

@@ -239,7 +239,7 @@ static SLresult sl_bq_Enqueue(SLAndroidSimpleBufferQueueItf self, const void *pB
     SLBufQWrapper *w = bq_from_itf(self);
     if (pBuffer && size > 0 && __atomic_load_n(&s_tee_active, __ATOMIC_ACQUIRE)) {
         int ch = w->channels > 0 ? w->channels : 2;
-        if (w->is_float) {
+        if (w->is_float || w->bits_per_sample == 32) {
             int32_t frames = (int32_t)((size_t)size / (sizeof(float) * (size_t)ch));
             tee_pcm_float_to_i16((const float *)pBuffer, frames, ch);
         } else {
@@ -278,13 +278,6 @@ static SLresult sl_bq_RegisterCallback(
 static SLAndroidSimpleBufferQueueItf wrap_buffer_queue(SLObjectWrapper *owner, SLAndroidSimpleBufferQueueItf real_q) {
     if (!real_q) return NULL;
     pthread_mutex_lock(&s_sl_mutex);
-    if (owner->child_bq_idx >= 0 && owner->child_bq_idx < MAX_SL_WRAPPERS) {
-        SLBufQWrapper *existing = &s_bq_wrappers[owner->child_bq_idx];
-        if (existing->in_use && existing->real_q == real_q) {
-            pthread_mutex_unlock(&s_sl_mutex);
-            return (SLAndroidSimpleBufferQueueItf)&existing->vtbl;
-        }
-    }
     for (int i = 0; i < MAX_SL_WRAPPERS; i++) {
         if (!s_bq_wrappers[i].in_use) {
             SLBufQWrapper *w = &s_bq_wrappers[i];
@@ -534,13 +527,6 @@ static SLresult sl_eng_IsExtensionSupported(SLEngineItf self, const SLchar *pExt
 static SLEngineItf wrap_sl_engine(SLObjectWrapper *owner, SLEngineItf real_eng) {
     if (!real_eng) return NULL;
     pthread_mutex_lock(&s_sl_mutex);
-    if (owner->child_eng_idx >= 0 && owner->child_eng_idx < MAX_SL_WRAPPERS) {
-        SLEngineWrapper *existing = &s_eng_wrappers[owner->child_eng_idx];
-        if (existing->in_use && existing->real_eng == real_eng) {
-            pthread_mutex_unlock(&s_sl_mutex);
-            return (SLEngineItf)&existing->vtbl;
-        }
-    }
     for (int i = 0; i < MAX_SL_WRAPPERS; i++) {
         if (!s_eng_wrappers[i].in_use) {
             SLEngineWrapper *w = &s_eng_wrappers[i];
@@ -636,12 +622,9 @@ static int32_t libre_aaudio_data_cb(void *stream, void *userData, void *audioDat
 
     int32_t ret = cb(stream, real_user, audioData, numFrames);
     if (audioData && numFrames > 0 && __atomic_load_n(&s_tee_active, __ATOMIC_ACQUIRE)) {
-        pfn_AAudioGetInt_t get_rate = __atomic_load_n(&s_real_aa_get_rate, __ATOMIC_ACQUIRE);
-        pfn_AAudioGetInt_t get_ch = __atomic_load_n(&s_real_aa_get_ch, __ATOMIC_ACQUIRE);
-        pfn_AAudioGetInt_t get_fmt = __atomic_load_n(&s_real_aa_get_fmt, __ATOMIC_ACQUIRE);
-        int32_t rate = get_rate ? get_rate(stream) : 48000;
-        int32_t ch = get_ch ? get_ch(stream) : 2;
-        int32_t fmt = get_fmt ? get_fmt(stream) : 1; /* 1=I16, 2=FLOAT */
+        int32_t rate = s_real_aa_get_rate ? s_real_aa_get_rate(stream) : 48000;
+        int32_t ch = s_real_aa_get_ch ? s_real_aa_get_ch(stream) : 2;
+        int32_t fmt = s_real_aa_get_fmt ? s_real_aa_get_fmt(stream) : 1; /* 1=I16, 2=FLOAT */
         if (rate >= 8000 && rate <= 96000) __atomic_store_n(&s_sample_rate, rate, __ATOMIC_RELEASE);
         if (ch >= 1) __atomic_store_n(&s_channels, ch >= 2 ? 2 : 1, __ATOMIC_RELEASE);
         if (fmt == 2) {
@@ -654,80 +637,48 @@ static int32_t libre_aaudio_data_cb(void *stream, void *userData, void *audioDat
 }
 
 static void libre_AAudioStreamBuilder_setDataCallback(void *builder, aaudio_data_cb_t cb, void *userData) {
-    pfn_AAudioSetDataCb_t real_set_cb = __atomic_load_n(&s_real_aa_set_cb, __ATOMIC_ACQUIRE);
-    if (!real_set_cb) return;
+    if (!s_real_aa_set_cb) return;
     if (!cb) {
-        pthread_mutex_lock(&s_aa_mutex);
-        for (int i = 0; i < MAX_AAUDIO_SLOTS; i++) {
-            if (s_aa_slots[i].in_use && s_aa_slots[i].builder == builder && s_aa_slots[i].stream == NULL) {
-                __atomic_store_n(&s_aa_slots[i].real_cb, NULL, __ATOMIC_RELEASE);
-                __atomic_store_n(&s_aa_slots[i].real_user, NULL, __ATOMIC_RELEASE);
-                s_aa_slots[i].builder = NULL;
-                s_aa_slots[i].in_use = false;
-                break;
-            }
-        }
-        pthread_mutex_unlock(&s_aa_mutex);
-        real_set_cb(builder, NULL, userData);
+        s_real_aa_set_cb(builder, NULL, userData);
         return;
     }
     pthread_mutex_lock(&s_aa_mutex);
-    int slot_idx = -1;
     for (int i = 0; i < MAX_AAUDIO_SLOTS; i++) {
-        if (s_aa_slots[i].in_use && s_aa_slots[i].builder == builder && s_aa_slots[i].stream == NULL) {
-            slot_idx = i;
-            break;
+        if (!s_aa_slots[i].in_use) {
+            AAudioSlot *slot = &s_aa_slots[i];
+            slot->in_use = true;
+            slot->builder = builder;
+            slot->stream = NULL;
+            __atomic_store_n(&slot->real_user, userData, __ATOMIC_RELEASE);
+            __atomic_store_n(&slot->real_cb, cb, __ATOMIC_RELEASE);
+            pthread_mutex_unlock(&s_aa_mutex);
+            s_real_aa_set_cb(builder, libre_aaudio_data_cb, slot);
+            return;
         }
-        if (slot_idx < 0 && !s_aa_slots[i].in_use) {
-            slot_idx = i;
-        }
-    }
-    if (slot_idx >= 0) {
-        AAudioSlot *slot = &s_aa_slots[slot_idx];
-        slot->in_use = true;
-        slot->builder = builder;
-        slot->stream = NULL;
-        __atomic_store_n(&slot->real_user, userData, __ATOMIC_RELEASE);
-        __atomic_store_n(&slot->real_cb, cb, __ATOMIC_RELEASE);
-        pthread_mutex_unlock(&s_aa_mutex);
-        real_set_cb(builder, libre_aaudio_data_cb, slot);
-        return;
     }
     pthread_mutex_unlock(&s_aa_mutex);
-    real_set_cb(builder, cb, userData);
+    s_real_aa_set_cb(builder, cb, userData);
 }
 
 static int32_t libre_AAudioStreamBuilder_openStream(void *builder, void **stream) {
-    pfn_AAudioOpenStream_t real_open_stream = __atomic_load_n(&s_real_aa_open_stream, __ATOMIC_ACQUIRE);
-    if (!real_open_stream) return -1;
-    int32_t res = real_open_stream(builder, stream);
-    pthread_mutex_lock(&s_aa_mutex);
+    if (!s_real_aa_open_stream) return -1;
+    int32_t res = s_real_aa_open_stream(builder, stream);
     if (res == 0 && stream && *stream) {
+        pthread_mutex_lock(&s_aa_mutex);
         for (int i = 0; i < MAX_AAUDIO_SLOTS; i++) {
             if (s_aa_slots[i].in_use && s_aa_slots[i].builder == builder && s_aa_slots[i].stream == NULL) {
                 __atomic_store_n(&s_aa_slots[i].stream, *stream, __ATOMIC_RELEASE);
                 break;
             }
         }
-    } else {
-        for (int i = 0; i < MAX_AAUDIO_SLOTS; i++) {
-            if (s_aa_slots[i].in_use && s_aa_slots[i].builder == builder && s_aa_slots[i].stream == NULL) {
-                __atomic_store_n(&s_aa_slots[i].real_cb, NULL, __ATOMIC_RELEASE);
-                __atomic_store_n(&s_aa_slots[i].real_user, NULL, __ATOMIC_RELEASE);
-                s_aa_slots[i].builder = NULL;
-                s_aa_slots[i].in_use = false;
-                break;
-            }
-        }
+        pthread_mutex_unlock(&s_aa_mutex);
     }
-    pthread_mutex_unlock(&s_aa_mutex);
     return res;
 }
 
 static int32_t libre_AAudioStream_close(void *stream) {
     /* Close the stream FIRST so AAudio joins its realtime callback before releasing the slot. */
-    pfn_AAudioClose_t real_close = __atomic_load_n(&s_real_aa_close, __ATOMIC_ACQUIRE);
-    int32_t res = real_close ? real_close(stream) : 0;
+    int32_t res = s_real_aa_close ? s_real_aa_close(stream) : 0;
     pthread_mutex_lock(&s_aa_mutex);
     for (int i = 0; i < MAX_AAUDIO_SLOTS; i++) {
         if (s_aa_slots[i].in_use && s_aa_slots[i].stream == stream) {
@@ -756,23 +707,23 @@ static void *libre_openal_dlsym(void *handle, const char *symbol) {
         return (void *)libre_slCreateEngine;
     }
     if (strcmp(symbol, "AAudioStreamBuilder_setDataCallback") == 0) {
-        __atomic_store_n(&s_real_aa_set_cb, (pfn_AAudioSetDataCb_t)sym, __ATOMIC_RELEASE);
+        s_real_aa_set_cb = (pfn_AAudioSetDataCb_t)sym;
         return (void *)libre_AAudioStreamBuilder_setDataCallback;
     }
     if (strcmp(symbol, "AAudioStreamBuilder_openStream") == 0) {
-        __atomic_store_n(&s_real_aa_open_stream, (pfn_AAudioOpenStream_t)sym, __ATOMIC_RELEASE);
+        s_real_aa_open_stream = (pfn_AAudioOpenStream_t)sym;
         return (void *)libre_AAudioStreamBuilder_openStream;
     }
     if (strcmp(symbol, "AAudioStream_close") == 0) {
-        __atomic_store_n(&s_real_aa_close, (pfn_AAudioClose_t)sym, __ATOMIC_RELEASE);
+        s_real_aa_close = (pfn_AAudioClose_t)sym;
         return (void *)libre_AAudioStream_close;
     }
     if (strcmp(symbol, "AAudioStream_getSampleRate") == 0) {
-        __atomic_store_n(&s_real_aa_get_rate, (pfn_AAudioGetInt_t)sym, __ATOMIC_RELEASE);
+        s_real_aa_get_rate = (pfn_AAudioGetInt_t)sym;
     } else if (strcmp(symbol, "AAudioStream_getChannelCount") == 0) {
-        __atomic_store_n(&s_real_aa_get_ch, (pfn_AAudioGetInt_t)sym, __ATOMIC_RELEASE);
+        s_real_aa_get_ch = (pfn_AAudioGetInt_t)sym;
     } else if (strcmp(symbol, "AAudioStream_getFormat") == 0) {
-        __atomic_store_n(&s_real_aa_get_fmt, (pfn_AAudioGetInt_t)sym, __ATOMIC_RELEASE);
+        s_real_aa_get_fmt = (pfn_AAudioGetInt_t)sym;
     }
     return sym;
 }

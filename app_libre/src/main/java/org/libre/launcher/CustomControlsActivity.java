@@ -56,9 +56,9 @@ public class CustomControlsActivity extends BaseActivity implements EditorExitab
 		mDrawerNavigationView.setOnItemClickListener((parent, view, position, id) -> {
 			view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
 			switch(position) {
-				case 0: mControlLayout.addControlButton(new ControlData("New")); break;
-				case 1: mControlLayout.addDrawer(new ControlDrawerData()); break;
-				case 2: mControlLayout.addJoystickButton(new ControlJoystickData()); break;
+				case 0: mControlLayout.addNewControlButton(new ControlData("New")); break;
+				case 1: mControlLayout.addNewDrawer(new ControlDrawerData()); break;
+				case 2: mControlLayout.addNewJoystickButton(new ControlJoystickData()); break;
 				case 3: mControlLayout.openLoadDialog(); break;
 				case 4: mControlLayout.openSaveDialog(this); break;
 				case 5: mControlLayout.openSetDefaultDialog(); break;

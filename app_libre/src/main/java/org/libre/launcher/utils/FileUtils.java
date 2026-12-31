@@ -85,6 +85,10 @@ public class FileUtils {
     }
 
     public static String escapeFileName(String name){
+        if (name == null) return "";
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            return org.libre.launcher.RustManifestParser.escapeFileName(name);
+        }
         return name.trim().replaceAll("[\\\\/:*?\"<>| \\t\\n]", "_");
     }
 
@@ -95,6 +99,9 @@ public class FileUtils {
      */
     public static boolean deleteDirectory(File targetFile) {
         if (targetFile == null || !targetFile.exists()) return true;
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            return org.libre.launcher.RustManifestParser.deletePathFast(targetFile.getAbsolutePath());
+        }
         if (targetFile.isDirectory()) {
             File[] children = targetFile.listFiles();
             if (children != null) {

@@ -40,13 +40,8 @@ import org.libre.launcher.utils.ContentTextRenderer;
 import org.libre.launcher.utils.CountFormatter;
 import org.libre.launcher.utils.RemoteImageLoader;
 
-import java.text.DateFormat;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.Future;
 
 /**
@@ -594,14 +589,7 @@ public class ContentDetailFragment extends Fragment {
 
     @Nullable
     private static String formatDate(@Nullable String iso) {
-        if (iso == null || iso.length() < 10) return null;
-        String day = iso.substring(0, 10);
-        try {
-            Date date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(day);
-            return date == null ? day : DateFormat.getDateInstance(DateFormat.MEDIUM).format(date);
-        } catch (ParseException e) {
-            return day;
-        }
+        return org.libre.launcher.utils.DateUtils.formatIsoDisplayDate(iso);
     }
 
     private void track(Future<?> load) {

@@ -34,11 +34,7 @@ public class ProgressService extends Service implements TaskCountListener {
     /** Simple wrapper to start the service */
     public static void startService(Context context){
         Intent intent = new Intent(context, ProgressService.class);
-        try {
-            ContextCompat.startForegroundService(context, intent);
-        } catch (IllegalStateException | SecurityException e) {
-            Log.w("ProgressService", "Failed to start foreground ProgressService", e);
-        }
+        ContextCompat.startForegroundService(context, intent);
     }
 
     private NotificationCompat.Builder mNotificationBuilder;
@@ -71,16 +67,10 @@ public class ProgressService extends Service implements TaskCountListener {
         Log.d("ProgressService", "Started!");
         mNotificationBuilder.setContentText(getString(R.string.progresslayout_tasks_in_progress, ProgressKeeper.getTaskCount()));
         Notification notification = mNotificationBuilder.build();
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NotificationUtils.NOTIFICATION_ID_PROGRESS_SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST);
-            } else {
-                startForeground(NotificationUtils.NOTIFICATION_ID_PROGRESS_SERVICE, notification);
-            }
-        } catch (IllegalStateException | SecurityException e) {
-            Log.w("ProgressService", "Failed to promote ProgressService to foreground", e);
-            stopSelf();
-            return START_NOT_STICKY;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NotificationUtils.NOTIFICATION_ID_PROGRESS_SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST);
+        } else {
+            startForeground(NotificationUtils.NOTIFICATION_ID_PROGRESS_SERVICE, notification);
         }
         if(ProgressKeeper.getTaskCount() < 1) stopSelf();
         else ProgressKeeper.addTaskCountListener(this, false);
@@ -104,11 +94,7 @@ public class ProgressService extends Service implements TaskCountListener {
         Tools.MAIN_HANDLER.post(()->{
             if(taskCount > 0) {
                 mNotificationBuilder.setContentText(getString(R.string.progresslayout_tasks_in_progress, taskCount));
-                try {
-                    notificationManagerCompat.notify(NotificationUtils.NOTIFICATION_ID_PROGRESS_SERVICE, mNotificationBuilder.build());
-                } catch (IllegalStateException | SecurityException e) {
-                    Log.w("ProgressService", "Failed to update progress notification", e);
-                }
+                notificationManagerCompat.notify(1, mNotificationBuilder.build());
             }else{
                 stopSelf();
             }

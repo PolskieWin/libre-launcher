@@ -98,7 +98,7 @@ set_source_files_properties(
         libremobile/fsr1_mobile.cpp
         libremobile/glsl_patcher.cpp
         libremobile/shader_cache_prewarm.cpp
-        PROPERTIES COMPILE_FLAGS "-Oz -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti -fno-exceptions"
+        PROPERTIES COMPILE_FLAGS "-O3 -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti -fno-exceptions"
 )
 
 target_include_directories(mojort PRIVATE . mojoexec/include mojoexec)
@@ -164,17 +164,17 @@ target_link_libraries(mobileglues_info_getter
 
 # ------ LWJGL 3.4.3 / Minecraft 26.3+ Native Libraries (shaderc) ------
 
-if(NOT ANDROID_NDK)
-    if(CMAKE_ANDROID_NDK)
+if(NOT DEFINED ANDROID_NDK)
+    if(DEFINED CMAKE_ANDROID_NDK)
         set(ANDROID_NDK "${CMAKE_ANDROID_NDK}")
-    elseif(DEFINED ENV{ANDROID_NDK_HOME} AND NOT "$ENV{ANDROID_NDK_HOME}" STREQUAL "")
+    elseif(DEFINED ENV{ANDROID_NDK_HOME})
         set(ANDROID_NDK "$ENV{ANDROID_NDK_HOME}")
-    elseif(DEFINED ENV{ANDROID_NDK} AND NOT "$ENV{ANDROID_NDK}" STREQUAL "")
+    elseif(DEFINED ENV{ANDROID_NDK})
         set(ANDROID_NDK "$ENV{ANDROID_NDK}")
-    elseif(DEFINED ENV{ANDROID_NDK_ROOT} AND NOT "$ENV{ANDROID_NDK_ROOT}" STREQUAL "")
+    elseif(DEFINED ENV{ANDROID_NDK_ROOT})
         set(ANDROID_NDK "$ENV{ANDROID_NDK_ROOT}")
     else()
-        message(FATAL_ERROR "ANDROID_NDK is not set")
+        set(ANDROID_NDK "/data/data/com.termux/files/home/termux-ndk")
     endif()
 endif()
 
@@ -248,6 +248,6 @@ target_link_options(shaderc PRIVATE
 target_link_libraries(shaderc PRIVATE
     log dl m
 )
-set_property(TARGET shaderc APPEND PROPERTY LINK_DEPENDS "${SHADERC_STATIC_LIB}")
 
 add_library(utxent_shim SHARED utxent_shim.c)
+target_link_libraries(utxent_shim PRIVATE dl)

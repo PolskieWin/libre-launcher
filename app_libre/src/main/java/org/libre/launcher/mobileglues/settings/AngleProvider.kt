@@ -3,7 +3,6 @@ import org.libre.launcher.R
 
 import android.content.Context
 import android.content.pm.PackageManager
-import org.libre.launcher.game.renderer.addon.GpuAddonManager
 import java.io.File
 
 /**
@@ -55,28 +54,18 @@ object AngleProvider {
         "net.kdt.pojavlaunch",
         "net.kdt.pojavlaunch.debug",
         "net.kdt.pojavlaunch.pub",
-        "git.mojo.angle",
-        "git.artdeell.mojo",
-        "git.artdeell.mojo.debug",
-        "git.artdeell.mojo.pub",
     )
 
     /**
-     * The ANGLE bundled with this app itself (or installed in the GPU add-ons directory),
-     * null when neither is present.
+     * The ANGLE bundled with this app itself, null when this build doesn't ship it.
      *
      * Nothing has to be borrowed from another launcher then, and since the libraries are our own
      * there is nothing to ask the user to trust either, so callers use it without a prompt.
      */
     fun bundled(context: Context): AngleSource? {
         val info = context.applicationInfo
-        val nativeDir = info.nativeLibraryDir
-        val dir = if (hasAngle(nativeDir)) {
-            nativeDir
-        } else {
-            val addonDir = GpuAddonManager.getAngleAddonDir(context)?.absolutePath
-            if (hasAngle(addonDir)) addonDir else null
-        } ?: return null
+        val dir = info.nativeLibraryDir
+        if (!hasAngle(dir)) return null
         val pm = context.packageManager
         return AngleSource(
             packageName = context.packageName,

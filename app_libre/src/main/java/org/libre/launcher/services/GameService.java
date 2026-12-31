@@ -9,7 +9,6 @@ import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Process;
-import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -55,16 +54,10 @@ public class GameService extends Service {
                 .setNotificationSilent();
 
         Notification notification = notificationBuilder.build();
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NotificationUtils.NOTIFICATION_ID_GAME_SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST);
-            } else {
-                startForeground(NotificationUtils.NOTIFICATION_ID_GAME_SERVICE, notification);
-            }
-        } catch (IllegalStateException | SecurityException e) {
-            Log.w("GameService", "Failed to promote GameService to foreground", e);
-            stopSelf();
-            return START_NOT_STICKY;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NotificationUtils.NOTIFICATION_ID_GAME_SERVICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST);
+        } else {
+            startForeground(NotificationUtils.NOTIFICATION_ID_GAME_SERVICE, notification);
         }
         return START_NOT_STICKY; // non-sticky so android wont try restarting the game after the user uses the "Quit" button
     }

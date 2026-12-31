@@ -209,6 +209,64 @@ object RustManifestParser {
     external fun exportHomeLayoutJson(tilesJson: String, sidebarJson: String): String
 
     @JvmStatic
+    external fun scanModIdsDir(modsDirPath: String): String
+
+    @JvmStatic
+    external fun extractModIconBytes(jarPath: String): ByteArray?
+
+    @JvmStatic
+    external fun batchSha1Dir(dirPath: String, ext: String): String
+
+    @JvmStatic
+    external fun sha256Hex(path: String): String?
+
+    @JvmStatic
+    external fun extractNatives(
+        archivePath: String,
+        destDir: String,
+        prefix: String,
+        suffix: String,
+        blacklistJson: String,
+        excludesJson: String,
+    ): Int
+
+    @JvmStatic
+    external fun loadInstancesBatch(instancesDirPath: String): String
+
+    @JvmStatic
+    external fun exportLibrepack(instanceRoot: String, gameDir: String, outputPath: String): String
+
+    @JvmStatic
+    external fun scanRuntimesJson(runtimesDir: String): String
+
+    @JvmStatic
+    external fun readRuntimeJson(runtimesDir: String, name: String): String
+
+    @JvmStatic
+    external fun scanVulkanDriversJson(packagesDir: String): String
+
+    @JvmStatic
+    external fun readZipEntryText(zipPath: String, entryName: String): String?
+
+    @JvmStatic
+    external fun detectBtaHeuristicsJson(jarPath: String): String
+
+    @JvmStatic
+    external fun parseForgelikeMavenXmlJson(xml: String): String
+
+    @JvmStatic
+    external fun parseFabricLoaderVersionsJson(rawJson: String): String
+
+    @JvmStatic
+    external fun extractWikiCapeHashesJson(pagesJson: String): String
+
+    @JvmStatic
+    external fun deletePathFast(path: String): Boolean
+
+    @JvmStatic
+    external fun escapeFileName(name: String): String
+
+    @JvmStatic
     @Throws(IOException::class)
     private fun unwrapObject(raw: String?, contextLabel: String): JsonObject? {
         if (raw.isNullOrEmpty()) return null

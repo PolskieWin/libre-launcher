@@ -26,19 +26,6 @@ import java.util.concurrent.TimeUnit
 
 class LibreApplication : Application() {
 
-    private fun isMgQueryProcess(): Boolean {
-        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            getProcessName()
-        } else {
-            try {
-                File("/proc/self/cmdline").readText().trim('\u0000', ' ', '\n', '\r')
-            } catch (_: Throwable) {
-                ""
-            }
-        }
-        return processName.endsWith(":mgquery")
-    }
-
     private fun installFatalErrorHandler() {
         Thread.setDefaultUncaughtExceptionHandler { _, th ->
             val storagePermAllowed = (Build.VERSION.SDK_INT < 23 || Build.VERSION.SDK_INT >= 29 ||
@@ -46,13 +33,10 @@ class LibreApplication : Application() {
                     this,
                     android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 ) == PackageManager.PERMISSION_GRANTED) && Tools.checkStorageRoot(this)
-            val fallbackDir = Tools.DIR_DATA?.let { File(it) } ?: filesDir.parentFile ?: filesDir
-            val crashDir = if (storagePermAllowed && !Tools.DIR_GAME_HOME.isNullOrEmpty()) {
-                File(Tools.DIR_GAME_HOME)
-            } else {
-                fallbackDir
-            }
-            val crashFile = File(crashDir, "latestcrash.txt")
+            val crashFile = File(
+                if (storagePermAllowed) Tools.DIR_GAME_HOME else Tools.DIR_DATA,
+                "latestcrash.txt"
+            )
             try {
                 FileUtils.ensureParentDirectory(crashFile)
                 PrintStream(crashFile).use { crashStream ->
@@ -82,11 +66,11 @@ class LibreApplication : Application() {
 
         try {
             super.onCreate()
-            Tools.initEarlyConstants(this)
             ThemeManager.init(this)
-            val inMgQuery = isMgQueryProcess()
-            if (!inMgQuery && Tools.checkStorageRoot(this)) {
+            if (Tools.checkStorageRoot(this)) {
                 LauncherPreferences.loadPreferences(this)
+            } else {
+                Tools.initEarlyConstants(this)
             }
             Tools.DEVICE_ARCHITECTURE = Architecture.getDeviceArchitecture()
             if (Architecture.isx86Device() && Architecture.is32BitsDevice()) {
@@ -94,9 +78,7 @@ class LibreApplication : Application() {
                 applicationInfo.nativeLibraryDir =
                     originalJniDir.substring(0, originalJniDir.lastIndexOf('/')) + "/x86"
             }
-            if (!inMgQuery) {
-                AsyncAssetManager.unpackRuntime(assets)
-            }
+            AsyncAssetManager.unpackRuntime(assets)
         } catch (throwable: Throwable) {
             val ferrorIntent = Intent(this, FatalErrorActivity::class.java).apply {
                 putExtra("throwable", throwable)

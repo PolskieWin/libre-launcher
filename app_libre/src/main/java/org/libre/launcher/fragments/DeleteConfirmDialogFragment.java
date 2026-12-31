@@ -6,7 +6,6 @@ import android.os.Bundle;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
 
 import org.libre.launcher.R;
@@ -15,7 +14,6 @@ import org.libre.launcher.instances.Instance;
 import org.libre.launcher.instances.Instances;
 import org.libre.launcher.instances.InstanceIconProvider;
 import java.io.IOException;
-
 
 public class DeleteConfirmDialogFragment extends DialogFragment {
     private final Instance mInstance = Instances.loadSelectedInstance();

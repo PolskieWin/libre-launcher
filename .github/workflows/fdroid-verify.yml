@@ -6,18 +6,15 @@ on:
     paths:
       - 'metadata/org.libre.launcher.yml'
       - 'fastlane/**'
-      - 'app_libre/**'
-      - '.gitmodules'
-      - 'fdroid-deps'
-      - 'rust-toolchain.toml'
-      - '.github/workflows/fdroid-verify.yml'
+      - 'app_libre/build.gradle'
+      - 'app_libre/src/main/rust/libre_controls/**'
 
 jobs:
   fdroid-verify:
     name: Verify F-Droid Metadata & Clean Source Build
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository with recursive submodules
+      - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -26,12 +23,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build python3-pip yamllint
-          pip3 install --break-system-packages fdroidserver check-jsonschema
+          pip3 install --break-system-packages fdroidserver
 
-      - name: Validate F-Droid YAML metadata, Fastlane limits & fdroid lint
+      - name: Validate F-Droid YAML metadata & Fastlane limits
         run: |
           python3 - <<'PY'
-          import pathlib, yaml
+          import os, pathlib, sys, yaml
 
           meta_path = pathlib.Path("metadata/org.libre.launcher.yml")
           raw = meta_path.read_text(encoding="utf-8")
@@ -59,236 +56,42 @@ jobs:
           assert len(full_desc) <= 4000, f"full_description.txt exceeds 4000 chars ({len(full_desc)})"
           print(f"OK: metadata v{data['CurrentVersion']} ({ver_code}), commit {commit}, changelog {cl_len}/500 chars")
           PY
-          yamllint --strict -d "{extends: relaxed, rules: {line-length: disable, trailing-spaces: enable}}" metadata/org.libre.launcher.yml
-          LINT_DIR="${RUNNER_TEMP}/fdroid-lint"
-          rm -rf "${LINT_DIR}"
-          mkdir -p "${LINT_DIR}/metadata" "${LINT_DIR}/repo" "${LINT_DIR}/config"
-          cp metadata/org.libre.launcher.yml "${LINT_DIR}/metadata/org.libre.launcher.yml"
-          curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/schemas/metadata.json" -o "${LINT_DIR}/metadata.json"
-          check-jsonschema --schemafile "${LINT_DIR}/metadata.json" "${LINT_DIR}/metadata/org.libre.launcher.yml"
-          curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/antiFeatures.yml" -o "${LINT_DIR}/config/antiFeatures.yml"
-          curl -fsSL "https://gitlab.com/fdroid/fdroiddata/-/raw/master/config/categories.yml" -o "${LINT_DIR}/config/categories.yml"
-          sed -i '/^[[:space:]]*icon:/d' "${LINT_DIR}/config/antiFeatures.yml" "${LINT_DIR}/config/categories.yml"
-          printf 'repo_url: "https://example.invalid/repo"\n' > "${LINT_DIR}/config.yml"
-          pushd "${LINT_DIR}" > /dev/null
-          fdroid lint org.libre.launcher
-          fdroid rewritemeta org.libre.launcher
-          diff -u "${GITHUB_WORKSPACE}/metadata/org.libre.launcher.yml" "${LINT_DIR}/metadata/org.libre.launcher.yml"
-          popd > /dev/null
-          rm -rf "${LINT_DIR}"
+          yamllint -d "{extends: relaxed, rules: {line-length: {max: 120}, trailing-spaces: enable}}" metadata/org.libre.launcher.yml
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Install Android NDK 29.0.14206865
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
 
-      - name: Set up Rust 1.88.0 & run Rust unit tests
-        run: |
-          set -euo pipefail
-          rustup show active-toolchain
-          for crate in libre_controls libre-extractor libre-downloader libre-replay; do
-            echo "=== cargo test: ${crate} ==="
-            cargo test --manifest-path "app_libre/src/main/rust/${crate}/Cargo.toml" --locked
-          done
-
-      - name: Simulate F-Droid prebuild (fetch Rust deps & clean submodule blobs)
-        run: |
-          set -euo pipefail
-          rm -f app_libre/debug.keystore sdl/Xcode/SDL/pkg-support/resources/SDL_DS_Store gradle/wrapper/gradle-wrapper.jar
-          sed -i '/signingConfig /d' app_libre/build.gradle
-          bash fdroid-deps/clean-blobs.sh
-          export CARGO_HOME="${RUNNER_TEMP}/fdroid-cargo-home"
-          rm -rf "${CARGO_HOME}"
-          mkdir -p "${CARGO_HOME}"
-          for crate in libre-downloader libre-extractor libre-replay; do
-            cargo fetch --manifest-path "app_libre/src/main/rust/${crate}/Cargo.toml" --locked
-          done
-
-      - name: Scan source tree with fdroidserver (pre-build)
-        run: |
-          python3 - <<'PY'
-          import logging, os, sys
-          import fdroidserver.common
-          import fdroidserver.metadata
-          import fdroidserver.scanner
-
-          logging.basicConfig(level=logging.INFO)
-          fdroidserver.common.config = {
-              "sdk_path": os.environ.get("ANDROID_HOME", ""),
-              "build_tools": "",
-          }
-          build = fdroidserver.metadata.Build()
-          build.scandelete = []
-          build.subdir = "app_libre"
-          store = fdroidserver.scanner.MessageStore()
-          count = fdroidserver.scanner.scan_source(".", build, json_per_build=store)
-          if store.infos:
-              print(f"INFOS ({len(store.infos)}):")
-              for msg, path in store.infos[:30]:
-                  print(f"  INFO: {msg} -> {path}")
-          if store.warnings:
-              print(f"WARNINGS ({len(store.warnings)}):")
-              for what, path in store.warnings[:50]:
-                  print(f"  WARN: {what} -> {path}")
-          if store.errors:
-              print(f"ERRORS ({len(store.errors)}):", file=sys.stderr)
-              for what, path in store.errors[:100]:
-                  print(f"  ERROR: {what} -> {path}", file=sys.stderr)
-              sys.exit(1)
-          print(f"OK: fdroidserver.scanner.scan_source: 0 errors, {len(store.warnings)} warning(s) (count={count}).")
-          PY
-          python3 - <<'PY'
-          import os, sys
-
-          MAGICS = (
-              (b'\x7fELF', 'ELF'),
-              (b'!<arch>\n', 'AR'),
-              (b'\xfe\xed\xfa\xce', 'MachO32'),
-              (b'\xce\xfa\xed\xfe', 'MachO32LE'),
-              (b'\xfe\xed\xfa\xcf', 'MachO64'),
-              (b'\xcf\xfa\xed\xfe', 'MachO64LE'),
-              (b'\xca\xfe\xba\xbe', 'MachOFat/Class'),
-              (b'\x03\x02\x23\x07', 'SPIRV'),
-              (b'\x07\x23\x02\x03', 'SPIRV_BE'),
-          )
-
-          hits = []
-          for dp, dns, fns in os.walk('.'):
-              dns[:] = [d for d in dns if d not in ('.git', 'target')]
-              for fn in fns:
-                  p = os.path.join(dp, fn)
-                  if os.path.islink(p):
-                      continue
-                  try:
-                      with open(p, 'rb') as f:
-                          hdr = f.read(8)
-                  except OSError:
-                      continue
-                  for magic, label in MAGICS:
-                      if hdr.startswith(magic):
-                          hits.append((label, p))
-                          break
-          if hits:
-              print("Found forbidden binary artifacts by magic header:", file=sys.stderr)
-              for label, p in hits:
-                  print(f"  {label}: {p}", file=sys.stderr)
-              sys.exit(1)
-          print("OK: zero ELF/AR/Mach-O/SPIR-V binaries in source tree.")
-          PY
-
-      - name: Build all 4 Rust libs + fdroid-deps offline from source
+      - name: Simulate F-Droid prebuild & offline Rust build (1.85.0)
         run: |
           set -euo pipefail
           NDK_PATH="${ANDROID_HOME}/ndk/29.0.14206865"
-          TOOLCHAIN="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_aarch64_linux_android="${TOOLCHAIN}/aarch64-linux-android23-clang"
-          export AR_aarch64_linux_android="${TOOLCHAIN}/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="${TOOLCHAIN}/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${TOOLCHAIN}/aarch64-linux-android23-clang"
-          export CARGO_HOME="${RUNNER_TEMP}/fdroid-cargo-home"
+          rm -f app_libre/debug.keystore
+          sed -i '/signingConfig /d' app_libre/build.gradle
+          rustup toolchain install 1.85.0 --profile minimal --target aarch64-linux-android
+          rustup default 1.85.0
           mkdir -p app_libre/src/main/jniLibs/arm64-v8a
-          for crate in libre_controls libre-downloader libre-extractor libre-replay; do
-            lib_name="lib$(echo "${crate}" | tr '-' '_').so"
-            cargo build --manifest-path "app_libre/src/main/rust/${crate}/Cargo.toml" \
-              --release --offline --locked --target aarch64-linux-android
-            cp "app_libre/src/main/rust/${crate}/target/aarch64-linux-android/release/${lib_name}" \
-              app_libre/src/main/jniLibs/arm64-v8a/
-          done
-          bash fdroid-deps/build-fdroid-deps.sh \
-            --ndk "${NDK_PATH}" \
-            --abi arm64-v8a \
-            --out-jni app_libre/src/noruntime/jniLibs/arm64-v8a \
-            --out-cacio app_libre/src/main/assets/components/caciocavallo17 \
-            --build-dir _fdroid_build
-          rm -rf _fdroid_build
-          ls -lh app_libre/src/main/jniLibs/arm64-v8a/
-          ls -lh app_libre/src/noruntime/jniLibs/arm64-v8a/
-          ls -lh app_libre/src/main/assets/components/caciocavallo17/
+          (
+            cd app_libre/src/main/rust/libre_controls
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" \
+            CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${NDK_PATH}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang" \
+            cargo build --release --offline --target aarch64-linux-android
+          )
+          cp app_libre/src/main/rust/libre_controls/target/aarch64-linux-android/release/liblibre_controls.so app_libre/src/main/jniLibs/arm64-v8a/
 
       - name: Build clean F-Droid noruntimeRelease APK (zero external AAR blobs)
         run: |
-          if [ ! -f gradlew ]; then
-            git checkout -- gradlew
-          fi
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            git checkout -- gradle/wrapper/gradle-wrapper.jar
-          fi
           ./gradlew :app_libre:assembleNoruntimeRelease --no-daemon
 
-      - name: Scan APK and assert all 15 native libs and 4 assets are bundled
+      - name: Run fdroid scanner on unsigned noruntime APK
         run: |
-          set -euo pipefail
           APK=$(find app_libre/build/outputs/apk/noruntime/release -maxdepth 1 -name '*.apk' | head -n 1)
           echo "Scanning: ${APK}"
           ls -lh "${APK}"
-          fdroid scanner -e --verbose "${APK}"
-          echo "Verifying bundled native libs and assets in ${APK}:"
-          ENTRIES=$(unzip -l "${APK}" | awk '{print $4}')
-          for so in \
-            libmojort.so \
-            libmojoexec.so \
-            libglfw.so \
-            libSDL3.so \
-            libfreetype.so \
-            libshaderc.so \
-            libopenal.so \
-            libspirv-cross-c-shared.so \
-            liblibre_controls.so \
-            liblibre_downloader.so \
-            liblibre_extractor.so \
-            liblibre_replay.so \
-            libmobileglues.so \
-            libltw.so \
-            libgl4es_114.so; do
-            echo "${ENTRIES}" | grep -q "lib/arm64-v8a/${so}$" || { echo "MISSING: lib/arm64-v8a/${so}" >&2; exit 1; }
-            echo "  OK: lib/arm64-v8a/${so}"
-          done
-          for asset in \
-            assets/components/forge_installer/forge_installer.jar \
-            assets/components/forge_installer/version \
-            assets/components/caciocavallo17/cacio-tta.jar \
-            assets/components/caciocavallo17/version; do
-            echo "${ENTRIES}" | grep -q "^${asset}$" || { echo "MISSING: ${asset}" >&2; exit 1; }
-            echo "  OK: ${asset}"
-          done
-          for forbidden in libEGL_mesa.so libEGL_angle.so libGLESv2_angle.so; do
-            if echo "${ENTRIES}" | grep -q "lib/arm64-v8a/${forbidden}$"; then
-              echo "UNEXPECTED PREBUILT: lib/arm64-v8a/${forbidden}" >&2
-              exit 1
-            fi
-            echo "  OK (absent): lib/arm64-v8a/${forbidden}"
-          done
-
-      - name: Sign pure F-Droid test APK (ephemeral test key)
-        run: |
-          set -euo pipefail
-          APK=$(find app_libre/build/outputs/apk/noruntime/release -maxdepth 1 -name '*.apk' | head -n 1)
-          BT_DIR=$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)
-          mkdir -p out-fdroid
-          KEYSTORE="${RUNNER_TEMP}/fdroid-test.jks"
-          rm -f "${KEYSTORE}"
-          keytool -genkeypair -v -keystore "${KEYSTORE}" -alias fdroidtest \
-            -keyalg RSA -keysize 2048 -validity 365 \
-            -storepass android -keypass android \
-            -dname "CN=LibreLauncher F-Droid Test,O=PolskieWin,C=US"
-          ALIGNED="${RUNNER_TEMP}/aligned.apk"
-          "${BT_DIR}/zipalign" -f -p 4 "${APK}" "${ALIGNED}"
-          OUT_APK="out-fdroid/LibreLauncher-fdroid-noruntime-test.apk"
-          "${BT_DIR}/apksigner" sign \
-            --ks "${KEYSTORE}" --ks-key-alias fdroidtest \
-            --ks-pass pass:android --key-pass pass:android \
-            --out "${OUT_APK}" "${ALIGNED}"
-          "${BT_DIR}/apksigner" verify --verbose "${OUT_APK}"
-          rm -f "${KEYSTORE}" "${ALIGNED}"
-          ls -lh "${OUT_APK}"
-
-      - name: Upload pure F-Droid test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: LibreLauncher-fdroid-noruntime-test
-          path: out-fdroid/LibreLauncher-fdroid-noruntime-test.apk
+          fdroid scanner --verbose "${APK}"

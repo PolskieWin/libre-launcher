@@ -60,21 +60,12 @@ public class GameRenderer {
 
     private static native String nativeFindMissingEglSymbol(String libPath);
 
-    private static final String[] FALLBACK_RENDERER_TAGS = new String[] {
-            LTW_RENDERER,
-            MOBILEGLUES_RENDERER,
-            GL4ES_RENDERER
-    };
-
     private static String getFallbackRendererTag() {
         if (LauncherPreferences.isStrippedMode()) {
             return LTW_RENDERER;
         }
         if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libltw.so").exists()) {
             return LTW_RENDERER;
-        }
-        if (Tools.NATIVE_LIB_DIR != null && new File(Tools.NATIVE_LIB_DIR, "libmobileglues.so").exists()) {
-            return MOBILEGLUES_RENDERER;
         }
         return GL4ES_RENDERER;
     }
@@ -175,11 +166,6 @@ public class GameRenderer {
             Log.w(TAG, "Tried to call setupEnvironment in already initialized environment");
             return;
         }
-        if (Tools.DIR_CACHE != null) {
-            try {
-                Os.setenv("TMPDIR", Tools.DIR_CACHE.getAbsolutePath(), true);
-            } catch (Throwable ignored) {}
-        }
         currentRenderer.setupEnvironment(context, environment);
         for(Map.Entry<String, String> e : environment.entrySet()) {
             Logger.appendToLog("Added renderer env: " + e.getKey() + '=' + e.getValue());
@@ -224,12 +210,6 @@ public class GameRenderer {
         String[] keys = new String[] {
                 "LIBGL_EGL",
                 "LIBGL_GLES",
-                "LIBGL_DRIVERS_PATH",
-                "MG_ANGLE_DIR",
-                "LIBRE_CUSTOM_VULKAN_DRIVER",
-                "vblank_mode",
-                "LIBRE_UNCAPPED_FPS",
-                "FORCE_VSYNC",
                 "LIBRE_MOBILE_ACTIVE",
                 "LIBRE_GRAPHICS_API",
                 "LIBRE_VULKANMOD_ACTIVE",
@@ -241,41 +221,13 @@ public class GameRenderer {
                 "LIBREMOBILE_FSR1_SHARPNESS",
                 "LIBREMOBILE_SCALE_PERCENT",
                 "LIBREMOBILE_GLSL_PRECISION",
-                "LIBREMOBILE_BACKEND",
-                "LIBREMOBILE_FORCE_BACKEND",
-                "LIBREGL_ACTIVE",
-                "LIBREGL_STATE_CACHE",
-                "LIBREGL_SHADER_OPT",
-                "LIBREGL_CAP_MASK",
-                "LIBREGL_GLSL_PRECISION",
-                "LIBREGL_DISABLE_MULTIDRAW",
-                "LIBREGL_SCALE_PERCENT",
-                "LIBREGL_FSR1",
-                "LIBREGL_FSR1_SHARPNESS",
-                "LIBREGL_GL_VERSION",
-                "LIBREGL_GPU_FAMILY",
-                "LIBREGL_SHADER_CACHE_DIR",
-                "MG_DIR_PATH",
                 "MESA_LOADER_DRIVER_OVERRIDE",
                 "MESA_GL_VERSION_OVERRIDE",
                 "MESA_GLSL_VERSION_OVERRIDE",
-                "MESA_GLSL_CACHE_DIR",
-                "MESA_SHADER_CACHE_DIR",
                 "MESA_DISK_CACHE_SINGLE_FILE",
                 "MESA_DISK_CACHE_DISABLE",
                 "MESA_SHADER_CACHE_DISABLE",
                 "MESA_EXTENSION_OVERRIDE",
-                "MESA_NO_ERROR",
-                "MESA_VK_WSI_PRESENT_MODE",
-                "LIBGL_NOERROR",
-                "FD_MESA_DEBUG",
-                "TU_DEBUG",
-                "FD_DEV_FEATURES",
-                "LTW_COHERENT_DYNAMIC_STORAGE",
-                "mesa_glthread",
-                "allow_higher_compat_version",
-                "allow_glsl_extension_directive_midshader",
-                "glsl_zero_init",
                 "ZINK_DESCRIPTORS",
                 "ZINK_DEBUG",
                 "SFPEW_EGL",
@@ -298,44 +250,30 @@ public class GameRenderer {
         setRendererLibraryPath(Tools.NATIVE_LIB_DIR, currentRenderer.librarySearchPath());
         boolean ok = currentRenderer.setupRenderer();
         if (!ok) {
-            java.util.Set<String> attemptedTags = new java.util.HashSet<>();
-            attemptedTags.add(currentRenderer.tag());
-            String failedName = currentRenderer.name();
-            for (String fallbackTag : FALLBACK_RENDERER_TAGS) {
-                if (attemptedTags.contains(fallbackTag)) {
-                    continue;
-                }
-                RenderSpec fallback = getKnownRenderer(fallbackTag);
-                if (fallback == null || attemptedTags.contains(fallback.tag())) {
-                    continue;
-                }
-                if (mEnvContext != null && !fallback.compatibleDevice(mEnvContext)) {
-                    continue;
-                }
-                String msg = "Failed to setup renderer " + failedName + ", falling back to " + fallback.tag();
-                Log.e(TAG, msg);
-                Logger.appendToLog("Error: " + msg);
-                currentRenderer = fallback;
-                clearStaleRendererEnv();
-                if (mEnvContext != null) {
-                    try {
-                        Map<String, String> fbEnv = new HashMap<>();
-                        fallback.setupEnvironment(mEnvContext, fbEnv);
-                        for (Map.Entry<String, String> e : fbEnv.entrySet()) {
-                            Os.setenv(e.getKey(), e.getValue(), true);
-                        }
-                    } catch (Throwable t) {
-                        Log.w(TAG, "Failed to apply fallback renderer environment", t);
-                    }
-                }
-                setRendererLibraryPath(Tools.NATIVE_LIB_DIR, fallback.librarySearchPath());
-                if (fallback.setupRenderer()) {
-                    return true;
-                }
-                attemptedTags.add(fallback.tag());
-                failedName = fallback.name();
+            String fallbackTag = getFallbackRendererTag();
+            String msg = "Failed to setup renderer " + currentRenderer.name() + ", falling back to " + fallbackTag;
+            Log.e(TAG, msg);
+            Logger.appendToLog("Error: " + msg);
+            if (fallbackTag.equals(currentRenderer.tag())) {
+                return false;
             }
-            return false;
+            RenderSpec fallback = getKnownRenderer(fallbackTag);
+            if (fallback == null) return false;
+            currentRenderer = fallback;
+            setRendererLibraryPath(Tools.NATIVE_LIB_DIR, fallback.librarySearchPath());
+            clearStaleRendererEnv();
+            if (mEnvContext != null) {
+                try {
+                    Map<String, String> fbEnv = new HashMap<>();
+                    fallback.setupEnvironment(mEnvContext, fbEnv);
+                    for (Map.Entry<String, String> e : fbEnv.entrySet()) {
+                        Os.setenv(e.getKey(), e.getValue(), true);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "Failed to apply fallback renderer environment", t);
+                }
+            }
+            return fallback.setupRenderer();
         }
         return true;
     }

@@ -155,7 +155,7 @@ public abstract class QuickSettingSideDialog extends com.kdt.SideDialogView {
             setSeekTextPercent(mResolutionText, progress);
             onResolutionChanged();
         });
-        mResolutionBar.setProgress((int) (mOriginalResolution * 100));
+        mResolutionBar.setProgress(Math.round(mOriginalResolution * 100f));
         setSeekTextPercent(mResolutionText, mResolutionBar.getProgress());
 
         mTransparencyBar.setProgress(PREF_BUTTON_TRANSPARENCY);

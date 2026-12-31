@@ -24,13 +24,11 @@ public class DownloadUtils {
 
     public static void download(URL url, OutputStream os) throws IOException {
         InputStream is = null;
-        HttpURLConnection conn = null;
         try {
             // System.out.println("Connecting: " + url.toString());
-            conn = (HttpURLConnection) url.openConnection();
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestProperty("User-Agent", USER_AGENT);
             conn.setConnectTimeout(10000);
-            conn.setReadTimeout(15000);
             conn.setDoInput(true);
             conn.connect();
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
@@ -48,9 +46,6 @@ public class DownloadUtils {
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
-            }
-            if (conn != null) {
-                conn.disconnect();
             }
         }
     }
@@ -70,53 +65,24 @@ public class DownloadUtils {
     }
 
     public static void downloadFileMonitored(String urlInput, File outputFile, @Nullable byte[] buffer,
-                                             @Nullable Tools.DownloaderFeedback monitor) throws IOException {
+                                             Tools.DownloaderFeedback monitor) throws IOException {
         FileUtils.ensureParentDirectory(outputFile);
-        File tempFile = new File(outputFile.getParentFile(), outputFile.getName() + ".part");
 
         HttpURLConnection conn = (HttpURLConnection) new URL(urlInput).openConnection();
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(15000);
-        conn.setRequestProperty("User-Agent", USER_AGENT);
-        conn.setDoInput(true);
-        boolean completed = false;
-        try {
-            int responseCode = conn.getResponseCode();
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new IOException("Server returned HTTP " + responseCode
-                        + ": " + conn.getResponseMessage());
-            }
-            try (InputStream readStr = conn.getInputStream();
-                 FileOutputStream fos = new FileOutputStream(tempFile)) {
-                int current;
-                int overall = 0;
-                int length = conn.getContentLength();
+        InputStream readStr = conn.getInputStream();
+        try (FileOutputStream fos = new FileOutputStream(outputFile)) {
+            int current;
+            int overall = 0;
+            int length = conn.getContentLength();
 
-                if (buffer == null) buffer = new byte[65535];
+            if (buffer == null) buffer = new byte[65535];
 
-                while ((current = readStr.read(buffer)) != -1) {
-                    overall += current;
-                    fos.write(buffer, 0, current);
-                    if (monitor != null) {
-                        monitor.updateProgress(overall, length);
-                    }
-                }
+            while ((current = readStr.read(buffer)) != -1) {
+                overall += current;
+                fos.write(buffer, 0, current);
+                monitor.updateProgress(overall, length);
             }
-            if (!tempFile.renameTo(outputFile)) {
-                if (outputFile.exists() && !outputFile.delete()) {
-                    throw new IOException("Failed to replace existing file: " + outputFile.getAbsolutePath());
-                }
-                if (!tempFile.renameTo(outputFile)) {
-                    throw new IOException("Failed to move downloaded file into place: " + outputFile.getAbsolutePath());
-                }
-            }
-            completed = true;
-        } finally {
             conn.disconnect();
-            if (!completed && tempFile.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                tempFile.delete();
-            }
         }
 
     }
@@ -187,11 +153,8 @@ public class DownloadUtils {
      * @return the length in bytes or -1 if not available
      */
     public static long getContentLength(String url) {
-        HttpURLConnection urlConnection = null;
         try {
-            urlConnection = (HttpURLConnection) new URL(url).openConnection();
-            urlConnection.setConnectTimeout(15000);
-            urlConnection.setReadTimeout(15000);
+            HttpURLConnection urlConnection = (HttpURLConnection) new URL(url).openConnection();
             urlConnection.setRequestMethod("HEAD");
             urlConnection.setDoInput(false);
             urlConnection.setDoOutput(false);
@@ -200,10 +163,6 @@ public class DownloadUtils {
             if(responseCode >= 200 && responseCode <= 299) return urlConnection.getContentLength();
         }catch (IOException e) {
             Log.w("DownloadUtils", "Failed to get content length", e);
-        } finally {
-            if (urlConnection != null) {
-                urlConnection.disconnect();
-            }
         }
         return -1;
     }

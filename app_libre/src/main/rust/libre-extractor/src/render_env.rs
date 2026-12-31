@@ -77,8 +77,6 @@ pub struct RenderEnvRequest {
     pub freedreno_sysmem: bool,
     pub tu_debug_nobin: bool,
     #[serde(default)]
-    pub ubwc_workaround: bool,
-    #[serde(default)]
     pub backend: String,
     #[serde(default)]
     pub force_backend: bool,
@@ -241,7 +239,9 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
 
     let use_libregl = !direct_vulkan && backend == "libregl";
     let use_mobileglues = !direct_vulkan && backend == "mobileglues";
-    let skip_mesa_zink = direct_vulkan || use_libregl || use_mobileglues;
+    // LibreGL executes on Mesa/Zink EGL (libEGL_mesa.so), so keep Mesa GPU-offload,
+    // shader disk cache, WSI present mode, and extension overrides active.
+    let skip_mesa_zink = direct_vulkan || use_mobileglues;
     if force_active {
         put_env(&mut set, &mut remove, "LIBREMOBILE_FORCE_BACKEND", "1".to_string());
     } else {
@@ -284,11 +284,11 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         del_env(&mut set, &mut remove, "LIBRE_GRAPHICS_API");
         del_env(&mut set, &mut remove, "LIBRE_VULKANMOD_ACTIVE");
         del_env(&mut set, &mut remove, "LIBRE_VULKANMOD_ICD_BYPASS");
-        strip_mesa_and_zink_env(&mut set, &mut remove);
         put_env(&mut set, &mut remove, "LIBREMOBILE_BACKEND", "libregl".to_string());
         put_env(&mut set, &mut remove, "LIBREGL_ACTIVE", "1".to_string());
         put_env(&mut set, &mut remove, "LIBREGL_STATE_CACHE", "1".to_string());
         put_env(&mut set, &mut remove, "LIBREGL_SHADER_OPT", "1".to_string());
+        put_env(&mut set, &mut remove, "LIBREGL_GPU_OFFLOAD", "1".to_string());
         put_env(&mut set, &mut remove, "LIBREGL_CAP_MASK", cap_mask_hex.clone());
         put_env(
             &mut set,
@@ -317,6 +317,39 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
                 put_env(&mut set, &mut remove, "LIBREGL_SHADER_CACHE_DIR", dir.to_string());
             }
         }
+        put_env(&mut set, &mut remove, "MESA_LOADER_DRIVER_OVERRIDE", "zink".to_string());
+        let mesa_gl_ver = if glsl_version_for_override(gl_version_override).is_some() {
+            gl_version_override
+        } else {
+            "4.6"
+        };
+        let mesa_glsl_ver = glsl_version_for_override(mesa_gl_ver).unwrap_or("460");
+        put_env(&mut set, &mut remove, "MESA_GL_VERSION_OVERRIDE", mesa_gl_ver.to_string());
+        put_env(&mut set, &mut remove, "MESA_GLSL_VERSION_OVERRIDE", mesa_glsl_ver.to_string());
+        put_env(&mut set, &mut remove, "mesa_glthread", "false".to_string());
+        if (req.capability_mask & req.mask_fbo_blit_fallback) == 0 {
+            put_env(&mut set, &mut remove, "MESA_NO_ERROR", "1".to_string());
+            put_env(&mut set, &mut remove, "LIBGL_NOERROR", "1".to_string());
+        } else {
+            del_env(&mut set, &mut remove, "MESA_NO_ERROR");
+            del_env(&mut set, &mut remove, "LIBGL_NOERROR");
+        }
+        put_env(&mut set, &mut remove, "ZINK_DESCRIPTORS", "auto".to_string());
+        put_env(&mut set, &mut remove, "allow_higher_compat_version", "true".to_string());
+        put_env(
+            &mut set,
+            &mut remove,
+            "allow_glsl_extension_directive_midshader",
+            "true".to_string(),
+        );
+        put_env(&mut set, &mut remove, "glsl_zero_init", "false".to_string());
+        let mdi_override = if req.disable_multidraw {
+            "-GL_ARB_multi_draw_indirect"
+        } else {
+            "+GL_ARB_multi_draw_indirect"
+        };
+        let ext = format!("{}{}{}", BASE_EXTENSIONS, mdi_override, TAIL_EXTENSIONS);
+        put_env(&mut set, &mut remove, "MESA_EXTENSION_OVERRIDE", ext);
     } else {
         del_env(&mut set, &mut remove, "LIBRE_GRAPHICS_API");
         del_env(&mut set, &mut remove, "LIBRE_VULKANMOD_ACTIVE");
@@ -371,16 +404,7 @@ pub fn plan_libre_mobile_env(req: &RenderEnvRequest) -> RenderEnvPlan {
         } else {
             del_env(&mut set, &mut remove, "MESA_VK_WSI_PRESENT_MODE");
         }
-        if req.ubwc_workaround {
-            put_env(
-                &mut set,
-                &mut remove,
-                "FD_DEV_FEATURES",
-                "enable_tp_ubwc_flag_hint=1".to_string(),
-            );
-        } else {
-            del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
-        }
+        del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
     } else if req.is_mali {
         del_env(&mut set, &mut remove, "FD_DEV_FEATURES");
         del_env(&mut set, &mut remove, "TU_DEBUG");
@@ -565,7 +589,6 @@ mod tests {
             has_vulkan_mod: false,
             freedreno_sysmem: true,
             tu_debug_nobin: false,
-            ubwc_workaround: false,
             backend: "auto".to_string(),
             force_backend: false,
             mg_dir_path: Some("/data/MobileGlues".to_string()),
@@ -689,20 +712,50 @@ mod tests {
     }
 
     #[test]
-    fn plans_libregl_backend_and_strips_mesa_zink() {
+    fn plans_libregl_backend_with_gpu_offload_and_cache() {
         let mut req = base_req();
         req.backend = "libregl".to_string();
         req.gl_version_override = "4.6".to_string();
-        req.compat_env.insert("ZINK_DEBUG".to_string(), "compact".to_string());
         let plan = plan_libre_mobile_env(&req);
         assert!(!plan.direct_vulkan);
         assert_eq!(plan.set.get("LIBREMOBILE_BACKEND").map(String::as_str), Some("libregl"));
         assert_eq!(plan.set.get("LIBREGL_ACTIVE").map(String::as_str), Some("1"));
         assert_eq!(plan.set.get("LIBREGL_STATE_CACHE").map(String::as_str), Some("1"));
+        assert_eq!(plan.set.get("LIBREGL_GPU_OFFLOAD").map(String::as_str), Some("1"));
         assert_eq!(plan.set.get("LIBREGL_GPU_FAMILY").map(String::as_str), Some("adreno"));
         assert_eq!(plan.set.get("LIBREGL_SHADER_CACHE_DIR").map(String::as_str), Some("/cache/libre_shaders"));
-        assert!(!plan.set.contains_key("MESA_LOADER_DRIVER_OVERRIDE"));
-        assert!(!plan.set.contains_key("ZINK_DEBUG"));
+        assert_eq!(plan.set.get("MESA_LOADER_DRIVER_OVERRIDE").map(String::as_str), Some("zink"));
+        assert_eq!(plan.set.get("MESA_GL_VERSION_OVERRIDE").map(String::as_str), Some("4.6"));
+        assert_eq!(plan.set.get("MESA_GLSL_VERSION_OVERRIDE").map(String::as_str), Some("460"));
+        assert_eq!(plan.set.get("MESA_NO_ERROR").map(String::as_str), Some("1"));
+        assert_eq!(plan.set.get("MESA_VK_WSI_PRESENT_MODE").map(String::as_str), Some("mailbox"));
+        assert_eq!(plan.set.get("MESA_SHADER_CACHE_DIR").map(String::as_str), Some("/cache/libre_shaders"));
+        assert_eq!(plan.set.get("MESA_DISK_CACHE_SINGLE_FILE").map(String::as_str), Some("1"));
+        assert!(plan
+            .set
+            .get("MESA_EXTENSION_OVERRIDE")
+            .map(|e| e.contains("+GL_ARB_multi_draw_indirect"))
+            .unwrap_or(false));
+    }
+
+    #[test]
+    fn plans_libregl_disable_multidraw_and_version_override() {
+        let mut req = base_req();
+        req.backend = "libregl".to_string();
+        req.disable_multidraw = true;
+        req.gl_version_override = "4.3".to_string();
+        req.is_adreno = false;
+        req.is_mali = true;
+        let plan = plan_libre_mobile_env(&req);
+        assert_eq!(plan.set.get("LIBREGL_DISABLE_MULTIDRAW").map(String::as_str), Some("1"));
+        assert_eq!(plan.set.get("MESA_GL_VERSION_OVERRIDE").map(String::as_str), Some("4.3"));
+        assert_eq!(plan.set.get("MESA_GLSL_VERSION_OVERRIDE").map(String::as_str), Some("430"));
+        assert_eq!(plan.set.get("ZINK_DEBUG").map(String::as_str), Some("compact"));
+        assert!(plan
+            .set
+            .get("MESA_EXTENSION_OVERRIDE")
+            .map(|e| e.contains("-GL_ARB_multi_draw_indirect") && !e.contains("+GL_ARB_multi_draw_indirect"))
+            .unwrap_or(false));
     }
 
     #[test]
@@ -758,21 +811,5 @@ mod tests {
         assert_eq!(plan.set.get("LIBREMOBILE_FORCE_BACKEND").map(String::as_str), Some("1"));
         assert_eq!(plan.set.get("LIBREMOBILE_BACKEND").map(String::as_str), Some("zink"));
         assert_eq!(plan.set.get("MESA_LOADER_DRIVER_OVERRIDE").map(String::as_str), Some("zink"));
-    }
-
-    #[test]
-    fn adreno_ubwc_workaround_toggles_fd_dev_features() {
-        let mut req = base_req();
-        req.ubwc_workaround = true;
-        let on_plan = plan_libre_mobile_env(&req);
-        assert_eq!(
-            on_plan.set.get("FD_DEV_FEATURES").map(String::as_str),
-            Some("enable_tp_ubwc_flag_hint=1")
-        );
-
-        req.ubwc_workaround = false;
-        let off_plan = plan_libre_mobile_env(&req);
-        assert!(!off_plan.set.contains_key("FD_DEV_FEATURES"));
-        assert!(off_plan.remove.iter().any(|k| k == "FD_DEV_FEATURES"));
     }
 }

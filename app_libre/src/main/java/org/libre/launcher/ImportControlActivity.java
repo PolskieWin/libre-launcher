@@ -16,8 +16,6 @@ import org.libre.launcher.input.LayoutBitmaps;
 import org.libre.launcher.utils.FileUtils;
 
 import org.apache.commons.io.IOUtils;
-import org.json.JSONException;
-import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -132,19 +130,14 @@ public class ImportControlActivity extends Activity {
      * Copy a the file from the Intent data with a provided name into the controlmap folder.
      */
     private void importControlFile(){
-        File ctrlDir = new File(Tools.CTRLMAP_PATH);
-        if (!ctrlDir.isDirectory() && !ctrlDir.mkdirs()) {
-            Log.w("ImportControlActivity", "Failed to create controlmap directory: " + ctrlDir.getAbsolutePath());
-            return;
-        }
-        try (InputStream is = getContentResolver().openInputStream(mUriData)) {
-            if (is == null) {
-                Log.w("ImportControlActivity", "openInputStream returned null for " + mUriData);
-                return;
-            }
-            try (OutputStream os = new FileOutputStream(new File(ctrlDir, "TMP_IMPORT_FILE.json"))) {
-                IOUtils.copy(is, os);
-            }
+        InputStream is;
+        try {
+            is = getContentResolver().openInputStream(mUriData);
+            OutputStream os = new FileOutputStream(Tools.CTRLMAP_PATH + "/" + "TMP_IMPORT_FILE" + ".json");
+            IOUtils.copy(is, os);
+
+            os.close();
+            is.close();
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -168,7 +161,6 @@ public class ImportControlActivity extends Activity {
      * @return The trimmed string
      */
     private static String trimFileName(String fileName){
-        if (fileName == null) return "";
         return fileName
                 .replace(".json", "")
                 .replaceAll("%..", "/")

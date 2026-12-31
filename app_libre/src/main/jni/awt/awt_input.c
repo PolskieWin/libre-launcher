@@ -13,39 +13,19 @@ static void invokeReceiveInput(jint type, jint i1, jint i2, jint i3, jint i4) {
         if (runtimeVM == NULL) {
             return;
         } else {
-            if ((*runtimeVM)->AttachCurrentThreadAsDaemon(runtimeVM, &JNIEnv_InputRuntime, NULL) != JNI_OK || JNIEnv_InputRuntime == NULL) {
-                return;
-            }
+            (*runtimeVM)->AttachCurrentThreadAsDaemon(runtimeVM, &JNIEnv_InputRuntime, NULL);
         }
     }
 
     if (method_ReceiveInput == NULL) {
-        jclass localCls = (*JNIEnv_InputRuntime)->FindClass(JNIEnv_InputRuntime, "net/java/openjdk/cacio/ctc/CTCAndroidInput");
+        class_CTCAndroidInput = (*JNIEnv_InputRuntime)->FindClass(JNIEnv_InputRuntime, "net/java/openjdk/cacio/ctc/CTCAndroidInput");
         if ((*JNIEnv_InputRuntime)->ExceptionCheck(JNIEnv_InputRuntime) == JNI_TRUE) {
             (*JNIEnv_InputRuntime)->ExceptionClear(JNIEnv_InputRuntime);
-            localCls = (*JNIEnv_InputRuntime)->FindClass(JNIEnv_InputRuntime, "com/github/caciocavallosilano/cacio/ctc/CTCAndroidInput");
-            if ((*JNIEnv_InputRuntime)->ExceptionCheck(JNIEnv_InputRuntime) == JNI_TRUE) {
-                (*JNIEnv_InputRuntime)->ExceptionClear(JNIEnv_InputRuntime);
-            }
+            class_CTCAndroidInput = (*JNIEnv_InputRuntime)->FindClass(JNIEnv_InputRuntime, "com/github/caciocavallosilano/cacio/ctc/CTCAndroidInput");
         }
-        if (localCls == NULL) {
-            return;
-        }
-        jmethodID receiveMid = (*JNIEnv_InputRuntime)->GetStaticMethodID(JNIEnv_InputRuntime, localCls, "receiveData", "(IIIII)V");
-        if ((*JNIEnv_InputRuntime)->ExceptionCheck(JNIEnv_InputRuntime) == JNI_TRUE) {
-            (*JNIEnv_InputRuntime)->ExceptionClear(JNIEnv_InputRuntime);
-        }
-        if (receiveMid == NULL) {
-            (*JNIEnv_InputRuntime)->DeleteLocalRef(JNIEnv_InputRuntime, localCls);
-            return;
-        }
-        jclass globalCls = (jclass)(*JNIEnv_InputRuntime)->NewGlobalRef(JNIEnv_InputRuntime, localCls);
-        (*JNIEnv_InputRuntime)->DeleteLocalRef(JNIEnv_InputRuntime, localCls);
-        if (globalCls == NULL) {
-            return;
-        }
-        class_CTCAndroidInput = globalCls;
-        method_ReceiveInput = receiveMid;
+        assert(class_CTCAndroidInput != NULL);
+        method_ReceiveInput = (*JNIEnv_InputRuntime)->GetStaticMethodID(JNIEnv_InputRuntime, class_CTCAndroidInput, "receiveData", "(IIIII)V");
+        assert(method_ReceiveInput != NULL);
     }
 
     (*JNIEnv_InputRuntime)->CallStaticVoidMethod(
@@ -54,9 +34,6 @@ static void invokeReceiveInput(jint type, jint i1, jint i2, jint i3, jint i4) {
             method_ReceiveInput,
             type, i1, i2, i3, i4
     );
-    if ((*JNIEnv_InputRuntime)->ExceptionCheck(JNIEnv_InputRuntime) == JNI_TRUE) {
-        (*JNIEnv_InputRuntime)->ExceptionClear(JNIEnv_InputRuntime);
-    }
 }
 
 
@@ -93,10 +70,8 @@ Java_org_libre_launcher_awt_AWTBridge_nativeSendMouseEvent(JNIEnv *env,
 JNIEXPORT void JNICALL
 Java_org_libre_launcher_awt_AWTBridge_nativeTypeChars(JNIEnv *env, jclass clazz,
                                                                           jstring chars) {
-    if (chars == NULL) return;
     jsize len = (*env)->GetStringLength(env, chars);
     const jchar* nchars = (*env)->GetStringChars(env, chars, NULL);
-    if (nchars == NULL) return;
     // Dogshit
     for(jsize i = 0; i < len; i++) {
         invokeReceiveInput(EVENT_TYPE_CHAR, (jint)nchars[i], 0, 0 ,0);

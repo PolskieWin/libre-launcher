@@ -31,7 +31,6 @@ import org.libre.launcher.modding.modpacks.models.ModItem;
 import org.libre.launcher.modding.modpacks.models.ModrinthIndex;
 import org.libre.launcher.modding.modpacks.models.SearchFilters;
 import org.libre.launcher.modding.modpacks.models.SearchResult;
-import org.libre.launcher.progresskeeper.DownloaderProgressWrapper;
 import org.libre.launcher.utils.FileUtils;
 import org.libre.launcher.utils.GsonJsonUtils;
 import org.libre.launcher.utils.ZipUtils;
@@ -95,15 +94,13 @@ public class ModrinthApi implements ModpackApi{
         ModItem[] items = new ModItem[responseHits.size()];
         for(int i=0; i<responseHits.size(); ++i){
             JsonObject hit = responseHits.get(i).getAsJsonObject();
-            JsonElement descEl = hit.get("description");
-            JsonElement iconEl = hit.get("icon_url");
             items[i] = new ModItem(
                     Constants.SOURCE_MODRINTH,
                     hit.get("project_type").getAsString().equals("modpack"),
                     hit.get("project_id").getAsString(),
                     hit.get("title").getAsString(),
-                    (descEl != null && !descEl.isJsonNull()) ? descEl.getAsString() : "",
-                    (iconEl != null && !iconEl.isJsonNull()) ? iconEl.getAsString() : null
+                    hit.get("description").getAsString(),
+                    hit.get("icon_url").getAsString()
             );
             items[i].downloads = GsonJsonUtils.getLongSafe(hit, "downloads", -1);
             items[i].favorites = GsonJsonUtils.getLongSafe(hit, "follows", -1);
@@ -223,15 +220,15 @@ public class ModrinthApi implements ModpackApi{
         if (projectResponse == null) return;
         if (item.title == null) {
             JsonElement title = projectResponse.get("title");
-            item.title = (title != null && !title.isJsonNull()) ? title.getAsString() : "";
+            item.title = title != null ? title.getAsString() : "";
         }
         if (item.description == null) {
             JsonElement description = projectResponse.get("description");
-            item.description = (description != null && !description.isJsonNull()) ? description.getAsString() : "";
+            item.description = description != null ? description.getAsString() : "";
         }
         if (item.imageUrl == null) {
             JsonElement imageUrl = projectResponse.get("icon_url");
-            item.imageUrl = (imageUrl != null && !imageUrl.isJsonNull()) ? imageUrl.getAsString() : null;
+            item.imageUrl = imageUrl != null ? imageUrl.getAsString() : null;
         }
     }
 
@@ -263,22 +260,7 @@ public class ModrinthApi implements ModpackApi{
             case "vanilla":
                 File lwjgl3ifyJar = Lwjgl3ifyUtils.detectLwjgl3ifyJar(installDestination);
                 if (lwjgl3ifyJar != null) return new Lwjgl3ifyLoaderInstaller(lwjgl3ifyJar);
-                return new LoaderInstaller() {
-                    @Override
-                    public boolean requiresGuiInstallation() {
-                        return false;
-                    }
-
-                    @Override
-                    public org.libre.launcher.instances.InstanceInstaller createInstaller() {
-                        return null;
-                    }
-
-                    @Override
-                    public String installHeadlessly() {
-                        return mcVersion;
-                    }
-                };
+                return null;
             default: return null;
         }
     }
@@ -367,9 +349,6 @@ public class ModrinthApi implements ModpackApi{
                 FileUtils.ensureParentDirectory(targetPath);
                 String sha1 = file.hashes != null ? file.hashes.sha1 : null;
                 String sha512 = file.hashes != null ? file.hashes.sha512 : null;
-                if (file.downloads == null || file.downloads.length == 0 || file.downloads[0] == null || file.downloads[0].isEmpty()) {
-                    throw new IOException("Missing download URL for modpack file: " + file.path);
-                }
                 taskMetadatas.add(new TaskMetadata(
                         targetPath, new URL(file.downloads[0]),
                         file.fileSize, sha1, sha512,

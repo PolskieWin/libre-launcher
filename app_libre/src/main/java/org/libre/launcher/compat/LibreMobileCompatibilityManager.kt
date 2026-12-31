@@ -286,6 +286,19 @@ object LibreMobileCompatibilityManager {
 
     private fun extractModIds(modsDir: File): Set<String> {
         val ids = HashSet<String>()
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                val json = org.libre.launcher.RustManifestParser.scanModIdsDir(modsDir.absolutePath)
+                val arr = org.json.JSONArray(json)
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i, "").trim()
+                    if (id.isNotEmpty()) ids.add(id.lowercase(Locale.ROOT))
+                }
+                return ids
+            } catch (_: Throwable) {
+                // Fall back to Java scan below
+            }
+        }
         val jars = modsDir.listFiles { _, name ->
             name.endsWith(".jar", ignoreCase = true)
         } ?: return ids

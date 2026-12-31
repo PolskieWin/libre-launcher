@@ -4,7 +4,6 @@ import android.view.MotionEvent;
 
 import androidx.annotation.CallSuper;
 
-import org.libre.launcher.CallbackBridge;
 import org.libre.launcher.game.platform.Platform;
 import org.libre.launcher.input.mouse.PointerTracker;
 import org.libre.launcher.prefs.LauncherPreferences;

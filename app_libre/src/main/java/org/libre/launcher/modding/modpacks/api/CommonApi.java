@@ -5,8 +5,6 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 
 import org.libre.launcher.LibreApplication;
-import org.libre.launcher.R;
-import org.libre.launcher.Tools;
 import org.libre.launcher.modding.modpacks.api.modloader.LoaderInstaller;
 import org.libre.launcher.modding.modpacks.models.Constants;
 import org.libre.launcher.modding.modpacks.models.ContentCategory;
@@ -16,19 +14,15 @@ import org.libre.launcher.modding.modpacks.models.SearchFilters;
 import org.libre.launcher.modding.modpacks.models.SearchResult;
 import org.libre.launcher.utils.ZipUtils;
 
-
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
-import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.zip.ZipInputStream;
 
 /**
  * Group all apis under the same umbrella, as another layer of abstraction
@@ -40,7 +34,6 @@ public class CommonApi implements ModpackApi {
     private final ModpackApi[] mModpackApis;
     /** Parallel to mModpackApis — which Constants.SOURCE_* each entry is, for engine filtering. */
     private final int[] mModpackApiSources;
-    private final boolean mCurseforgeEnabled;
 
     public CommonApi(String curseforgeApiKey) {
         this(curseforgeApiKey, false);
@@ -57,13 +50,9 @@ public class CommonApi implements ModpackApi {
      *                          existing CurseForge modpack zip.
      */
     public CommonApi(String curseforgeApiKey, boolean disableCurseforge) {
-        String trimmedKey = curseforgeApiKey != null ? curseforgeApiKey.trim() : "";
-        boolean hasValidKey = !trimmedKey.isEmpty() && !"DUMMY".equalsIgnoreCase(trimmedKey);
-        mCurseforgeEnabled = !disableCurseforge && hasValidKey
-                && org.libre.launcher.prefs.LauncherPreferences.isCurseforgeAvailable();
-        mCurseforgeApi = new CurseforgeApi(hasValidKey ? trimmedKey : "");
+        mCurseforgeApi = new CurseforgeApi(curseforgeApiKey);
         mModrinthApi = new ModrinthApi();
-        if (!mCurseforgeEnabled) {
+        if (disableCurseforge) {
             mModpackApis = new ModpackApi[]{mModrinthApi};
             mModpackApiSources = new int[]{Constants.SOURCE_MODRINTH};
         } else {
@@ -184,9 +173,6 @@ public class CommonApi implements ModpackApi {
     @Override
     public ModDetail getModDetails(ModItem item) {
         Log.i("CommonApi", "Invoking getModDetails on item.apiSource="+item.apiSource +" item.title="+item.title);
-        if (item.apiSource == Constants.SOURCE_CURSEFORGE && !mCurseforgeEnabled) {
-            return null;
-        }
         return getModpackApi(item.apiSource).getModDetails(item);
     }
 
@@ -232,8 +218,22 @@ public class CommonApi implements ModpackApi {
 
     private @NonNull ModpackApi getModpackApi(@NonNull File modpackFile) throws IOException {
         try (ZipFile zip = new ZipFile(modpackFile)) {
-            boolean isModrinth = zip.getEntry("modrinth.index.json") != null;
-            boolean isCurseforge = zip.getEntry("manifest.json") != null;
+            boolean isModrinth;
+            boolean isCurseforge;
+
+            try {
+                ZipUtils.getEntryStream(zip, "modrinth.index.json");
+                isModrinth = true;
+            } catch (IOException ignored) {
+                isModrinth = false;
+            }
+
+            try {
+                ZipUtils.getEntryStream(zip, "manifest.json");
+                isCurseforge = true;
+            } catch (IOException ignored) {
+                isCurseforge = false;
+            }
 
             if (isModrinth && isCurseforge) {
                 String name = modpackFile.getName();
@@ -243,12 +243,7 @@ public class CommonApi implements ModpackApi {
                 throw new IOException("Ambiguous file contains both modrinth.index.json and manifest.json. Cannot determine modpack format.");
             }
             if (isModrinth) return mModrinthApi;
-            if (isCurseforge) {
-                if (!mCurseforgeEnabled) {
-                    throw new IOException("CurseForge modpack import is disabled or no CurseForge API key is configured.");
-                }
-                return mCurseforgeApi;
-            }
+            if (isCurseforge) return mCurseforgeApi;
 
             throw new IllegalArgumentException("Zip provided does not contain a manifest file.");
         }

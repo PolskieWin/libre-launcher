@@ -3,7 +3,6 @@ package org.libre.launcher.vulkan;
 import android.os.Build;
 import android.util.Log;
 
-import org.libre.launcher.Architecture;
 import org.libre.launcher.Tools;
 import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.utils.FileUtils;
@@ -97,18 +96,7 @@ public class DriverManager {
      */
     public static String getPreferredDriverLibraryPath(){
         Driver driver = getPreferredDriver();
-        if(driver instanceof BuiltinDriver) {
-            String mainLib = driver.getMainLibrary();
-            if (mainLib == null) return null;
-            File root = BuiltinDriver.getDriverRoot();
-            if (root != null) {
-                File addonLib = new File(root, mainLib);
-                if (addonLib.isFile() && addonLib.canRead()) {
-                    return addonLib.getAbsolutePath();
-                }
-            }
-            return mainLib;
-        }
+        if(driver instanceof BuiltinDriver) return driver.getMainLibrary(); // Default driver should be in the library path already
         File path = new File(getPackagesPath(),  (driver.getHash() + "/" + driver.getMainLibrary()));
         if(path.exists()) return path.getAbsolutePath();
 
@@ -123,8 +111,11 @@ public class DriverManager {
      */
     public static String getPreferredDriverRootPath(){
         Driver driver = getPreferredDriver();
-        File root = getDriverRoot(driver);
-        return root != null ? root.getAbsolutePath() : null;
+        if(driver instanceof BuiltinDriver) return null; // Already in the library path
+        File path = new File(getPackagesPath(),  driver.getHash());
+        if(path.exists())
+            return path.getAbsolutePath();
+        else return null;
     }
 
     /**
@@ -138,10 +129,8 @@ public class DriverManager {
     }
 
     public static File getDriverRoot(Driver driver) {
-        if(driver == null || driver instanceof BuiltinDriver) return BuiltinDriver.getDriverRoot();
-        String hash = driver.getHash();
-        if(hash == null || hash.isEmpty()) return null;
-        File root = new File(getPackagesPath(), hash);
+        if(driver instanceof BuiltinDriver) return null;
+        File root = new File(getPackagesPath(), driver.getHash());
         if(root.exists() && root.isDirectory()) return root;
         else return null;
     }
@@ -161,10 +150,9 @@ public class DriverManager {
         File packagesPath = getPackagesPath();
         if(!packagesPath.exists())
             return Collections.emptyList();
-        List<String> packages = new ArrayList<>();
         File[] dirs = packagesPath.listFiles(File::isDirectory);
-        if(dirs == null)
-            return Collections.emptyList();
+        if (dirs == null) return Collections.emptyList();
+        List<String> packages = new ArrayList<>(dirs.length);
         for(File dir : dirs) {
             if(!new File(dir, METADATA_FILENAME).exists())
                 continue;
@@ -183,10 +171,23 @@ public class DriverManager {
         File packagesPath = getPackagesPath();
         if(!packagesPath.exists())
             return drivers;
-        // I'm not sure how heavy is this crap
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String raw = org.libre.launcher.RustManifestParser.scanVulkanDriversJson(packagesPath.getAbsolutePath());
+                com.google.gson.JsonArray arr = com.google.gson.JsonParser.parseString(raw).getAsJsonArray();
+                for (int i = 0; i < arr.size(); i++) {
+                    com.google.gson.JsonObject entry = arr.get(i).getAsJsonObject();
+                    String json = entry.get("json").getAsString();
+                    AdrenoDriver driver = Tools.GLOBAL_GSON.fromJson(json, AdrenoDriver.class);
+                    if (driver != null) drivers.add(driver);
+                }
+                return drivers;
+            } catch (Throwable t) {
+                Log.w(TAG, "Rust scanVulkanDriversJson failed, falling back to Java", t);
+            }
+        }
         File[] dirs = packagesPath.listFiles(File::isDirectory);
-        if(dirs == null)
-            return drivers;
+        if (dirs == null) return drivers;
         for(File dir : dirs) {
             File metadata = new File(dir, METADATA_FILENAME);
             if(!metadata.exists())
@@ -231,30 +232,24 @@ public class DriverManager {
         }
     }
 
-    private static boolean hasValidLibraryName(AdrenoDriver driver) {
-        return driver != null
-                && driver.libraryName != null
-                && !driver.libraryName.trim().isEmpty();
-    }
-
-    private static boolean zipContainsLibrary(ZipFile zf, String libraryName) {
-        if (zf == null || libraryName == null || libraryName.trim().isEmpty()) return false;
-        String lib = libraryName.trim();
-        if (zf.getEntry(lib) != null) return true;
-        if (zf.getEntry("./" + lib) != null) return true;
-        return false;
-    }
-
     /**
-     * Checks if the driver package is valid by path. Verifies zip consistency, metadata presence,
-     * non-empty libraryName, and that the declared {@code .so} exists in the archive.
+     * Checks if the driver package is valid by path. The only things checked are zip file consistency and metadata file presence.
      * @param path A path to a driver package
      * @return true if the provided zip file is a valid package
      */
     public static boolean validateDriver(File path){
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String metaJson = org.libre.launcher.RustManifestParser.readZipEntryText(path.getAbsolutePath(), METADATA_FILENAME);
+                if (metaJson == null) return false;
+                return Tools.GLOBAL_GSON.fromJson(metaJson, AdrenoDriver.class) != null;
+            } catch (Exception e) {
+                return false;
+            }
+        }
         try(ZipFile zf = new ZipFile(path)){
             AdrenoDriver driver = AdrenoDriver.fromJson(ZipUtils.getEntryStream(zf, METADATA_FILENAME));
-            return hasValidLibraryName(driver) && zipContainsLibrary(zf, driver.libraryName);
+            return driver != null;
         } catch (Exception e) {
             return false;
         }
@@ -274,7 +269,7 @@ public class DriverManager {
                 entry = zip.getNextEntry();
             } while(entry != null && !entry.getName().equals(METADATA_FILENAME));
             AdrenoDriver driver;
-            if(entry == null || (driver = AdrenoDriver.fromJson(zip)) == null || !hasValidLibraryName(driver)) return null;
+            if(entry == null || (driver = AdrenoDriver.fromJson(zip)) == null) return null;
             return driver.getHash();
         } catch (IOException e) {
             return null;
@@ -289,12 +284,33 @@ public class DriverManager {
      */
     public static AdrenoDriver installDriver(File path, boolean overwrite){
         ensureRootExists();
+        if (org.libre.launcher.RustManifestParser.isAvailable() && org.libre.launcher.RustExtractor.isAvailable()) {
+            try {
+                String metaJson = org.libre.launcher.RustManifestParser.readZipEntryText(path.getAbsolutePath(), METADATA_FILENAME);
+                if (metaJson == null) return null;
+                AdrenoDriver driver = Tools.GLOBAL_GSON.fromJson(metaJson, AdrenoDriver.class);
+                if (driver == null) return null;
+                String hash = driver.getHash();
+                if (driverExists(hash)) {
+                    if (!overwrite) {
+                        Log.w(TAG, "Driver package already installed and overwrite is not requested");
+                        return null;
+                    }
+                    removeDriver(hash);
+                }
+                File installPath = new File(getPackagesPath(), hash);
+                FileUtils.ensureDirectory(installPath);
+                int rc = org.libre.launcher.RustExtractor.extractZip(path.getAbsolutePath(), installPath.getAbsolutePath());
+                if (rc >= 0) {
+                    Log.i(TAG, "Installed driver package " + driver.getName() + " into " + installPath.getAbsolutePath());
+                    return driver;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Rust installDriver failed, falling back to Java", e);
+            }
+        }
         try(ZipFile zf = new ZipFile(path)){
             AdrenoDriver driver = AdrenoDriver.fromJson(ZipUtils.getEntryStream(zf, METADATA_FILENAME));
-            if (!hasValidLibraryName(driver) || !zipContainsLibrary(zf, driver.libraryName)) {
-                Log.e(TAG, "Driver package missing valid libraryName or .so entry at " + path.getAbsolutePath());
-                return null;
-            }
             String hash = driver.getHash();
             if(driverExists(hash)){
                 if(!overwrite) {
@@ -330,12 +346,8 @@ public class DriverManager {
             File installPath = new File(getPackagesPath(), hash);
             FileUtils.ensureDirectory(installPath);
             ZipUtils.zipStreamExtract(zis, installPath);
-            AdrenoDriver driver = loadDriver(hash);
-            if (!hasValidLibraryName(driver) || !new File(installPath, driver.libraryName.trim()).isFile()) {
-                org.apache.commons.io.FileUtils.deleteDirectory(installPath);
-                throw new IOException("Driver package missing declared library");
-            }
             Log.i(TAG, "Installed driver package " + hash + " into " + installPath.getAbsolutePath());
+            loadDriver(hash);
         }
     }
 
@@ -351,15 +363,11 @@ public class DriverManager {
         File path = new File(packagesPath, name);
         if (!path.isDirectory())
             return false;
-        try {
-            org.apache.commons.io.FileUtils.deleteDirectory(path);
-            if (name != null && name.equals(getPreferredDriverHash())) {
-                setPreferredDriver(null);
-            }
-            return true;
-        } catch (IOException e) {
+        if (!FileUtils.deleteDirectory(path)) {
             Log.e(TAG, "Unable to remove driver package " + name);
             return false;
         }
+        setPreferredDriver(null);
+        return true;
     }
 }

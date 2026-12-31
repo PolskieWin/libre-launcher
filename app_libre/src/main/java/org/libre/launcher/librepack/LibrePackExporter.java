@@ -44,6 +44,19 @@ public final class LibrePackExporter {
                 : null;
         File gameDir = instance.getGameDirectory();
 
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            if (listener != null) listener.onProgress(outputFile.getName());
+            String err = org.libre.launcher.RustManifestParser.exportLibrepack(
+                    instanceRoot != null ? instanceRoot.getAbsolutePath() : "",
+                    gameDir != null ? gameDir.getAbsolutePath() : "",
+                    outputFile.getAbsolutePath()
+            );
+            if (err == null || err.isEmpty()) {
+                return;
+            }
+            throw new IOException(err);
+        }
+
         File parentDir = outputFile.getParentFile();
         if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs()) {
             throw new IOException("Could not create export directory: " + parentDir);

@@ -427,10 +427,7 @@
     <string name="bta_installer_nightly_versions">नाइटली BTA संस्करण</string>
     <string name="newdl_extracting_native_libraries">नेटिव लाइब्रेरीज़ निकाली जा रही हैं (%d/%d)</string>
     <string name="compat_version_not_supported">आपका डिवाइस यह संस्करण नहीं चला सकता क्योंकि LTW आपके डिवाइस पर समर्थित नहीं है।</string>
-    <string name="oauth_unknown_error">अज्ञात प्रमाणीकरण त्रुटि</string>
-    <string name="oauth_web_complete">प्रमाणीकरण हो रहा है…</string>
     <string name="auth_select_microsoft">माइक्रोसॉफ्ट अकाउंट</string>
-    <string name="auth_select_elyby">Ely.by अकाउंट</string>
     <string name="auth_select_local">स्थानीय अकाउंट</string>
     <string name="instance_dir_missing">इंस्टेंस गायब है</string>
 </resources>

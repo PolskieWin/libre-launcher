@@ -9,8 +9,6 @@ import org.libre.launcher.Tools;
 import org.libre.launcher.input.buttons.ControlInterface;
 import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.utils.JSONUtils;
-import net.objecthunter.exp4j.ExpressionBuilder;
-import net.objecthunter.exp4j.function.Function;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -34,18 +32,6 @@ public class ControlData {
 
     private static ControlData[] SPECIAL_BUTTONS;
     private static List<String> SPECIAL_BUTTON_NAME_ARRAY;
-    private static final Function DP_FUNCTION = new Function("dp", 1) {
-        @Override
-        public double apply(double... args) {
-            return Tools.pxToDp((float) args[0]);
-        }
-    };
-    private static final Function PX_FUNCTION = new Function("px", 1) {
-        @Override
-        public double apply(double... args) {
-            return Tools.dpToPx((float) args[0]);
-        }
-    };
     private static WeakReference<ArrayMap<String, String>> conversionMap = new WeakReference<>(null);
 
     static {
@@ -202,11 +188,124 @@ public class ControlData {
     }
 
     private static float calculate(String math) {
-        return (float) new ExpressionBuilder(math)
-                .function(DP_FUNCTION)
-                .function(PX_FUNCTION)
-                .build()
-                .evaluate();
+        if (math == null || math.trim().isEmpty()) return 0f;
+        try {
+            double result = new ExprParser(math).parse();
+            return Double.isFinite(result) ? (float) result : 0f;
+        } catch (IllegalArgumentException e) {
+            return 0f;
+        }
+    }
+
+    /** Zero-dependency recursive-descent fallback evaluator for dynamic control positions. */
+    private static final class ExprParser {
+        private final String s;
+        private int pos;
+
+        ExprParser(String s) {
+            this.s = s;
+        }
+
+        double parse() {
+            double v = parseAddSub();
+            skipWs();
+            if (pos < s.length()) {
+                throw new IllegalArgumentException("Unexpected trailing token at " + pos);
+            }
+            return v;
+        }
+
+        private void skipWs() {
+            while (pos < s.length() && Character.isWhitespace(s.charAt(pos))) pos++;
+        }
+
+        private boolean eat(char c) {
+            skipWs();
+            if (pos < s.length() && s.charAt(pos) == c) {
+                pos++;
+                return true;
+            }
+            return false;
+        }
+
+        private double parseAddSub() {
+            double x = parseMulDiv();
+            for (;;) {
+                if (eat('+')) x += parseMulDiv();
+                else if (eat('-')) x -= parseMulDiv();
+                else return x;
+            }
+        }
+
+        private double parseMulDiv() {
+            double x = parseUnary();
+            for (;;) {
+                if (eat('*')) x *= parseUnary();
+                else if (eat('/')) {
+                    double d = parseUnary();
+                    x = (d == 0.0) ? 0.0 : x / d;
+                } else return x;
+            }
+        }
+
+        private double parseUnary() {
+            if (eat('+')) return parseUnary();
+            if (eat('-')) return -parseUnary();
+            return parsePower();
+        }
+
+        private double parsePower() {
+            double base = parsePrimary();
+            if (eat('^')) {
+                double exp = parseUnary();
+                return Math.pow(base, exp);
+            }
+            return base;
+        }
+
+        private double parsePrimary() {
+            skipWs();
+            if (eat('(')) {
+                double x = parseAddSub();
+                if (!eat(')')) {
+                    throw new IllegalArgumentException("Missing ')'");
+                }
+                return x;
+            }
+            if (pos < s.length() && (Character.isLetter(s.charAt(pos)) || s.charAt(pos) == '_')) {
+                int start = pos;
+                while (pos < s.length() && (Character.isLetterOrDigit(s.charAt(pos)) || s.charAt(pos) == '_')) {
+                    pos++;
+                }
+                String fn = s.substring(start, pos);
+                if (!eat('(')) {
+                    throw new IllegalArgumentException("Expected '(' after function " + fn);
+                }
+                double arg = parseAddSub();
+                if (!eat(')')) {
+                    throw new IllegalArgumentException("Missing ')' for function " + fn);
+                }
+                if ("dp".equals(fn)) return Tools.pxToDp((float) arg);
+                if ("px".equals(fn)) return Tools.dpToPx((float) arg);
+                throw new IllegalArgumentException("Unknown function: " + fn);
+            }
+            int start = pos;
+            while (pos < s.length()) {
+                char c = s.charAt(pos);
+                if ((c >= '0' && c <= '9') || c == '.') {
+                    pos++;
+                } else if ((c == 'e' || c == 'E') && pos > start) {
+                    pos++;
+                    if (pos < s.length() && (s.charAt(pos) == '+' || s.charAt(pos) == '-')) pos++;
+                } else {
+                    break;
+                }
+            }
+            if (pos == start) {
+                throw new IllegalArgumentException("Expected number at " + pos);
+            }
+            return Double.parseDouble(s.substring(start, pos));
+        }
     }
 
     private static int[] inflateKeycodeArray(int[] keycodes) {
@@ -230,17 +329,26 @@ public class ControlData {
         keyValueMap.put("height", "DUMMY_HEIGHT");
         keyValueMap.put("screen_width", "DUMMY_DATA");
         keyValueMap.put("screen_height", "DUMMY_DATA");
-        keyValueMap.put("margin", Integer.toString((int) ControlInterface.getMarginDistance()));
+        keyValueMap.put("margin", Float.toString(ControlInterface.getMarginDistance()));
         keyValueMap.put("preferred_scale", "DUMMY_DATA");
 
         conversionMap = new WeakReference<>(keyValueMap);
     }
 
     public float insertDynamicPos(String dynamicPos, int w, int h) {
-        // Insert value to ${variable}
+        if (LibreControls.isAvailable()) {
+            float density = Tools.dpToPx(1f);
+            return LibreControls.evalExpr(
+                    dynamicPos != null ? dynamicPos : "0",
+                    w, h,
+                    getWidth(), getHeight(),
+                    ControlCoordinateSpace.getMarginPx(),
+                    LauncherPreferences.PREF_BUTTONSIZE,
+                    density
+            );
+        }
+        // Fallback when native libre_controls is unavailable
         String insertedPos = JSONUtils.insertSingleJSONValue(dynamicPos, fillConversionMap(w, h));
-
-        // Calculate, because the dynamic position contains some math equations
         return calculate(insertedPos);
     }
 
@@ -289,6 +397,7 @@ public class ControlData {
         valueMap.put("height", Float.toString(getHeight()));
         valueMap.put("screen_width", Integer.toString(w));
         valueMap.put("screen_height", Integer.toString(h));
+        valueMap.put("margin", Float.toString(ControlCoordinateSpace.getMarginPx()));
         valueMap.put("preferred_scale", Float.toString(LauncherPreferences.PREF_BUTTONSIZE));
 
         return valueMap;

@@ -65,19 +65,13 @@ pub fn classify_gpu(
         .unwrap_or(2);
     let gles_major_version = parsed_major.min(context_gl_version);
 
-    let vendor_l = vendor.to_ascii_lowercase();
-    let renderer_l = renderer.to_ascii_lowercase();
-    let is_adreno = renderer_l.contains("adreno")
-        || renderer_l.contains("turnip")
-        || renderer_l.contains("freedreno")
-        || vendor_l.contains("qualcomm");
-    let is_adreno_500_lower = is_adreno
-        && (renderer_l.contains("adreno (tm) 5")
-            || renderer_l.contains("adreno (tm) 4")
-            || renderer_l.contains("adreno (tm) 3")
-            || renderer_l.contains("adreno (tm) 2"));
-    let is_arm = (renderer_l.contains("mali") || renderer_l.contains("immortalis"))
-        && vendor_l.contains("arm");
+    let is_adreno = renderer.contains("Adreno") && vendor.contains("Qualcomm");
+    let is_adreno_500_lower = vendor.contains("Qualcomm")
+        && (renderer.contains("Adreno (TM) 5")
+            || renderer.contains("Adreno (TM) 4")
+            || renderer.contains("Adreno (TM) 3")
+            || renderer.contains("Adreno (TM) 2"));
+    let is_arm = (renderer.contains("Mali") || renderer.contains("Immortalis")) && vendor == "ARM";
 
     GpuClassification {
         gles_major_version,

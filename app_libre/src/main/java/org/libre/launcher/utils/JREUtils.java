@@ -4,8 +4,6 @@ import android.content.*;
 import android.system.*;
 import android.util.*;
 
-import androidx.appcompat.app.AppCompatActivity;
-
 import java.io.*;
 import java.nio.file.Files;
 import java.util.*;
@@ -67,19 +65,14 @@ public class JREUtils {
     private static void overrideEnvVars(Map<String, String> envMap) throws IOException {
         File customEnvFile = new File(Tools.DIR_GAME_HOME, "custom_env.txt");
         if(!customEnvFile.exists() || !customEnvFile.isFile()) return;
-        try (BufferedReader reader = new BufferedReader(new FileReader(customEnvFile))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String trimmed = line.trim();
-                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
-                // Not use split() as only split first one
-                int index = line.indexOf('=');
-                if (index <= 0) continue;
-                String key = line.substring(0, index).trim();
-                if (key.isEmpty()) continue;
-                envMap.put(key, line.substring(index + 1));
-            }
+        BufferedReader reader = new BufferedReader(new FileReader(customEnvFile));
+        String line;
+        while ((line = reader.readLine()) != null) {
+            // Not use split() as only split first one
+            int index = line.indexOf("=");
+            envMap.put(line.substring(0, index), line.substring(index + 1));
         }
+        reader.close();
     }
 
     public static void setupFfmpegEnv(Context ctx, Map<String, String> envMap) {
@@ -119,16 +112,9 @@ public class JREUtils {
         // Default to OpenSL ES so in-process recorder audio tee works with zero screenshare prompt.
         envMap.put("ALSOFT_DRIVERS", "opensl");
 
-        String nativeDir = Tools.NATIVE_LIB_DIR;
-        if (nativeDir == null && context != null && context.getApplicationInfo() != null) {
-            nativeDir = context.getApplicationInfo().nativeLibraryDir;
-            Tools.NATIVE_LIB_DIR = nativeDir;
-        }
-        if (nativeDir != null && !nativeDir.isEmpty()) {
-            String existingPreload = System.getenv("LD_PRELOAD");
-            String utxentShim = nativeDir + "/libutxent_shim.so";
-            envMap.put("LD_PRELOAD", (existingPreload != null && !existingPreload.isEmpty()) ? (utxentShim + ":" + existingPreload) : utxentShim);
-        }
+        String existingPreload = System.getenv("LD_PRELOAD");
+        String utxentShim = Tools.NATIVE_LIB_DIR + "/libutxent_shim.so";
+        envMap.put("LD_PRELOAD", (existingPreload != null && !existingPreload.isEmpty()) ? (utxentShim + ":" + existingPreload) : utxentShim);
 
         overrideEnvVars(envMap);
 

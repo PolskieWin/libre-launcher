@@ -33,6 +33,8 @@ extern void libre_glGetTexLevelParameterfv(unsigned int target, int level, unsig
 extern void libre_glBindFramebuffer(unsigned int target, unsigned int framebuffer);
 extern void libre_glDeleteFramebuffers(int n, const unsigned int* framebuffers);
 extern void libre_glPopAttrib(void);
+extern void libre_glViewport(int x, int y, int width, int height);
+extern bool libre_gl_backend_is_active(void);
 extern void libre_fsr1_postprocess_before_swap(void* dpy, void* surf);
 extern void libre_tbdr_invalidate_if_default_fbo(void);
 extern void* libre_eglGetProcAddress(const char *procname);
@@ -64,9 +66,46 @@ static pfn_SDL_GL_GetProcAddress_t s_orig_SDL_GL_GetProcAddress = NULL;
 static pfn_glfwGetInstanceProcAddress_t s_orig_glfwGetInstanceProcAddress = NULL;
 static pfn_SDL_Vulkan_GetVkGetInstanceProcAddr_t s_orig_SDL_Vulkan_GetVkGetInstanceProcAddr = NULL;
 
+static _Atomic int s_lm_env_cached = 0; // 0 = unknown, 1 = active
+
 static bool is_libremobile_env_active(void) {
+    if (atomic_load_explicit(&s_lm_env_cached, memory_order_acquire) == 1) {
+        return true;
+    }
     const char* lm = getenv("LIBRE_MOBILE_ACTIVE");
-    return lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0);
+    if (lm != NULL && (strcmp(lm, "1") == 0 || strcasecmp(lm, "true") == 0)) {
+        atomic_store_explicit(&s_lm_env_cached, 1, memory_order_release);
+        return true;
+    }
+    return false;
+}
+
+static bool is_libregl_cached_proc_name(const char* procname) {
+    return strcmp(procname, "glUseProgram") == 0 ||
+           strcmp(procname, "glBindVertexArray") == 0 ||
+           strcmp(procname, "glBindBuffer") == 0 ||
+           strcmp(procname, "glActiveTexture") == 0 ||
+           strcmp(procname, "glBindTexture") == 0 ||
+           strcmp(procname, "glBindSampler") == 0 ||
+           strcmp(procname, "glDepthMask") == 0 ||
+           strcmp(procname, "glColorMask") == 0 ||
+           strcmp(procname, "glDepthFunc") == 0 ||
+           strcmp(procname, "glCullFace") == 0 ||
+           strcmp(procname, "glFrontFace") == 0 ||
+           strcmp(procname, "glBlendFunc") == 0 ||
+           strcmp(procname, "glBlendFuncSeparate") == 0 ||
+           strcmp(procname, "glBlendEquation") == 0 ||
+           strcmp(procname, "glBlendEquationSeparate") == 0 ||
+           strcmp(procname, "glScissor") == 0 ||
+           strcmp(procname, "glEnablei") == 0 ||
+           strcmp(procname, "glDisablei") == 0 ||
+           strcmp(procname, "glDeleteProgram") == 0 ||
+           strcmp(procname, "glDeleteVertexArrays") == 0 ||
+           strcmp(procname, "glDeleteBuffers") == 0 ||
+           strcmp(procname, "glDeleteTextures") == 0 ||
+           strcmp(procname, "glDeleteSamplers") == 0 ||
+           strcmp(procname, "glFinish") == 0 ||
+           strcmp(procname, "glPolygonOffset") == 0;
 }
 
 static void* libre_intercept_gl_proc(const char* procname) {
@@ -113,8 +152,14 @@ static void* libre_intercept_gl_proc(const char* procname) {
     if (strcmp(procname, "glPopAttrib") == 0) {
         return (void*)libre_glPopAttrib;
     }
+    if (strcmp(procname, "glViewport") == 0) {
+        return (void*)libre_glViewport;
+    }
     if (strcmp(procname, "eglMakeCurrent") == 0) {
         return (void*)libre_eglMakeCurrent;
+    }
+    if (libre_gl_backend_is_active() && is_libregl_cached_proc_name(procname)) {
+        return libre_eglGetProcAddress(procname);
     }
     if (strcmp(procname, "glDispatchCompute") == 0 ||
         strcmp(procname, "glBlitFramebuffer") == 0 ||
@@ -160,6 +205,17 @@ static void libre_glfwGetWindowSize(void* window, int* width, int* height) {
 }
 
 static void libre_glfwSwapBuffers(void* window) {
+    if (is_libremobile_env_active()) {
+        libre_fsr1_postprocess_before_swap(NULL, NULL);
+        libre_tbdr_invalidate_if_default_fbo();
+    }
+    libre_swap_scope_enter();
+    if (s_orig_glfwSwapBuffers) {
+        s_orig_glfwSwapBuffers(window);
+    }
+    libre_swap_scope_exit();
+    // Refresh cached GLFW window size after swap so EGLSurface recreation inside
+    // swapBuffersEGL is immediately visible to touch mapping on the next frame.
     if (window != NULL) {
         if (!s_orig_glfwGetWindowSize) {
             void* sym = dlsym(RTLD_DEFAULT, "glfwGetWindowSize");
@@ -176,15 +232,6 @@ static void libre_glfwSwapBuffers(void* window) {
             }
         }
     }
-    if (is_libremobile_env_active()) {
-        libre_fsr1_postprocess_before_swap(NULL, NULL);
-        libre_tbdr_invalidate_if_default_fbo();
-    }
-    libre_swap_scope_enter();
-    if (s_orig_glfwSwapBuffers) {
-        s_orig_glfwSwapBuffers(window);
-    }
-    libre_swap_scope_exit();
     libre_on_present_swap();
     libre_adpf_report_swap();
 }
@@ -220,8 +267,6 @@ static bool libre_SDL_GL_SwapWindow(void* window) {
 static void* s_shaderc_handle = NULL;
 static void* s_spvc_handle = NULL;
 static void* s_vulkan_handle = NULL;
-static _Atomic bool s_shaderc_probed = false;
-static _Atomic bool s_spvc_probed = false;
 
 const char* mojo_get_native_lib_dir(void) {
     const char* nativeLibDir = getenv("POJAV_NATIVE_LIB_DIR");
@@ -243,43 +288,16 @@ static void* mojo_try_dlopen(const char* path, int mode) {
     return h;
 }
 
-static void* mojo_dlopen_in_dir_list(const char* dirList, const char* libName, int mode, char* outPath, size_t outCap) {
-    if(dirList == NULL || dirList[0] == '\0' || libName == NULL || libName[0] == '\0') return NULL;
-    const char* p = dirList;
-    while(*p != '\0') {
-        const char* colon = strchr(p, ':');
-        size_t len = colon ? (size_t)(colon - p) : strlen(p);
-        if(len > 0) {
-            char cand[512];
-            int n = snprintf(cand, sizeof(cand), "%.*s/%s", (int)len, p, libName);
-            if(n > 0 && (size_t)n < sizeof(cand)) {
-                void* h = mojo_try_dlopen(cand, mode);
-                if(h != NULL) {
-                    if(outPath != NULL && outCap > 0) {
-                        snprintf(outPath, outCap, "%s", cand);
-                    }
-                    return h;
-                }
-            }
-        }
-        if(!colon) break;
-        p = colon + 1;
-    }
-    return NULL;
-}
-
-static void* mojo_dlopen_in_native_dirs(const char* libName, int mode, char* outPath, size_t outCap) {
-    void* h = mojo_dlopen_in_dir_list(getenv("POJAV_NATIVE_LIB_DIR"), libName, mode, outPath, outCap);
-    if(h == NULL) {
-        h = mojo_dlopen_in_dir_list(mojoexec_native_dir, libName, mode, outPath, outCap);
-    }
-    return h;
-}
-
 static void* mojo_load_shaderc(int mode) {
     if(s_shaderc_handle != NULL) return s_shaderc_handle;
-    if(atomic_exchange_explicit(&s_shaderc_probed, true, memory_order_acq_rel)) return NULL;
-    void* handle = mojo_dlopen_in_native_dirs("libshaderc.so", mode | RTLD_GLOBAL, NULL, 0);
+    const char* nativeLibDir = mojo_get_native_lib_dir();
+    char pathBuf[512];
+    void* handle = NULL;
+
+    if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
+        snprintf(pathBuf, sizeof(pathBuf), "%s/libshaderc.so", nativeLibDir);
+        handle = mojo_try_dlopen(pathBuf, mode | RTLD_GLOBAL);
+    }
     if(handle == NULL) {
         handle = mojo_try_dlopen("libshaderc.so", mode | RTLD_GLOBAL);
     }
@@ -291,10 +309,17 @@ static void* mojo_load_shaderc(int mode) {
 
 static void* mojo_load_spvc(int mode) {
     if(s_spvc_handle != NULL) return s_spvc_handle;
-    if(atomic_exchange_explicit(&s_spvc_probed, true, memory_order_acq_rel)) return NULL;
-    void* handle = mojo_dlopen_in_native_dirs("libspirv-cross-c-shared.so", mode | RTLD_GLOBAL, NULL, 0);
-    if(handle == NULL) {
-        handle = mojo_dlopen_in_native_dirs("libspvc.so", mode | RTLD_GLOBAL, NULL, 0);
+    const char* nativeLibDir = mojo_get_native_lib_dir();
+    char pathBuf[512];
+    void* handle = NULL;
+
+    if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
+        snprintf(pathBuf, sizeof(pathBuf), "%s/libspirv-cross-c-shared.so", nativeLibDir);
+        handle = mojo_try_dlopen(pathBuf, mode | RTLD_GLOBAL);
+        if(handle == NULL) {
+            snprintf(pathBuf, sizeof(pathBuf), "%s/libspvc.so", nativeLibDir);
+            handle = mojo_try_dlopen(pathBuf, mode | RTLD_GLOBAL);
+        }
     }
     if(handle == NULL) {
         handle = mojo_try_dlopen("libspirv-cross-c-shared.so", mode | RTLD_GLOBAL);
@@ -388,14 +413,12 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
             handle = mojo_load_shaderc(mode);
         } else {
             s_shaderc_handle = handle;
-            atomic_store_explicit(&s_shaderc_probed, true, memory_order_release);
         }
         if(handle != NULL) {
             printf("LWJGL linkerhook: resolved shaderc handle %p for %s\n", handle, filename);
             return (jlong) handle;
         }
-        const char* err = dlerror();
-        printf("LWJGL linkerhook: failed to load shaderc for %s: %s\n", filename, err ? err : "unknown");
+        printf("LWJGL linkerhook: failed to load shaderc for %s: %s\n", filename, dlerror());
         return 0;
     }
 
@@ -406,42 +429,40 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
             handle = mojo_load_spvc(mode);
         } else {
             s_spvc_handle = handle;
-            atomic_store_explicit(&s_spvc_probed, true, memory_order_release);
         }
         if(handle != NULL) {
             printf("LWJGL linkerhook: resolved spvc handle %p for %s\n", handle, filename);
             return (jlong) handle;
         }
-        const char* err = dlerror();
-        printf("LWJGL linkerhook: failed to load spvc for %s: %s\n", filename, err ? err : "unknown");
+        printf("LWJGL linkerhook: failed to load spvc for %s: %s\n", filename, dlerror());
         return 0;
     }
 
     void* handle = mojo_try_dlopen(filename, mode);
     if(handle == NULL) {
-        char pathBuf[512] = "";
-        // 1. Direct match with basename in colon-separated nativeLibDir list
-        handle = mojo_dlopen_in_native_dirs(baseName, mode, pathBuf, sizeof(pathBuf));
+        char pathBuf[512];
+        const char* nativeLibDir = mojo_get_native_lib_dir();
+        if(nativeLibDir != NULL && nativeLibDir[0] != '\0') {
+            // 1. Direct match with basename in nativeLibDir
+            snprintf(pathBuf, sizeof(pathBuf), "%s/%s", nativeLibDir, baseName);
+            handle = mojo_try_dlopen(pathBuf, mode);
 
-        // 2. Try prefixing "lib" and/or suffixing ".so" if missing
-        if(handle == NULL) {
-            char altName[256];
-            if(strncmp(baseName, "lib", 3) != 0) {
-                int n = snprintf(altName, sizeof(altName), "lib%s.so", baseName);
-                if(n > 0 && (size_t)n < sizeof(altName)) {
-                    handle = mojo_dlopen_in_native_dirs(altName, mode, pathBuf, sizeof(pathBuf));
-                }
-            } else if(strstr(baseName, ".so") == NULL) {
-                int n = snprintf(altName, sizeof(altName), "%s.so", baseName);
-                if(n > 0 && (size_t)n < sizeof(altName)) {
-                    handle = mojo_dlopen_in_native_dirs(altName, mode, pathBuf, sizeof(pathBuf));
+            // 2. Try prefixing "lib" and/or suffixing ".so" if missing
+            if(handle == NULL) {
+                if(strncmp(baseName, "lib", 3) != 0) {
+                    snprintf(pathBuf, sizeof(pathBuf), "%s/lib%s.so", nativeLibDir, baseName);
+                    handle = mojo_try_dlopen(pathBuf, mode);
+                } else if(strstr(baseName, ".so") == NULL) {
+                    snprintf(pathBuf, sizeof(pathBuf), "%s/%s.so", nativeLibDir, baseName);
+                    handle = mojo_try_dlopen(pathBuf, mode);
                 }
             }
-        }
 
-        // 3. Known aliases for other libraries (SDL)
-        if(handle == NULL && (strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL)) {
-            handle = mojo_dlopen_in_native_dirs("libSDL3.so", mode, pathBuf, sizeof(pathBuf));
+            // 3. Known aliases for other libraries (SDL)
+            if(handle == NULL && (strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL)) {
+                snprintf(pathBuf, sizeof(pathBuf), "%s/libSDL3.so", nativeLibDir);
+                handle = mojo_try_dlopen(pathBuf, mode);
+            }
         }
 
         // 4. Global process fallback for other bootstrap libraries (excluding shaderc, spvc, and vma)
@@ -449,7 +470,6 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
             if(strstr(baseName, "SDL") != NULL || strstr(baseName, "sdl") != NULL) {
                 handle = dlopen(NULL, RTLD_NOW);
                 if(handle != NULL) {
-                    snprintf(pathBuf, sizeof(pathBuf), "%s", "<global>");
                     printf("LWJGL linkerhook: fell back to global handle for %s\n", filename);
                 }
             }
@@ -457,8 +477,7 @@ static jlong ndlopen_bugfix(__attribute__((unused)) JNIEnv *env,
         if(handle != NULL) {
             printf("LWJGL linkerhook: resolved %s from nativeLibDir (%s)\n", filename, pathBuf);
         } else {
-            const char* err = dlerror();
-            printf("LWJGL linkerhook: dlopen failed for %s: %s\n", filename, err ? err : "unknown");
+            printf("LWJGL linkerhook: dlopen failed for %s: %s\n", filename, dlerror());
         }
     }
     if(handle != NULL && (strstr(filename, "openal") != NULL || strstr(filename, "OpenAL") != NULL)) {
@@ -870,8 +889,14 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
         if(strcmp(name, "glPopAttrib") == 0) {
             return (jlong)(uintptr_t) libre_glPopAttrib;
         }
+        if(strcmp(name, "glViewport") == 0) {
+            return (jlong)(uintptr_t) libre_glViewport;
+        }
         if(strcmp(name, "eglMakeCurrent") == 0) {
             return (jlong)(uintptr_t) libre_eglMakeCurrent;
+        }
+        if(libre_gl_backend_is_active() && is_libregl_cached_proc_name(name)) {
+            return (jlong)(uintptr_t) libre_eglGetProcAddress(name);
         }
     }
 
@@ -889,7 +914,7 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
         if(s_shaderc_handle != NULL) {
             sym = dlsym(s_shaderc_handle, name);
         }
-        if(sym == NULL && !atomic_load_explicit(&s_shaderc_probed, memory_order_acquire)) {
+        if(sym == NULL) {
             s_shaderc_handle = mojo_load_shaderc(RTLD_NOW);
             if(s_shaderc_handle != NULL) {
                 sym = dlsym(s_shaderc_handle, name);
@@ -911,7 +936,7 @@ static jlong ndlsym_bugfix(__attribute__((unused)) JNIEnv *env,
         if(s_spvc_handle != NULL) {
             sym = dlsym(s_spvc_handle, name);
         }
-        if(sym == NULL && !atomic_load_explicit(&s_spvc_probed, memory_order_acquire)) {
+        if(sym == NULL) {
             s_spvc_handle = mojo_load_spvc(RTLD_NOW);
             if(s_spvc_handle != NULL) {
                 sym = dlsym(s_spvc_handle, name);

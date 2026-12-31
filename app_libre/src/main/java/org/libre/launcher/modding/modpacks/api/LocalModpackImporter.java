@@ -9,7 +9,6 @@ import com.kdt.mcgui.ProgressLayout;
 import org.libre.launcher.R;
 import org.libre.launcher.LibreApplication;
 import org.libre.launcher.Tools;
-import org.libre.launcher.utils.FileUtils;
 
 import org.apache.commons.io.IOUtils;
 
@@ -18,7 +17,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.Locale;
 
 /**
  * Installs a modpack the user picked from their device (.mrpack or a CurseForge .zip) as a new
@@ -40,11 +38,7 @@ public final class LocalModpackImporter {
                                             Uri uri, ModpackApi modpackApi) {
         String fileName = Tools.getFileName(context, uri);
         if (fileName == null) return;
-        String safeName = FileUtils.escapeFileName(fileName);
-        if (fileName.toLowerCase(Locale.ROOT).endsWith(".mrpack") && !safeName.toLowerCase(Locale.ROOT).endsWith(".mrpack")) {
-            safeName += ".mrpack";
-        }
-        File outFile = new File(Tools.DIR_CACHE, safeName + ".cf");
+        File outFile = new File(Tools.DIR_CACHE, fileName + ".cf");
         ProgressLayout.setProgress(ProgressLayout.INSTALL_MODPACK, R.string.multirt_progress_caching);
         try (InputStream inputStream = contentResolver.openInputStream(uri);
              OutputStream outputStream = new FileOutputStream(outFile)) {
@@ -60,7 +54,7 @@ public final class LocalModpackImporter {
             return;
         }
         try {
-            modpackApi.installLocalModpack(safeName, outFile, null);
+            modpackApi.installLocalModpack(fileName, outFile, null);
         } catch (IOException e) {
             Tools.showErrorRemote("Error", e);
         } finally {

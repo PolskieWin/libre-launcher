@@ -30,42 +30,28 @@ import java.util.TimeZone;
 
 public class JavaRunner {
 
-    private static boolean getCacioJavaArgs(List<String> javaArgList, int javaVersion) {
-        boolean isJava8 = javaVersion == 8;
+    private static boolean getCacioJavaArgs(List<String> javaArgList, boolean isJava8) {
+        // Caciocavallo config AWT-enabled version
+        javaArgList.add("-Djava.awt.headless=false");
+        javaArgList.add("-Dcacio.managed.screensize=" + AWTView.AWT_CANVAS_WIDTH + "x" + AWTView.AWT_CANVAS_HEIGHT);
+        javaArgList.add("-Dcacio.font.fontmanager=sun.awt.X11FontManager");
+        javaArgList.add("-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler");
+        javaArgList.add("-Dswing.defaultlaf=javax.swing.plaf.metal.MetalLookAndFeel");
         if (isJava8) {
-            StringBuilder cacioClasspath = createCacioClasspath();
-            if (cacioClasspath.length() <= "-Xbootclasspath/p".length()) {
-                javaArgList.add("-Djava.awt.headless=true");
-                return false;
-            }
-            // Caciocavallo config AWT-enabled version
-            javaArgList.add("-Djava.awt.headless=false");
-            javaArgList.add("-Dcacio.managed.screensize=" + AWTView.AWT_CANVAS_WIDTH + "x" + AWTView.AWT_CANVAS_HEIGHT);
-            javaArgList.add("-Dcacio.font.fontmanager=sun.awt.X11FontManager");
-            javaArgList.add("-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler");
-            javaArgList.add("-Dswing.defaultlaf=javax.swing.plaf.metal.MetalLookAndFeel");
             javaArgList.add("-Dawt.toolkit=net.java.openjdk.cacio.ctc.CTCToolkit");
             javaArgList.add("-Djava.awt.graphicsenv=net.java.openjdk.cacio.ctc.CTCGraphicsEnvironment");
-            javaArgList.add(cacioClasspath.toString());
-            return true;
+            StringBuilder cacioClasspath = createCacioClasspath();
+            if (cacioClasspath.length() > "-Xbootclasspath/p".length()) {
+                javaArgList.add(cacioClasspath.toString());
+            }
+            return false;
         } else {
             File caciocavallo17AgentDir = new File(Tools.DIR_GAME_HOME, "caciocavallo17");
-            File[] cacioJars = caciocavallo17AgentDir.listFiles((file, s) -> s.endsWith(".jar"));
-            if (cacioJars == null || cacioJars.length < 1) {
-                javaArgList.add("-Djava.awt.headless=true");
-                if (javaVersion >= 24) {
-                    javaArgList.add("--enable-native-access=ALL-UNNAMED");
-                    javaArgList.add("--sun-misc-unsafe-memory-access=allow");
-                }
+            File[] cacioJars = caciocavallo17AgentDir.listFiles((file, s) ->s.endsWith(".jar"));
+            if(cacioJars == null || cacioJars.length < 1) {
                 return false;
             }
-            // Caciocavallo config AWT-enabled version
-            javaArgList.add("-Djava.awt.headless=false");
-            javaArgList.add("-Dcacio.managed.screensize=" + AWTView.AWT_CANVAS_WIDTH + "x" + AWTView.AWT_CANVAS_HEIGHT);
-            javaArgList.add("-Dcacio.font.fontmanager=sun.awt.X11FontManager");
-            javaArgList.add("-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler");
-            javaArgList.add("-Dswing.defaultlaf=javax.swing.plaf.metal.MetalLookAndFeel");
-            javaArgList.add("-javaagent:" + cacioJars[0].getAbsolutePath());
+            javaArgList.add("-javaagent:"+cacioJars[0].getAbsolutePath());
             javaArgList.add("-Dawt.toolkit=com.github.caciocavallosilano.cacio.ctc.CTCToolkit");
             javaArgList.add("-Djava.awt.graphicsenv=com.github.caciocavallosilano.cacio.ctc.CTCGraphicsEnvironment");
 
@@ -73,21 +59,17 @@ public class JavaRunner {
             javaArgList.add("--add-exports=java.desktop/java.awt.peer=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/sun.java2d=ALL-UNNAMED");
-            javaArgList.add("--add-exports=java.desktop/sun.java2d.pipe=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/java.awt.dnd.peer=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/sun.awt=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/sun.awt.event=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/sun.awt.datatransfer=ALL-UNNAMED");
             javaArgList.add("--add-exports=java.desktop/sun.font=ALL-UNNAMED");
+            javaArgList.add("--add-exports=java.base/sun.security.action=ALL-UNNAMED");
             javaArgList.add("--add-opens=java.base/java.util=ALL-UNNAMED");
             javaArgList.add("--add-opens=java.desktop/java.awt=ALL-UNNAMED");
             javaArgList.add("--add-opens=java.desktop/sun.font=ALL-UNNAMED");
             javaArgList.add("--add-opens=java.desktop/sun.java2d=ALL-UNNAMED");
             javaArgList.add("--add-opens=java.base/java.lang.reflect=ALL-UNNAMED");
-            if (javaVersion >= 24) {
-                javaArgList.add("--enable-native-access=ALL-UNNAMED");
-                javaArgList.add("--sun-misc-unsafe-memory-access=allow");
-            }
             return true;
         }
     }
@@ -135,6 +117,7 @@ public class JavaRunner {
 
                 "-Dorg.lwjgl.vulkan.libname=libvulkan.so",
                 "-Dorg.lwjgl.shaderc.libname=" + new File(NATIVE_LIB_DIR, "libshaderc.so").getAbsolutePath(),
+                "-Dorg.lwjgl.spvc.libname=" + new File(NATIVE_LIB_DIR, "libspirv-cross-c-shared.so").getAbsolutePath(),
                 "-Dorg.lwjgl.sdl.libname=" + new File(NATIVE_LIB_DIR, "libSDL3.so").getAbsolutePath(),
                 "-Dorg.lwjgl.system.allocator=system",
                 //LWJGL 3 DEBUG FLAGS
@@ -175,28 +158,17 @@ public class JavaRunner {
                 "-Dio.netty.recycler.maxCapacityPerThread=0",
                 "-Dsun.rmi.dgc.server.gcInterval=2147483646"
         ));
-        if (NATIVE_LIB_DIR != null && new File(NATIVE_LIB_DIR, "libspirv-cross-c-shared.so").exists()) {
-            overridableArguments.add("-Dorg.lwjgl.spvc.libname=" + new File(NATIVE_LIB_DIR, "libspirv-cross-c-shared.so").getAbsolutePath());
-        }
         List<String> additionalArguments = new ArrayList<>();
         boolean userHasGc = false;
-        boolean userSelectedG1 = false;
         for (String uarg : userArguments) {
-            if (uarg.contains("+UseG1GC")) {
+            if (uarg.contains("UseG1GC") || uarg.contains("UseZGC") || uarg.contains("UseSerialGC") || uarg.contains("UseParallelGC") || uarg.contains("UseShenandoahGC")) {
                 userHasGc = true;
-                userSelectedG1 = true;
-            } else if (uarg.contains("-UseG1GC") || uarg.contains("UseZGC") || uarg.contains("UseSerialGC") || uarg.contains("UseParallelGC") || uarg.contains("UseShenandoahGC")) {
-                userHasGc = true;
+                break;
             }
         }
 
         for(String arg : overridableArguments) {
-            if (userHasGc && !userSelectedG1 && (
-                    arg.startsWith("-XX:+UseG1GC")
-                    || arg.startsWith("-XX:G1NewSizePercent")
-                    || arg.startsWith("-XX:G1ReservePercent")
-                    || arg.startsWith("-XX:MaxGCPauseMillis")
-                    || arg.startsWith("-XX:+UseStringDeduplication"))) {
+            if (userHasGc && arg.startsWith("-XX:+UseG1GC")) {
                 continue;
             }
             String strippedArg = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
@@ -285,9 +257,7 @@ public class JavaRunner {
             Os.setenv("JAVA_HOME", jreHome.getAbsolutePath(), true);
             Os.setenv("HOME", Tools.DIR_GAME_HOME, true);
             Os.setenv("TMPDIR", Tools.DIR_CACHE.getAbsolutePath(), true);
-            if (NATIVE_LIB_DIR != null) {
-                Os.setenv("POJAV_NATIVE_LIB_DIR", NATIVE_LIB_DIR, true);
-            }
+            Os.setenv("POJAV_NATIVE_LIB_DIR", NATIVE_LIB_DIR, true);
         }catch (ErrnoException e) {
             throw new RuntimeException(e);
         }
@@ -331,8 +301,6 @@ public class JavaRunner {
                 case "--add-modules":
                 case "--limit-modules":
                 case "--patch-module":
-                case "--enable-native-access":
-                case "--sun-misc-unsafe-memory-access":
                     iterator.remove();
                     if (iterator.hasNext()) {
                         String argValue = iterator.next();
@@ -398,9 +366,6 @@ public class JavaRunner {
      * @throws VMLoadException if an error occurred during VM loading
      */
     public static void startJvm(Runtime runtime, List<String> vmArgs, List<String> classpathEntries, String mainClass, List<String> applicationArgs) throws VMLoadException{
-        if (NATIVE_LIB_DIR == null && Tools.APP_CONTEXT != null && Tools.APP_CONTEXT.getApplicationInfo() != null) {
-            NATIVE_LIB_DIR = Tools.APP_CONTEXT.getApplicationInfo().nativeLibraryDir;
-        }
         runtime = org.libre.launcher.utils.JREUtils.initJavaRuntime(runtime);
         if (runtime == null || runtime.name == null) {
             throw new VMLoadException("Unable to find a valid Java runtime", 0, -1);
@@ -413,10 +378,9 @@ public class JavaRunner {
 
         JREUtils.prepareRuntimeLibraries(Tools.APP_CONTEXT, vmPath);
 
-        AuthGuard.ensureInitialized();
         boolean hasJavaAgent = preprocessUserArgs(vmArgs);
         List<String> runtimeArgs = new ArrayList<>();
-        if(getCacioJavaArgs(runtimeArgs, runtime.javaVersion)) hasJavaAgent = true;
+        if(getCacioJavaArgs(runtimeArgs,runtime.javaVersion == 8)) hasJavaAgent = true;
         runtimeArgs.addAll(getJavaArgs(runtimeHomeDir.getAbsolutePath(), vmArgs));
         vmArgs.clear();
 

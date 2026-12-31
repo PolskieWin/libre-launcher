@@ -1,11 +1,8 @@
 fn lookup_exact(key: &str) -> Option<&'static str> {
     match key {
         // Snapdragon 8 series
-        "SM8850" => Some("Snapdragon 8 Elite Gen 5 (SM8850)"),
         "SM8750" => Some("Snapdragon 8 Elite (SM8750)"),
-        "SM8735" => Some("Snapdragon 8s Gen 4 (SM8735)"),
         "SM8650" => Some("Snapdragon 8 Gen 3 (SM8650)"),
-        "SM8635" => Some("Snapdragon 8s Gen 3 (SM8635)"),
         "SM8550" => Some("Snapdragon 8 Gen 2 (SM8550)"),
         "SM8475" => Some("Snapdragon 8+ Gen 1 (SM8475)"),
         "SM8450" => Some("Snapdragon 8 Gen 1 (SM8450)"),
@@ -19,11 +16,9 @@ fn lookup_exact(key: &str) -> Option<&'static str> {
 
         // Snapdragon 7 series
         "SM7675" => Some("Snapdragon 7+ Gen 3 (SM7675)"),
-        "SM7635" => Some("Snapdragon 7s Gen 3 (SM7635)"),
         "SM7550" => Some("Snapdragon 7 Gen 3 (SM7550)"),
         "SM7475" => Some("Snapdragon 7+ Gen 2 (SM7475)"),
         "SM7450" => Some("Snapdragon 7 Gen 1 (SM7450)"),
-        "SM7435" => Some("Snapdragon 7s Gen 2 (SM7435)"),
         "SM7325" => Some("Snapdragon 778G (SM7325)"),
         "SM7225" => Some("Snapdragon 750G (SM7225)"),
         "SM7150" => Some("Snapdragon 730G (SM7150)"),
@@ -43,15 +38,10 @@ fn lookup_exact(key: &str) -> Option<&'static str> {
         "SM4250" => Some("Snapdragon 460 (SM4250)"),
 
         // Qualcomm platforms
-        "cape" => Some("Snapdragon 8+ Gen 1 (cape)"),
         "taro" => Some("Snapdragon 8 Gen 1 (taro)"),
         "kalama" => Some("Snapdragon 8 Gen 2 (kalama)"),
-        "cliffs" => Some("Snapdragon 8s Gen 3 (cliffs)"),
-        "volcano" => Some("Snapdragon 7s Gen 3 (volcano)"),
         "pineapple" => Some("Snapdragon 8 Gen 3 (pineapple)"),
-        "tuna" => Some("Snapdragon 8s Gen 4 (tuna)"),
         "sun" => Some("Snapdragon 8 Elite (sun)"),
-        "canoe" => Some("Snapdragon 8 Elite Gen 5 (canoe)"),
         "lahaina" => Some("Snapdragon 888 (lahaina)"),
         "kona" => Some("Snapdragon 865 (kona)"),
         "msmnile" => Some("Snapdragon 855 (msmnile)"),

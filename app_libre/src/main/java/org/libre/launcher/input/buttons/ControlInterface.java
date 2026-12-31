@@ -6,6 +6,8 @@ import static org.libre.launcher.prefs.LauncherPreferences.PREF_BUTTONSIZE;
 
 import android.annotation.SuppressLint;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -19,6 +21,7 @@ import androidx.annotation.NonNull;
 import androidx.core.math.MathUtils;
 
 import org.libre.launcher.Tools;
+import org.libre.launcher.input.ControlCoordinateSpace;
 import org.libre.launcher.input.ControlData;
 import org.libre.launcher.input.ControlLayout;
 import org.libre.launcher.input.LayoutBitmaps;
@@ -86,11 +89,8 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
      * Apply conversion steps for when the view is created
      */
     default ControlData preProcessProperties(ControlData properties, ControlLayout layout) {
-        //Size
-        properties.setWidth(properties.getWidth() / layout.getLayoutScale() * PREF_BUTTONSIZE);
-        properties.setHeight(properties.getHeight() / layout.getLayoutScale() * PREF_BUTTONSIZE);
-
-        //Visibility
+        // Visibility only: layout scale normalization runs once in ControlLayout.loadLayout()
+        // so toggling between editor and play mode never double-scales dimensions.
         properties.isHideable = !properties.containsKeycode(ControlData.SPECIALBTN_TOGGLECTRL) && !properties.containsKeycode(ControlData.SPECIALBTN_VIRTUALMOUSE);
 
         return properties;
@@ -114,19 +114,32 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
     default void setBackground() {
         Drawable drawable = getControlView().getBackground();
         String bitmapTag = getProperties().bitmapTag;
-        if(Tools.isValidString(bitmapTag)) {
+        boolean usedBitmap = false;
+        if (Tools.isValidString(bitmapTag)) {
             LayoutBitmaps storage = getControlLayoutParent().getBitmaps();
-            Bitmap bgBitmap = storage.getBitmap(getProperties().bitmapTag);
-            if(drawable instanceof BitmapDrawable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                ((BitmapDrawable)drawable).setBitmap(bgBitmap);
-            }else {
-                drawable = new BitmapDrawable(getControlView().getResources(), bgBitmap);
+            Bitmap bgBitmap = storage != null ? storage.getBitmap(bitmapTag) : null;
+            if (bgBitmap != null && !bgBitmap.isRecycled()) {
+                if (drawable instanceof BitmapDrawable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ((BitmapDrawable) drawable).setBitmap(bgBitmap);
+                } else {
+                    drawable = new BitmapDrawable(getControlView().getResources(), bgBitmap);
+                }
+                usedBitmap = true;
             }
-        }else {
+        }
+        if (!usedBitmap) {
             GradientDrawable gd = drawable instanceof GradientDrawable ?
                     (GradientDrawable) drawable : new GradientDrawable();
-            gd.setColor(getProperties().bgColor);
-            gd.setStroke((int) Tools.dpToPx(getProperties().strokeWidth * (getControlLayoutParent().getLayoutScale()/100f)), getProperties().strokeColor);
+            int strokePx = (int) Tools.dpToPx(getProperties().strokeWidth * (getControlLayoutParent().getLayoutScale() / 100f));
+            int bgColor = getProperties().bgColor;
+            int strokeColor = getProperties().strokeColor;
+            if (Color.alpha(bgColor) == 0
+                    && (strokePx < 1 || Color.alpha(strokeColor) == 0)
+                    && Tools.isValidString(getProperties().name)) {
+                bgColor = 0x4D000000;
+            }
+            gd.setColor(bgColor);
+            gd.setStroke(strokePx, strokeColor);
             gd.setCornerRadius(computeCornerRadius(getProperties().cornerRadius));
             drawable = gd;
         }
@@ -159,12 +172,9 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
      * @return The equation as a String
      */
     default String generateDynamicX(float x) {
-        int width = getControlLayoutParent().getWidth();
-        if (x + (getProperties().getWidth() / 2f) > width / 2f) {
-            return (x + getProperties().getWidth()) / width + " * ${screen_width} - ${width}";
-        } else {
-            return x / width + " * ${screen_width}";
-        }
+        Rect usable = new Rect();
+        ControlCoordinateSpace.computeUsableRect(getControlLayoutParent(), usable);
+        return ControlCoordinateSpace.generateNormalizedX(x, getProperties().getWidth(), usable);
     }
 
     /**
@@ -174,12 +184,9 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
      * @return The equation as a String
      */
     default String generateDynamicY(float y) {
-        int height = getControlLayoutParent().getHeight();
-        if (y + (getProperties().getHeight() / 2f) > height / 2f) {
-            return (y + getProperties().getHeight()) / height + " * ${screen_height} - ${height}";
-        } else {
-            return y / height + " * ${screen_height}";
-        }
+        Rect usable = new Rect();
+        ControlCoordinateSpace.computeUsableRect(getControlLayoutParent(), usable);
+        return ControlCoordinateSpace.generateNormalizedY(y, getProperties().getHeight(), usable);
     }
 
     /**
@@ -215,7 +222,7 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
      * smoothly scaling relative to button height.
      */
     default float computeCornerRadius(float radiusInPercent) {
-        if (getProperties() == null) return 0f;
+        if (getProperties() == null || !Float.isFinite(radiusInPercent) || radiusInPercent <= 0f) return 0f;
         float height = getProperties().getHeight();
         if (height <= 0 && getControlView() != null && getControlView().getHeight() > 0) {
             height = getControlView().getHeight();
@@ -262,58 +269,85 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
      */
     default void snapAndAlign(float x, float y) {
         final float MIN_DISTANCE = getSnapDistance();
-        String dynamicX = generateDynamicX(x);
-        String dynamicY = generateDynamicY(y);
+        final float MARGIN = ControlCoordinateSpace.getMarginPx();
+        final ControlLayout parent = getControlLayoutParent();
+        final Rect usable = new Rect();
+        ControlCoordinateSpace.computeUsableRect(parent, usable);
 
-        getControlView().setX(x);
-        getControlView().setY(y);
+        final View selfView = getControlView();
+        final float selfW = selfView.getWidth() > 0 ? selfView.getWidth() : getProperties().getWidth();
+        final float selfH = selfView.getHeight() > 0 ? selfView.getHeight() : getProperties().getHeight();
 
-        for (ControlInterface button : ((ControlLayout) getControlView().getParent()).getButtonChildren()) {
-            //Step 1: Filter unwanted buttons
+        float maxX = Math.max(usable.left, usable.right - selfW);
+        float maxY = Math.max(usable.top, usable.bottom - selfH);
+        float snappedX = MathUtils.clamp(x, usable.left, maxX);
+        float snappedY = MathUtils.clamp(y, usable.top, maxY);
+
+        boolean xSnapped = false;
+        boolean ySnapped = false;
+
+        for (ControlInterface button : parent.getButtonChildren()) {
             if (!canSnap(button)) continue;
 
-            //Step 2: Get Coordinates
-            float button_top = button.getControlView().getY();
-            float button_bottom = button_top + button.getControlView().getHeight();
-            float button_left = button.getControlView().getX();
-            float button_right = button_left + button.getControlView().getWidth();
+            View otherView = button.getControlView();
+            float button_top = otherView.getY();
+            float button_bottom = button_top + otherView.getHeight();
+            float button_left = otherView.getX();
+            float button_right = button_left + otherView.getWidth();
 
-            float top = getControlView().getY();
-            float bottom = getControlView().getY() + getControlView().getHeight();
-            float left = getControlView().getX();
-            float right = getControlView().getX() + getControlView().getWidth();
+            float top = snappedY;
+            float bottom = snappedY + selfH;
+            float left = snappedX;
+            float right = snappedX + selfW;
 
-            //Step 3: For each axis, we try to snap to the nearest
-            if (Math.abs(top - button_bottom) < MIN_DISTANCE) { // Bottom snap
-                dynamicY = applySize(button.getProperties().dynamicY, button) + applySize(" + ${height}", button) + " + ${margin}";
-            } else if (Math.abs(button_top - bottom) < MIN_DISTANCE) { //Top snap
-                dynamicY = applySize(button.getProperties().dynamicY, button) + " - ${height} - ${margin}";
-            }
-            if (!dynamicY.equals(generateDynamicY(getControlView().getY()))) { //If we snapped
-                if (Math.abs(button_left - left) < MIN_DISTANCE) { //Left align snap
-                    dynamicX = applySize(button.getProperties().dynamicX, button);
-                } else if (Math.abs(button_right - right) < MIN_DISTANCE) { //Right align snap
-                    dynamicX = applySize(button.getProperties().dynamicX, button) + applySize(" + ${width}", button) + " - ${width}";
+            if (!ySnapped) {
+                if (Math.abs(top - button_bottom) < MIN_DISTANCE) { // Bottom snap
+                    snappedY = button_bottom + MARGIN;
+                    ySnapped = true;
+                } else if (Math.abs(button_top - bottom) < MIN_DISTANCE) { // Top snap
+                    snappedY = button_top - selfH - MARGIN;
+                    ySnapped = true;
+                }
+                if (ySnapped && !xSnapped) {
+                    if (Math.abs(button_left - left) < MIN_DISTANCE) { // Left align snap
+                        snappedX = button_left;
+                        xSnapped = true;
+                    } else if (Math.abs(button_right - right) < MIN_DISTANCE) { // Right align snap
+                        snappedX = button_right - selfW;
+                        xSnapped = true;
+                    }
                 }
             }
 
-            if (Math.abs(button_left - right) < MIN_DISTANCE) { //Left snap
-                dynamicX = applySize(button.getProperties().dynamicX, button) + " - ${width} - ${margin}";
-            } else if (Math.abs(left - button_right) < MIN_DISTANCE) { //Right snap
-                dynamicX = applySize(button.getProperties().dynamicX, button) + applySize(" + ${width}", button) + " + ${margin}";
-            }
-            if (!dynamicX.equals(generateDynamicX(getControlView().getX()))) { //If we snapped
-                if (Math.abs(button_top - top) < MIN_DISTANCE) { //Top align snap
-                    dynamicY = applySize(button.getProperties().dynamicY, button);
-                } else if (Math.abs(button_bottom - bottom) < MIN_DISTANCE) { //Bottom align snap
-                    dynamicY = applySize(button.getProperties().dynamicY, button) + applySize(" + ${height}", button) + " - ${height}";
+            if (!xSnapped) {
+                if (Math.abs(button_left - right) < MIN_DISTANCE) { // Left snap
+                    snappedX = button_left - selfW - MARGIN;
+                    xSnapped = true;
+                } else if (Math.abs(left - button_right) < MIN_DISTANCE) { // Right snap
+                    snappedX = button_right + MARGIN;
+                    xSnapped = true;
+                }
+                if (xSnapped && !ySnapped) {
+                    if (Math.abs(button_top - top) < MIN_DISTANCE) { // Top align snap
+                        snappedY = button_top;
+                        ySnapped = true;
+                    } else if (Math.abs(button_bottom - bottom) < MIN_DISTANCE) { // Bottom align snap
+                        snappedY = button_bottom - selfH;
+                        ySnapped = true;
+                    }
                 }
             }
-
         }
 
-        setDynamicX(dynamicX);
-        setDynamicY(dynamicY);
+        snappedX = MathUtils.clamp(snappedX, usable.left, maxX);
+        snappedY = MathUtils.clamp(snappedY, usable.top, maxY);
+
+        selfView.setX(snappedX);
+        selfView.setY(snappedY);
+
+        // Store compact normalized 0.0-1.0 expressions instead of chaining neighbor formulas.
+        setDynamicX(ControlCoordinateSpace.generateNormalizedX(snappedX, getProperties().getWidth(), usable));
+        setDynamicY(ControlCoordinateSpace.generateNormalizedY(snappedY, getProperties().getHeight(), usable));
     }
 
     /**
@@ -340,18 +374,19 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
             @Override
             public void onViewAttachedToWindow(@NonNull View v) {
                 Platform.addGrabListener(ControlInterface.this);
-                getControlView().removeOnAttachStateChangeListener(this);
             }
 
             @Override
-            public void onViewDetachedFromWindow(@NonNull View v) {}
+            public void onViewDetachedFromWindow(@NonNull View v) {
+                Platform.removeGrabListener(ControlInterface.this);
+            }
         });
 
 
     }
 
     default void injectProperties() {
-        getControlView().post(() -> getControlView().setTranslationZ(10));
+        getControlView().setTranslationZ(10);
     }
 
     /**
@@ -382,21 +417,32 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
                         break;
 
                     case MotionEvent.ACTION_MOVE:
-                        if (Math.abs(event.getRawX() - downRawX) > 8 || Math.abs(event.getRawY() - downRawY) > 8)
+                        if (mCanTriggerLongClick
+                                && (Math.abs(event.getRawX() - downRawX) > 8 || Math.abs(event.getRawY() - downRawY) > 8)) {
                             mCanTriggerLongClick = false;
-                        getControlLayoutParent().adaptPanelPosition();
-                        snapAndAlign(
-                                MathUtils.clamp(event.getRawX() - downX, 0, getControlLayoutParent().getWidth() - view.getWidth()),
-                                MathUtils.clamp(event.getRawY() - downY, 0, getControlLayoutParent().getHeight() - view.getHeight())
-                        );
+                        }
+                        if (!mCanTriggerLongClick) {
+                            Rect usable = new Rect();
+                            ControlLayout parent = getControlLayoutParent();
+                            ControlCoordinateSpace.computeUsableRect(parent, usable);
+                            parent.adaptPanelPosition();
+                            float clampedX = MathUtils.clamp(event.getRawX() - downX, usable.left, Math.max(usable.left, usable.right - view.getWidth()));
+                            float clampedY = MathUtils.clamp(event.getRawY() - downY, usable.top, Math.max(usable.top, usable.bottom - view.getHeight()));
+                            snapAndAlign(clampedX, clampedY);
+                            parent.setModified(true);
+                        }
                         break;
                     case MotionEvent.ACTION_UP:
-                        if(mCanTriggerLongClick) onLongClick(view);
-                        // Internally, setX and setY just set the view translation.
-                        // Reset before layout to apply the layout pos correctly.
-                        view.setTranslationX(0);
-                        view.setTranslationY(0);
-                        view.requestLayout();
+                        if (mCanTriggerLongClick) {
+                            onLongClick(view);
+                        } else {
+                            // Internally, setX and setY just set the view translation.
+                            // Reset before layout to apply the layout pos correctly.
+                            view.setTranslationX(0);
+                            view.setTranslationY(0);
+                            view.requestLayout();
+                        }
+                        break;
                 }
                 return true;
             }
@@ -404,7 +450,11 @@ public interface ControlInterface extends View.OnLongClickListener, PlatformGrab
     }
 
     default void injectLayoutParamBehavior() {
-        getControlView().addOnLayoutChangeListener((v, l, t, r, b, ol, or, ot, ob) -> setBackground());
+        getControlView().addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (l != ol || t != ot || r != or || b != ob) {
+                setBackground();
+            }
+        });
     }
 
     @Override

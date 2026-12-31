@@ -8,7 +8,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.libre.launcher.Tools
 import org.libre.launcher.game.renderer.def.Renderers
-import org.libre.launcher.game.renderer.impl.MesaRenderSpec
 import org.libre.launcher.mobileglues.settings.DirectMgStorage
 import org.libre.launcher.mobileglues.settings.MGConfig
 import org.libre.launcher.mobileglues.settings.MGConfigCodec
@@ -70,54 +69,33 @@ object GpuRendererPicker {
 
     @JvmStatic
     @JvmOverloads
-    fun pickBestDefault(glRenderer: String? = null, hasVulkan: Boolean? = null): String {
+    fun pickBestDefault(glRenderer: String? = null): String {
         val gpu = resolveGpuString(glRenderer).lowercase()
         val hw = (Build.HARDWARE ?: "").lowercase()
         val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (Build.SOC_MODEL ?: "").lowercase()
         } else ""
 
-        val nativeDir = Tools.NATIVE_LIB_DIR
-        val hasMesa = if (Tools.APP_CONTEXT != null) {
-            MesaRenderSpec.hasMesaInstalled(Tools.APP_CONTEXT)
-        } else {
-            nativeDir != null && File(nativeDir, "libEGL_mesa.so").exists()
-        }
-        val hasMobileGlues = nativeDir != null && File(nativeDir, "libmobileglues.so").exists()
-        val hasLtw = nativeDir != null && File(nativeDir, "libltw.so").exists()
-        val hasGl4es = nativeDir != null && File(nativeDir, "libgl4es_114.so").exists()
-        val vulkanSupported = hasVulkan
-            ?: Tools.APP_CONTEXT?.packageManager?.let { GpuUtils.checkVulkanSupport(it) }
-            ?: false
-        val isAdreno500Lower = try {
-            GpuUtils.getGlInfo().isAdreno500Lower()
-        } catch (_: Throwable) {
-            false
-        }
-
         // 1. MediaTek / Mali, Exynos / Xclipse, PowerVR -> LTW (avoids ~8 FPS Mali bug)
         if (gpu.contains("mali") || gpu.contains("immortalis") || gpu.contains("powervr")
             || gpu.contains("xclipse") || hw.startsWith("mt") || soc.startsWith("mt")
         ) {
-            return if (hasLtw) RENDERER_LTW else if (hasMobileGlues) RENDERER_MOBILEGLUES else RENDERER_LTW
+            return RENDERER_LTW
         }
 
-        // 2. Snapdragon / Adreno -> LibreMobile (Turnip Vulkan) when Vulkan + (Mesa or MobileGlues) exist
+        // 2. Snapdragon / Adreno -> LibreMobile (Turnip Vulkan) when Mesa + Vulkan API 24+ exist
         if (gpu.contains("adreno") || hw.contains("qcom")
             || soc.startsWith("sm") || soc.startsWith("sdm") || soc.startsWith("qcs")
         ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !isAdreno500Lower
-                && vulkanSupported && (hasMesa || hasMobileGlues)
-            ) {
+            val nativeDir = Tools.NATIVE_LIB_DIR
+            val hasMesa = nativeDir == null || File(nativeDir, "libEGL_mesa.so").exists()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && hasMesa) {
                 return RENDERER_LIBREMOBILE
             }
-            if (hasLtw) {
+            if (nativeDir == null || File(nativeDir, "libltw.so").exists()) {
                 return RENDERER_LTW
             }
-            if (hasMobileGlues) {
-                return RENDERER_MOBILEGLUES
-            }
-            return if (!LauncherPreferences.isStrippedMode() && hasGl4es) {
+            return if (!LauncherPreferences.isStrippedMode() && File(nativeDir, "libgl4es_114.so").exists()) {
                 Renderers.GL4ES_RENDERER
             } else {
                 RENDERER_LTW
@@ -125,7 +103,7 @@ object GpuRendererPicker {
         }
 
         // 3. Safe universal default for unknown GPUs
-        return if (hasLtw) RENDERER_LTW else if (hasMobileGlues) RENDERER_MOBILEGLUES else RENDERER_LTW
+        return RENDERER_LTW
     }
 
     /**

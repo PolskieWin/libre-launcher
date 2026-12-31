@@ -7,6 +7,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Insets;
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -63,8 +64,54 @@ public class ControlLayout extends FrameLayout {
 	private EditControlSideDialog mControlDialog = null;
 	private ControlHandleView mHandleView;
 	private ControlButtonMenuListener mMenuListener;
+	private RustControlsOverlayView mRustOverlay = null;
+	private final Rect mUsableRect = new Rect();
+	private String mCurrentLayoutPath = null;
 	public ActionRow mActionRow = null;
 	public String mLayoutFileName;
+
+	private boolean useRustRuntime() {
+		return !mModifiable && LibreControls.isAvailable();
+	}
+
+	private void ensureRustOverlay() {
+		if (mRustOverlay != null) return;
+		mRustOverlay = new RustControlsOverlayView(getContext(), this);
+		LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
+		View drawerPull = findViewById(R.id.drawer_button);
+		int insertIdx = drawerPull != null ? indexOfChild(drawerPull) : -1;
+		if (insertIdx >= 0) {
+			addView(mRustOverlay, insertIdx, lp);
+		} else {
+			addView(mRustOverlay, lp);
+		}
+	}
+
+	private void populateEditorViews(CustomControls controlLayout) {
+		if (controlLayout == null) return;
+		if (controlLayout.mJoystickDataList != null) {
+			for (ControlJoystickData joystick : controlLayout.mJoystickDataList) {
+				addJoystickView(joystick);
+			}
+		}
+		if (controlLayout.mControlDataList != null) {
+			for (ControlData button : controlLayout.mControlDataList) {
+				addControlView(button);
+			}
+		}
+		if (controlLayout.mDrawerDataList != null) {
+			for (ControlDrawerData drawerData : controlLayout.mDrawerDataList) {
+				ControlDrawer drawer = addDrawerView(drawerData);
+				if (mModifiable) drawer.areButtonsVisible = true;
+			}
+		}
+	}
+
+	public void releaseActiveControls() {
+		if (mRustOverlay != null) {
+			mRustOverlay.releaseAll();
+		}
+	}
 
 	public ControlLayout(Context ctx) {
 		super(ctx);
@@ -75,17 +122,25 @@ public class ControlLayout extends FrameLayout {
 	}
 
 
+	public String getCurrentLayoutPath() {
+		return mCurrentLayoutPath;
+	}
+
 	public void loadLayout(String jsonPath) throws IOException, JsonSyntaxException {
-		Point size = new Point(getWidth(), getHeight());
+		Rect usable = new Rect();
+		ControlCoordinateSpace.computeUsableRect(this, usable);
+		Point size = new Point(usable.width() > 0 ? usable.width() : getWidth(), usable.height() > 0 ? usable.height() : getHeight());
         try {
             CustomControls layout = LayoutConverter.loadAndConvertIfNecessary(size, jsonPath);
             loadLayout(layout);
-            updateLoadedFileName(jsonPath);
+            mCurrentLayoutPath = new File(jsonPath).getAbsolutePath();
+            updateLoadedFileName(mCurrentLayoutPath);
         }catch (IOException | JsonSyntaxException e) {
             // Load an empty layout on exception to avoid breakage when adding buttons in the editor
             CustomControls customControls = new CustomControls();
             customControls.mLayoutBitmaps = LayoutBitmaps.createEmpty();
             loadLayout(customControls);
+            mCurrentLayoutPath = null;
             throw e;
         }
 	}
@@ -95,6 +150,7 @@ public class ControlLayout extends FrameLayout {
 		boolean sanitizedModified = false;
 		if(controlLayout != null) {
 			sanitizedModified = LayoutSanitizer.sanitizeLayout(controlLayout);
+			ControlCoordinateSpace.normalizeLayoutScale(controlLayout, LauncherPreferences.PREF_BUTTONSIZE);
 		}
 		if(mActionRow == null){
 			mActionRow = new ActionRow(getContext());
@@ -102,37 +158,39 @@ public class ControlLayout extends FrameLayout {
 		}
 
 		removeAllButtons();
+		if (mRustOverlay != null) {
+			mRustOverlay.releaseAll();
+		}
 		if(mLayout != null) {
-			mLayout.mControlDataList = null;
 			mLayout = null;
 		}
 
-		System.gc();
 		mapTable.clear();
 
 		// Cleanup buttons only when input layout is null
-		if (controlLayout == null) return;
+		if (controlLayout == null) {
+			if (mRustOverlay != null) {
+				mRustOverlay.bindLayout(null, mButtonsOpacity);
+				mRustOverlay.setVisibility(GONE);
+			}
+			mButtons = null;
+			return;
+		}
 
 		mLayout = controlLayout;
-		
 
-		// Joystick(s) first, to workaround the touch dispatch
-		for(ControlJoystickData joystick : mLayout.mJoystickDataList){
-			addJoystickView(joystick);
+		if (useRustRuntime()) {
+			ensureRustOverlay();
+			mRustOverlay.setVisibility(VISIBLE);
+			mRustOverlay.bindLayout(mLayout, mButtonsOpacity);
+			mRustOverlay.setControlsVisible(mControlVisible);
+		} else {
+			if (mRustOverlay != null) {
+				mRustOverlay.bindLayout(null, mButtonsOpacity);
+				mRustOverlay.setVisibility(GONE);
+			}
+			populateEditorViews(mLayout);
 		}
-
-		//CONTROL BUTTON
-		for (ControlData button : controlLayout.mControlDataList) {
-			addControlView(button);
-		}
-
-		//CONTROL DRAWER
-		for(ControlDrawerData drawerData : controlLayout.mDrawerDataList){
-			ControlDrawer drawer = addDrawerView(drawerData);
-			if(mModifiable) drawer.areButtonsVisible = true;
-		}
-
-		mLayout.scaledAt = LauncherPreferences.PREF_BUTTONSIZE;
 
 		setModified(sanitizedModified);
 		mButtons = null;
@@ -140,6 +198,11 @@ public class ControlLayout extends FrameLayout {
 	} // loadLayout
 
 	//CONTROL BUTTON
+	public void addNewControlButton(ControlData controlButton) {
+		ControlCoordinateSpace.scaleNewControlData(controlButton, mLayout != null ? mLayout.scaledAt : LauncherPreferences.PREF_BUTTONSIZE);
+		addControlButton(controlButton);
+	}
+
 	public void addControlButton(ControlData controlButton) {
 		mLayout.mControlDataList.add(controlButton);
 		addControlView(controlButton);
@@ -159,6 +222,17 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	// CONTROL DRAWER
+	public void addNewDrawer(ControlDrawerData drawerData) {
+		float targetScale = mLayout != null ? mLayout.scaledAt : LauncherPreferences.PREF_BUTTONSIZE;
+		ControlCoordinateSpace.scaleNewControlData(drawerData.properties, targetScale);
+		if (drawerData.buttonProperties != null) {
+			for (ControlData sub : drawerData.buttonProperties) {
+				ControlCoordinateSpace.scaleNewControlData(sub, targetScale);
+			}
+		}
+		addDrawer(drawerData);
+	}
+
 	public void addDrawer(ControlDrawerData drawerData){
 		mLayout.mDrawerDataList.add(drawerData);
 		addDrawerView();
@@ -213,6 +287,11 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	// JOYSTICK BUTTON
+	public void addNewJoystickButton(ControlJoystickData data) {
+		ControlCoordinateSpace.scaleNewControlData(data, mLayout != null ? mLayout.scaledAt : LauncherPreferences.PREF_BUTTONSIZE);
+		addJoystickButton(data);
+	}
+
 	public void addJoystickButton(ControlJoystickData data){
 		mLayout.mJoystickDataList.add(data);
 		addJoystickView(data);
@@ -232,17 +311,21 @@ public class ControlLayout extends FrameLayout {
 
 
 	private void removeAllButtons() {
-		for(ControlInterface button : getButtonChildren()){
-			removeView(button.getControlView());
+		for (int i = getChildCount() - 1; i >= 0; --i) {
+			View child = getChildAt(i);
+			if (child instanceof ControlInterface) {
+				removeViewAt(i);
+			}
 		}
-
-		System.gc();
-		//i wanna be sure that all the removed Views will be removed after a reload
-		//because if frames will slowly go down after many control changes it will be warm and bad
+		mButtons = null;
 	}
 
 	public void saveLayout(String path) throws Exception {
-		mLayout.save(path);
+		File target = new File(path);
+		String canonicalPath = target.getAbsolutePath();
+		mLayout.save(canonicalPath);
+		mCurrentLayoutPath = canonicalPath;
+		updateLoadedFileName(canonicalPath);
 		setModified(false);
 	}
 
@@ -263,6 +346,12 @@ public class ControlLayout extends FrameLayout {
 		if (mModifiable) return; // Not using on custom controls activity
 
 		mControlVisible = isVisible;
+		if (useRustRuntime()) {
+			if (mRustOverlay != null) {
+				mRustOverlay.setControlsVisible(isVisible);
+			}
+			return;
+		}
 		for(ControlInterface button : getButtonChildren()){
             // Avoid going through the JNI each time.
             button.setVisible(((button.getProperties().displayInGame && Platform.isGrabbing()) || (button.getProperties().displayInMenu && !Platform.isGrabbing())) && isVisible);
@@ -270,10 +359,30 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	public void setModifiable(boolean isModifiable) {
+		boolean changed = (mModifiable != isModifiable);
 		if(!isModifiable && mModifiable){
 			removeEditWindow();
 		}
 		mModifiable = isModifiable;
+		if (changed && mLayout != null) {
+			boolean prevModified = mIsModified;
+			removeAllButtons();
+			if (useRustRuntime()) {
+				ensureRustOverlay();
+				mRustOverlay.setVisibility(VISIBLE);
+				mRustOverlay.bindLayout(mLayout, mButtonsOpacity);
+				mRustOverlay.setControlsVisible(mControlVisible);
+			} else {
+				if (mRustOverlay != null) {
+					mRustOverlay.releaseAll();
+					mRustOverlay.bindLayout(null, mButtonsOpacity);
+					mRustOverlay.setVisibility(GONE);
+				}
+				populateEditorViews(mLayout);
+			}
+			mButtons = null;
+			setModified(prevModified);
+		}
 		updateButtonOpacity();
 	}
 
@@ -299,6 +408,10 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	public void refreshControlButtonPositions(){
+		if (useRustRuntime() && mRustOverlay != null) {
+			mRustOverlay.recomputeLayout(getWidth(), getHeight());
+			return;
+		}
 		requestLayout();
 	}
 
@@ -463,6 +576,25 @@ public class ControlLayout extends FrameLayout {
 
 
 	public boolean hasMenuButton() {
+		if (mLayout != null) {
+			if (mLayout.mControlDataList != null) {
+				for (ControlData data : mLayout.mControlDataList) {
+					if (data != null && data.containsKeycode(ControlData.SPECIALBTN_MENU)) return true;
+				}
+			}
+			if (mLayout.mDrawerDataList != null) {
+				for (ControlDrawerData drawer : mLayout.mDrawerDataList) {
+					if (drawer == null) continue;
+					if (drawer.properties != null && drawer.properties.containsKeycode(ControlData.SPECIALBTN_MENU)) return true;
+					if (drawer.buttonProperties != null) {
+						for (ControlData sub : drawer.buttonProperties) {
+							if (sub != null && sub.containsKeycode(ControlData.SPECIALBTN_MENU)) return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
 		for(ControlInterface controlInterface : getButtonChildren()){
 			for (int keycode : controlInterface.getProperties().keycodes) {
 				if (keycode == ControlData.SPECIALBTN_MENU) return true;
@@ -496,13 +628,23 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	public void updateLoadedFileName(String path) {
-		path = path.replace(Tools.CTRLMAP_PATH, ".");
-		path = path.substring(0, path.length() - 5);
-		mLayoutFileName = path;
+		String name = new File(path).getName();
+		if (name.endsWith(".json")) {
+			name = name.substring(0, name.length() - 5);
+		}
+		mLayoutFileName = name;
 	}
 
 	public String saveToDirectory(String name) throws Exception{
-		String jsonPath = Tools.CTRLMAP_PATH + "/" + name + ".json";
+		String cleanName = name == null ? "" : name.trim();
+		while (cleanName.startsWith("./") || cleanName.startsWith("/")) {
+			cleanName = cleanName.startsWith("./") ? cleanName.substring(2) : cleanName.substring(1);
+		}
+		if (cleanName.endsWith(".json")) {
+			cleanName = cleanName.substring(0, cleanName.length() - 5);
+		}
+		File outFile = new File(Tools.CTRLMAP_PATH, cleanName + ".json");
+		String jsonPath = outFile.getAbsolutePath();
 		saveLayout(jsonPath);
 		return jsonPath;
 	}
@@ -677,36 +819,96 @@ public class ControlLayout extends FrameLayout {
 	}
 
 	@Override
+	public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+		WindowInsets result = super.onApplyWindowInsets(insets);
+		refreshControlButtonPositions();
+		return result;
+	}
+
+	@Override
+	protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+		super.onSizeChanged(w, h, oldw, oldh);
+		if (w != oldw || h != oldh) {
+			refreshControlButtonPositions();
+		}
+	}
+
+	@Override
 	protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
 		layoutNonButtonChildren(left, top, right, bottom);
-		int w = right - left;
-		int h = bottom - top;
+		if (useRustRuntime()) {
+			return;
+		}
+		ControlCoordinateSpace.computeUsableRect(this, mUsableRect);
+		int uw = mUsableRect.width();
+		int uh = mUsableRect.height();
+		float marginPx = ControlCoordinateSpace.getMarginPx();
+		List<ControlInterface> children = getButtonChildren();
 
-		for(ControlInterface controlInterface : getButtonChildren()) {
+		// Pass 1: top-level controls and FREE drawer sub-buttons in the shared usable rect
+		for (ControlInterface controlInterface : children) {
+			if (controlInterface instanceof ControlSubButton) {
+				ControlSubButton sub = (ControlSubButton) controlInterface;
+				if (sub.parentDrawer != null && sub.parentDrawer.drawerData.orientation != ControlDrawerData.Orientation.FREE) {
+					continue;
+				}
+			}
 			ControlData properties = controlInterface.getProperties();
 			View interfaceView = controlInterface.getControlView();
 
-			int width = (int) properties.getWidth();
-			int height = (int) properties.getHeight();
+			if (!changed && !interfaceView.isLayoutRequested()) {
+				continue;
+			}
+
+			int width = Math.round(properties.getWidth());
+			int height = Math.round(properties.getHeight());
 
 			interfaceView.measure(
 					MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
 					MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
 			);
 
-			if(!changed && !interfaceView.isLayoutRequested()) {
-				interfaceView.layout(
-						interfaceView.getLeft(), interfaceView.getTop(),
-						interfaceView.getRight(), interfaceView.getBottom()
-				);
-			} else {
-				int l = (int) (properties.insertDynamicPos(properties.dynamicX, w, h) + left);
-				int t = (int) (properties.insertDynamicPos(properties.dynamicY, w, h) + top);
+			int l = mUsableRect.left + Math.round(properties.insertDynamicPos(properties.dynamicX, uw, uh));
+			int t = mUsableRect.top + Math.round(properties.insertDynamicPos(properties.dynamicY, uw, uh));
 
-				int r = l + width;
-				int b = t + height;
-				interfaceView.layout(l, t, r, b);
+			interfaceView.layout(l, t, l + width, t + height);
+		}
+
+		// Pass 2: non-FREE drawer sub-buttons aligned relative to their parent drawer
+		HashMap<ControlDrawer, Integer> subCounts = new HashMap<>();
+		for (ControlInterface controlInterface : children) {
+			if (!(controlInterface instanceof ControlSubButton)) continue;
+			ControlSubButton sub = (ControlSubButton) controlInterface;
+			ControlDrawer parent = sub.parentDrawer;
+			if (parent == null || parent.drawerData.orientation == ControlDrawerData.Orientation.FREE) {
+				continue;
 			}
+			if (!changed && !sub.isLayoutRequested() && !parent.isLayoutRequested()) {
+				continue;
+			}
+			int ord = (subCounts.containsKey(parent) ? subCounts.get(parent) : 0) + 1;
+			subCounts.put(parent, ord);
+
+			int pw = parent.getMeasuredWidth() > 0 ? parent.getMeasuredWidth() : Math.round(parent.getProperties().getWidth());
+			int ph = parent.getMeasuredHeight() > 0 ? parent.getMeasuredHeight() : Math.round(parent.getProperties().getHeight());
+			sub.measure(
+					MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY),
+					MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY)
+			);
+
+			float stepX = (pw + marginPx) * ord;
+			float stepY = (ph + marginPx) * ord;
+			float px = parent.getLeft();
+			float py = parent.getTop();
+			int sl, st;
+			switch (parent.drawerData.orientation) {
+				case RIGHT: sl = Math.round(px + stepX); st = Math.round(py); break;
+				case LEFT:  sl = Math.round(px - stepX); st = Math.round(py); break;
+				case UP:    sl = Math.round(px);         st = Math.round(py - stepY); break;
+				case DOWN:  sl = Math.round(px);         st = Math.round(py + stepY); break;
+				default:    sl = Math.round(px);         st = Math.round(py); break;
+			}
+			sub.layout(sl, st, sl + pw, st + ph);
 		}
 	}
 
@@ -720,6 +922,12 @@ public class ControlLayout extends FrameLayout {
 
 	public void updateButtonOpacity() {
 		mButtonsOpacity = Math.clamp((float) LauncherPreferences.PREF_BUTTON_TRANSPARENCY / 100, 0, 1);
+		if (useRustRuntime()) {
+			if (mRustOverlay != null) {
+				mRustOverlay.setGlobalOpacity(mButtonsOpacity);
+			}
+			return;
+		}
 		for(ControlInterface button : getButtonChildren()) {
 			// In edit mode, all controls have to be shown
 			if(mModifiable) button.setVisible(true);

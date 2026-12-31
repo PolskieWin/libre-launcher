@@ -36,7 +36,7 @@ object RustDownloader {
     }
 
     @JvmStatic
-    external fun downloadBatch(manifestJson: String, concurrency: Int = 12): Int
+    external fun downloadBatch(manifestJson: String, concurrency: Int = 24): Int
 
     @JvmStatic
     external fun getProgressBytes(): Long

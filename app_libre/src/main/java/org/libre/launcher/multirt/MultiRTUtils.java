@@ -30,7 +30,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
@@ -55,6 +54,25 @@ public class MultiRTUtils {
             throw new RuntimeException("Failed to create runtime directory");
         }
 
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String raw = org.libre.launcher.RustManifestParser.scanRuntimesJson(runtimeFolder.getAbsolutePath());
+                com.google.gson.JsonArray arr = com.google.gson.JsonParser.parseString(raw).getAsJsonArray();
+                ArrayList<Runtime> runtimes = new ArrayList<>(arr.size());
+                for (int i = 0; i < arr.size(); i++) {
+                    com.google.gson.JsonObject obj = arr.get(i).getAsJsonObject();
+                    Runtime r = runtimeFromJson(obj);
+                    if (r != null) {
+                        if (r.versionString != null) sCache.put(r.name, r);
+                        runtimes.add(r);
+                    }
+                }
+                return runtimes;
+            } catch (Throwable t) {
+                Log.w("MultiRT", "Rust scanRuntimesJson failed, falling back to Java", t);
+            }
+        }
+
         ArrayList<Runtime> runtimes = new ArrayList<>();
         File[] files = runtimeFolder.listFiles();
         if(files != null) for(File f : files) {
@@ -64,6 +82,22 @@ public class MultiRTUtils {
         else throw new RuntimeException("The runtime directory does not exist");
 
         return runtimes;
+    }
+
+    private static Runtime runtimeFromJson(com.google.gson.JsonObject obj) {
+        if (obj == null || !obj.has("name") || obj.get("name").isJsonNull()) return null;
+        String name = obj.get("name").getAsString();
+        if (obj.has("versionString") && !obj.get("versionString").isJsonNull()
+                && obj.has("arch") && !obj.get("arch").isJsonNull()
+                && obj.has("javaVersion") && !obj.get("javaVersion").isJsonNull()) {
+            return new Runtime(
+                    name,
+                    obj.get("versionString").getAsString(),
+                    obj.get("arch").getAsString(),
+                    obj.get("javaVersion").getAsInt()
+            );
+        }
+        return new Runtime(name);
     }
 
     public static List<NewJREUtil.ExternalRuntime> getRuntimesToDownload() {
@@ -203,40 +237,15 @@ public class MultiRTUtils {
     }
 
     public static void installRuntimeNamedBinpack(InputStream universalFileInputStream, InputStream platformBinsInputStream, String name, String binpackVersion) throws IOException {
-        File runtimeFolder = getRuntimeFolder();
-        File dest = new File(runtimeFolder, name);
-        File stagingDir = new File(runtimeFolder, "." + name + ".tmp-" + System.nanoTime());
-        File backupDir = new File(runtimeFolder, "." + name + ".bak-" + System.nanoTime());
+        File dest = new File(getRuntimeFolder(),"/"+name);
+        if(dest.exists()) FileUtils.deleteDirectory(dest);
         try {
-            org.libre.launcher.utils.FileUtils.ensureDirectory(stagingDir);
-            installRuntimeNamedNoRemove(universalFileInputStream, stagingDir);
-            installRuntimeNamedNoRemove(platformBinsInputStream, stagingDir);
+            installRuntimeNamedNoRemove(universalFileInputStream, dest);
+            installRuntimeNamedNoRemove(platformBinsInputStream, dest);
 
-            File binpackVerFile = new File(stagingDir, "pojav_version");
-            write(binpackVerFile, binpackVersion, StandardCharsets.UTF_8);
-
-            if (dest.exists()) {
-                if (!dest.renameTo(backupDir)) {
-                    FileUtils.deleteDirectory(dest);
-                }
-            }
-            if (!stagingDir.renameTo(dest)) {
-                if (backupDir.exists()) {
-                    backupDir.renameTo(dest);
-                }
-                throw new IOException("Failed to swap runtime directory for " + name);
-            }
-            if (backupDir.exists()) {
-                FileUtils.deleteQuietly(backupDir);
-            }
+            File binpack_verfile = new File(getRuntimeFolder(), "/" + name + "/pojav_version");
+            write(binpack_verfile, binpackVersion, StandardCharsets.UTF_8);
             forceReread(name);
-        } catch (IOException | RuntimeException e) {
-            FileUtils.deleteQuietly(stagingDir);
-            if (!dest.exists() && backupDir.exists()) {
-                backupDir.renameTo(dest);
-            }
-            sCache.remove(name);
-            throw e;
         } finally {
             ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
         }
@@ -297,6 +306,16 @@ public class MultiRTUtils {
     public static Runtime read(String name) {
         Runtime returnRuntime = sCache.get(name);
         if(returnRuntime != null) return returnRuntime;
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String raw = org.libre.launcher.RustManifestParser.readRuntimeJson(getRuntimeFolder().getAbsolutePath(), name);
+                Runtime parsed = runtimeFromJson(com.google.gson.JsonParser.parseString(raw).getAsJsonObject());
+                if (parsed != null) {
+                    if (parsed.versionString != null) sCache.put(name, parsed);
+                    return parsed;
+                }
+            } catch (Throwable ignored) {}
+        }
         File release = new File(getRuntimeFolder(),name+"/release");
         if(!release.exists()) {
             return new Runtime(name);
@@ -360,9 +379,8 @@ public class MultiRTUtils {
     }
 
     private static void installRuntimeNamedNoRemove(InputStream runtimeInputStream, File dest) throws IOException {
-        try (InputStream in = runtimeInputStream) {
-            uncompressTarXZ(in, dest);
-        }
+        uncompressTarXZ(runtimeInputStream,dest);
+        runtimeInputStream.close();
     }
 
     private static void uncompressTarXZ(final InputStream tarFileInputStream, final File dest) throws IOException {

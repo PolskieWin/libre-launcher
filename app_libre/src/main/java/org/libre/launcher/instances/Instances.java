@@ -74,9 +74,39 @@ public class Instances {
         synchronized (sInstanceLock) {
             FileUtils.ensureDirectory(instancePath);
         }
+        File selectedInstanceLocation = selectionDst != null ? selectedInstanceLocation() : null;
+
+        if (org.libre.launcher.RustManifestParser.isAvailable()) {
+            try {
+                String batchJson = org.libre.launcher.RustManifestParser.loadInstancesBatch(instancePath.getAbsolutePath());
+                com.google.gson.JsonArray arr = com.google.gson.JsonParser.parseString(batchJson).getAsJsonArray();
+                ArrayList<T> instances = new ArrayList<>(arr.size());
+                for (int i = 0; i < arr.size(); i++) {
+                    com.google.gson.JsonObject entry = arr.get(i).getAsJsonObject();
+                    String dirName = entry.get("dir").getAsString();
+                    String rawJson = entry.get("json").getAsString();
+                    File instanceDir = new File(instancePath, dirName);
+                    if (!instanceDir.canRead() || !instanceDir.canWrite()) continue;
+                    try {
+                        T instance = Tools.GLOBAL_GSON.fromJson(rawJson, tClass);
+                        if (instance == null) continue;
+                        instance.mInstanceRoot = instanceDir;
+                        instance.sanitize();
+                        instances.add(instance);
+                        if (selectionDst != null && instanceDir.equals(selectedInstanceLocation)) {
+                            selectionDst[0] = instances.size() - 1;
+                        }
+                    } catch (JsonSyntaxException ignored) {}
+                }
+                instances.trimToSize();
+                return instances;
+            } catch (Throwable t) {
+                Log.w("Instances", "Rust loadInstancesBatch failed, falling back to Java", t);
+            }
+        }
+
         File[] instanceDirectories = instancePath.listFiles(Instances::filterInstanceDirectories);
         if(instanceDirectories == null) throw new IOException("Failed to enumerate instances");
-        File selectedInstanceLocation = selectionDst != null ? selectedInstanceLocation() : null;
         ArrayList<T> instances = new ArrayList<>(instanceDirectories.length);
 
         for(File instanceDir : instanceDirectories) {
@@ -152,7 +182,7 @@ public class Instances {
     private static void createFirstTimeInstance() throws IOException {
         internalCreateInstance((instance)-> {
             instance.sharedData = true;
-            instance.versionId = Instance.VERSION_LATEST_RELEASE;
+            instance.versionId = "1.12.2";
         }, null);
     }
 

@@ -30,8 +30,8 @@ import org.libre.launcher.game.platform.input.gamepad.GLFWGamepad;
 import org.libre.launcher.game.platform.input.gamepad.GenericGamepad;
 import org.libre.launcher.game.platform.input.gamepad.SDLGamepad;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import fr.spse.gamepad_remapper.RemapperManager;
 import fr.spse.gamepad_remapper.RemapperView;
@@ -46,7 +46,7 @@ public class Platform {
     public static PlatformBackend PLATFORM = new DummyBackend();
     public static double cursorX;
     public static double cursorY;
-    private static final List<PlatformGrabListener> grabListeners = new ArrayList<>();
+    private static final List<PlatformGrabListener> grabListeners = new CopyOnWriteArrayList<>();
     private static PlatformCursorImplementor mCursorImplementor = null;
     private static boolean isGrabbing = false;
     private static Surface mPendingSurface;
@@ -246,7 +246,20 @@ public class Platform {
      * @param pgl Grab listener
      */
     public static void addGrabListener(PlatformGrabListener pgl) {
-        grabListeners.add(pgl);
+        if (pgl != null && !grabListeners.contains(pgl)) {
+            grabListeners.add(pgl);
+        }
+    }
+
+    /**
+     * Unregister Platform grab listener
+     *
+     * @param pgl Grab listener
+     */
+    public static void removeGrabListener(PlatformGrabListener pgl) {
+        if (pgl != null) {
+            grabListeners.remove(pgl);
+        }
     }
 
     /**

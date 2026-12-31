@@ -11,7 +11,6 @@ import org.libre.launcher.utils.FileUtils;
 import org.libre.launcher.utils.JSONUtils;
 
 import java.io.*;
-import java.net.HttpURLConnection;
 import java.net.URL;
 
 import android.graphics.Bitmap;
@@ -50,18 +49,11 @@ public class Account {
         String skinFaceUrlTemplate = authType.skinUrl;
         if(skinFaceUrlTemplate == null) return;
         String skinFaceUrl = String.format(skinFaceUrlTemplate, username);
-        HttpURLConnection conn = null;
         try {
             Log.i("SkinLoader", "Updating skin face...");
             File skinFile = getSkinFaceFile();
-            conn = (HttpURLConnection) new URL(skinFaceUrl).openConnection();
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
             // Streaming it directly breaks on some devices
-            byte[] skinBytes;
-            try (InputStream in = conn.getInputStream()) {
-                skinBytes = IOUtils.toByteArray(in);
-            }
+            byte[] skinBytes = IOUtils.toByteArray(new URL(skinFaceUrl));
             Bitmap skinBitmap = BitmapFactory.decodeByteArray(skinBytes, 0, skinBytes.length);
             if(skinBitmap == null) return;
             Bitmap skinFace = new SkinHeadRenderer().render(100, skinBitmap);
@@ -75,8 +67,6 @@ public class Account {
             // Skin refresh limit, no internet connection, etc...
             // Simply ignore updating skin face
             Log.w("SkinLoader", "Could not update skin face", e);
-        } finally {
-            if (conn != null) conn.disconnect();
         }
     }
 

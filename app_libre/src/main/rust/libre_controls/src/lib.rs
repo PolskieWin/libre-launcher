@@ -5,6 +5,8 @@ pub mod telemetry;
 pub mod modrinth;
 pub mod scanner;
 pub mod schema;
+pub mod runtime;
+pub mod auth_guard;
 
 use std::sync::Mutex;
 

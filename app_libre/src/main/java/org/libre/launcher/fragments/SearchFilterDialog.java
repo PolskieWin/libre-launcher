@@ -106,7 +106,7 @@ public final class SearchFilterDialog {
 
         // With CurseForge turned off in the experimental settings only Modrinth can be searched,
         // a CurseForge or "Both" search would silently return nothing
-        boolean curseforgeDisabled = !LauncherPreferences.isCurseforgeAvailable();
+        boolean curseforgeDisabled = LauncherPreferences.DEFAULT_PREF.getBoolean("disableCurseforgeApi", false);
         if (engineSection != null) engineSection.setVisibility(options.showEngine ? View.VISIBLE : View.GONE);
         curseforgeChip.setVisibility(curseforgeDisabled ? View.GONE : View.VISIBLE);
         bothChip.setVisibility(curseforgeDisabled ? View.GONE : View.VISIBLE);

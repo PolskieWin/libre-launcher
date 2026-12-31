@@ -26,7 +26,6 @@ import org.libre.launcher.Tools;
 import org.libre.launcher.contracts.OpenDocumentWithExtension;
 import org.libre.launcher.modding.optifine.InstalledModAdapter;
 import org.libre.launcher.modding.modpacks.models.ContentType;
-import org.libre.launcher.prefs.LauncherPreferences;
 import org.libre.launcher.utils.WorldUtils;
 
 import java.io.File;
